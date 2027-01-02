@@ -240,8 +240,13 @@ T::run('B46-05: Nach dem Tausch der Dateien nennt „Updates“ die Seiten, obwo
     $shown = static fn (): bool => str_contains($pwSite->request('/admin/updates', $admin)['body'], 'Seiten mit Termin in der Zukunft');
     $page = pwInsert($pwPdo, 'pages', ['title' => 'Wartet noch', 'slug' => 'wartet-noch', 'content' => pwBlocks('x'), 'status' => 'published', 'author_id' => 1, 'published_at' => pwTime($pwSite, 86400)]);
     T::same(false, $shown(), 'ohne Update kein Hinweis');
+    foreach (['sitemap.xml', 'pages.xml'] as $file) {
+        file_put_contents($pwSite->dir . '/' . $file, '<urlset><url><loc>/wartet-noch</loc></url></urlset>');
+    }
+    $pwPdo->exec("DELETE FROM cms_settings WHERE option_name = 'publication_next_at'");
     $pwPdo->exec("UPDATE cms_settings SET option_value = 'v36' WHERE option_name IN ('db_schema_version', 'installed_cms_schema_version')");
     $pwSite->request('/');
+    T::check(!str_contains($pwSite->request('/pages.xml')['body'], 'wartet-noch'), 'die gespeicherte Sitemap von vorher nennt die Seite nicht weiter');
     T::same(\CMS\SchemaManager::SCHEMA_VERSION, $pwPdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'db_schema_version'")->fetchColumn(), 'der erste Aufruf hebt das Schema an');
     T::same(true, $shown(), 'der Hinweis steht trotzdem da');
     $pwPdo->exec("UPDATE cms_pages SET published_at = '2026-01-01 10:00:00' WHERE published_at > NOW()");

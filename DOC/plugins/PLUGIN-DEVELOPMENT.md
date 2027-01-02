@@ -340,7 +340,7 @@ $rows = $db->fetchAll("SELECT p.id, p.title, p.content FROM {$prefix}posts p WHE
 $rows = cms_content_access_rows($rows);
 ```
 
-Searches in the text add `cms_content_access_sql()`. As soon as a rule exists, 365CMS reports queries without these helpers under `/admin/access-rules` and in the log channel `content.access`. Not detected: pages nobody visits, queries through `Database::getPdo()` or `Database::getConnection()`, and copies of the text in tables, files or caches of the plugin. Details: [CONTENT-ACCESS.md](../core/CONTENT-ACCESS.md#themes-und-plugins).
+`PageManager::getPage()`, `getPageBySlug()` and `EnglishTextReader::find()` already leave out locked text. Searches in the text add `cms_content_access_sql()`. As soon as a rule exists, 365CMS reports queries without these helpers under `/admin/access-rules` and in the log channel `content.access`. Not detected: pages nobody visits, queries through `Database::getPdo()` or `Database::getConnection()`, and copies of the text in tables, files or caches of the plugin. Details: [CONTENT-ACCESS.md](../core/CONTENT-ACCESS.md#themes-und-plugins).
 
 #### REST, AJAX, and routes
 
@@ -728,7 +728,7 @@ $rows = $db->fetchAll("SELECT p.id, p.title, p.content FROM {$prefix}posts p WHE
 $rows = cms_content_access_rows($rows);
 ```
 
-Suchen im Text ergänzen `cms_content_access_sql()`. Sobald es eine Regel gibt, meldet 365CMS Abfragen ohne diese Helfer unter `/admin/access-rules` und im Protokollkanal `content.access`. Nicht erkannt werden Seiten, die niemand aufruft, Abfragen über `Database::getPdo()` oder `Database::getConnection()` und Kopien des Textes in Tabellen, Dateien oder Zwischenspeichern des Plugins. Einzelheiten: [CONTENT-ACCESS.md](../core/CONTENT-ACCESS.md#themes-und-plugins).
+`PageManager::getPage()`, `getPageBySlug()` und `EnglishTextReader::find()` lassen gesperrten Text schon weg. Suchen im Text ergänzen `cms_content_access_sql()`. Sobald es eine Regel gibt, meldet 365CMS Abfragen ohne diese Helfer unter `/admin/access-rules` und im Protokollkanal `content.access`. Nicht erkannt werden Seiten, die niemand aufruft, Abfragen über `Database::getPdo()` oder `Database::getConnection()` und Kopien des Textes in Tabellen, Dateien oder Zwischenspeichern des Plugins. Einzelheiten: [CONTENT-ACCESS.md](../core/CONTENT-ACCESS.md#themes-und-plugins).
 
 #### REST, AJAX und Routen
 

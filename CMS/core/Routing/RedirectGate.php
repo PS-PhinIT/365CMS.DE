@@ -132,7 +132,7 @@ final class RedirectGate
         if ($slug === '' || SiteTableService::getInstance()->hubExistsBySlug($slug)) {
             return null;
         }
-        $page = PageManager::instance()->getPageBySlug($slug, $locale);
+        $page = PageManager::instance()->storedPageBySlug($slug, $locale);
 
         return $page !== null ? [$page, 'manage_pages', 'page'] : null;
     }
@@ -141,7 +141,7 @@ final class RedirectGate
     private static function entry(string $pattern, string $slug, string $locale): ?array
     {
         $type = array_find(ContentTypeRepository::getInstance()->active(), static fn ($type): bool => '/' . $type->routePrefix . '/:slug' === $pattern);
-        $row = $type !== null && $slug !== '' ? ContentEntryRepository::getInstance()->findBySlug($type, $slug, $locale) : null;
+        $row = $type !== null && $slug !== '' ? ContentEntryRepository::getInstance()->storedBySlug($type, $slug, $locale) : null;
 
         return $row !== null ? [$row, $type->manageCapability(), $type->key] : null;
     }

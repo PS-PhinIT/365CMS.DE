@@ -174,10 +174,10 @@ T::run('T461-65 Texte in jeder Sprache', static function () use ($get, $ids, $no
     foreach (['en' => $ids['url_paket_en'], 'fr' => '/fr/blog/paquet'] as $locale => $path) {
         $guest = $get('gast', $path)['body'];
         $box = $notice($guest);
-        T::same('This content is part of the Premium <b> package.', $box['text'] ?? null, "{$locale}: Hinweis");
+        T::same('This content is part of the Premium <b> plan.', $box['text'] ?? null, "{$locale}: Hinweis");
         T::same('Sign in', $box['links'][0][0] ?? null, "{$locale}: Knopf");
         T::check(str_ends_with($box['links'][0][1] ?? '', 'redirect=' . rawurlencode($path)), "{$locale}: zurück zur selben Adresse", (string) ($box['links'][0][1] ?? ''));
-        T::same('View packages', $notice($get('ohne', $path)['body'])['links'][0][0] ?? null, "{$locale}: Pakete");
+        T::same('View plans', $notice($get('ohne', $path)['body'])['links'][0][0] ?? null, "{$locale}: Pakete");
     }
     T::same('With Premium you can read on.', $notice($get('gast', $ids['url_paket_ziel_en'])['body'])['text'] ?? null, 'eigener englischer Hinweis');
     T::check(str_contains($get('gast', '/en/blog')['body'], 'For members</span>') && str_contains($get('gast', '/fr/blog')['body'], 'For members</span>'), 'Kennzeichen auf Englisch und Französisch');

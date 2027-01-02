@@ -448,7 +448,7 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
     }
     try {
         $stmtLp = $pdo->prepare(
-            "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), :fallback_author) AS author_name, c.name AS category_name, c.slug AS category_slug
+            "SELECT /*+ NO_BNL(u, c) */ p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), :fallback_author) AS author_name, c.name AS category_name, c.slug AS category_slug
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}users u ON p.author_id = u.id
              LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id

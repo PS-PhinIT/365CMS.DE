@@ -35,11 +35,13 @@ if ($homeLocale !== 'de') {
     $publishedWhere .= ' AND ' . meridian_post_locale_availability_expression('p', $homeLocale);
 }
 
+// MySQL verband Autoren und Kategorien sonst über eine Hash-Tabelle und sortierte danach alle Beiträge samt Text (20.000 Beiträge: 200 statt
+// 0,3 ms je Abfrage). MariaDB überliest den Hinweis.
 // Hero-Post (neuester veröffentlichter Beitrag mit Bild, falls vorhanden)
 $heroPost = null;
 try {
     $stmt = $pdo->prepare(
-        "SELECT p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
+        "SELECT /*+ NO_BNL(u, c) */ p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
          FROM {$prefix}posts p
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
@@ -59,7 +61,7 @@ $articleList = [];
 try {
     $excludeId = $heroPost ? (int)$heroPost->id : 0;
     $stmt = $pdo->prepare(
-        "SELECT p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
+        "SELECT /*+ NO_BNL(u, c) */ p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
          FROM {$prefix}posts p
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
@@ -81,9 +83,10 @@ try {
         array_map(fn($p) => (int)$p->id, $articleList)
     ) ?: [0]; // Leerer Blog: ID 0 als Platzhalter, sonst stimmt die Parameterzahl nicht
     $placeholders = implode(',', array_fill(0, count($excludeIds), '?'));
+    $cardFilter = 'p.id NOT IN (' . implode(', ', $excludeIds) . ')' . ($homeLocale !== 'de' ? ' AND ' . meridian_post_locale_availability_expression('p', $homeLocale) : '');
     $stmt = $pdo->prepare(
-        "SELECT p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
-         FROM {$prefix}posts p
+        "SELECT /*+ NO_BNL(u, c) */ p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
+         FROM " . meridian_post_list_from($cardFilter, 'p.views DESC', 3) . "
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
          WHERE {$publishedWhere} AND p.id NOT IN ($placeholders)
@@ -106,7 +109,7 @@ try {
     ) ?: [0]; // Leerer Blog: sonst entstünde „NOT IN ()“
     $placeholders = implode(',', array_fill(0, count($allExclude), '?'));
     $stmt = $pdo->prepare(
-        "SELECT p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
+        "SELECT /*+ NO_BNL(u, c) */ p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
          FROM {$prefix}posts p
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id

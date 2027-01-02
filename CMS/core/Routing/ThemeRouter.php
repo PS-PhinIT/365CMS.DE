@@ -871,7 +871,7 @@ final class ThemeRouter
         if ($isContactPage) {
             foreach (['contact', 'kontakt'] as $slug) {
                 $pageManager = PageManager::instance();
-                $page = $pageManager->getPageBySlug($slug, $locale);
+                $page = $pageManager->storedPageBySlug($slug, $locale);
                 if ($page === null || !Services\Content\Publication::isPublic($page) || !$pageManager->pageMatchesLocaleAvailability($page, $locale)) {
                     continue;
                 }
@@ -978,10 +978,8 @@ final class ThemeRouter
         $total = $this->archiveRepository->listStats('blog', $locale, $localeFilter, static fn (): array => [
             'total' => (int) $db->get_var("SELECT COUNT(*) FROM {$prefix}posts p WHERE {$publication} AND {$localeFilter}"),
         ])['total'] ?? 0;
-        $hidden = self::readableHiddenSql();
-        if ($hidden !== '') {
-            $total += (int) $db->get_var("SELECT COUNT(*) FROM {$prefix}posts p WHERE {$hidden} AND {$localeFilter}");
-        }
+        $hiddenIds = $this->readableHiddenPosts($locale);
+        $total += count($hiddenIds);
         $totalPages = max(1, (int) ceil($total / $perPage));
         // 4.3.6 (CORE-07, PERF-20): Seiten hinter der letzten sind 404 wie in den Archiven. Vorher wurde ?p=99999 auf die letzte Seite
         // geklemmt (Status 200, Canonical ?p=99999) und löste damit für jede große Zahl die teuerste Abfrage aus.
@@ -1013,7 +1011,8 @@ final class ThemeRouter
                   FROM {$prefix}posts p
                  WHERE {$publication} AND {$localeFilter}
                  ORDER BY {$sortKey} DESC, p.id DESC",
-            $hidden !== '' ? "SELECT p.id, {$sortKey} AS sort_at FROM {$prefix}posts p WHERE {$hidden} AND {$localeFilter}" : '',
+            $hiddenIds,
+            $sortKey,
             $perPage,
             $offset
         );
@@ -1050,27 +1049,46 @@ final class ThemeRouter
         return is_scalar($raw) ? max(1, (int) $raw) : 1;
     }
 
-    /** Verborgene Beiträge mit Zugriffsregel, die diese Person lesen darf (4.6.1), als Bedingung für den Alias `p`; '' = keine. */
-    private static function readableHiddenSql(): string
+    /**
+     * Verborgene Beiträge mit Zugriffsregel, die diese Person lesen darf (4.6.1), mit Fassung in dieser Sprache, die neuesten zuerst. Ihre
+     * Zahl kommt zur Gesamtzahl der Liste dazu.
+     *
+     * @param string $condition Auswahl der Liste für den Alias `h`, ohne Platzhalter
+     * @return list<int>
+     */
+    private function readableHiddenPosts(string $locale, string $condition = '1 = 1'): array
     {
-        $ids = Services\Access\ContentAccess::readableHidden('post');
+        return Services\Access\ContentAccess::readableHidden('post', $this->buildPostLocaleAvailabilityExpression('h', $locale) . " AND {$condition}");
+    }
 
-        return $ids === [] ? '' : 'p.id IN (' . implode(', ', $ids) . ')';
+    /**
+     * @param non-empty-list<int> $ids
+     * @param string $sortKey Sortierschlüssel für den Alias `p`
+     */
+    private static function hiddenPick(array $ids, string $sortKey): string
+    {
+        return "SELECT p.id, {$sortKey} AS sort_at FROM " . Database::instance()->getPrefix() . 'posts p WHERE p.id IN (' . implode(', ', $ids) . ')';
     }
 
     /**
      * Nummern einer Listenseite. Verborgene Beiträge kommen mit `UNION ALL` dazu: Ein ODER über zwei Status verlöre die Sortierung aus dem Index.
      *
      * @param string $published Abfrage mit `id` und `sort_at`, sortiert, ohne LIMIT
-     * @param string $hidden dieselbe Auswahl für verborgene Beiträge; '' = keine, dann bleibt es bei der einen Abfrage
+     * @param list<int> $hiddenIds verborgene Beiträge derselben Auswahl, die neuesten zuerst; ohne bleibt es bei der einen Abfrage
+     * @param string $sortKey Sortierschlüssel der Liste für den Alias `p`
      */
-    private static function pickWithHidden(string $published, string $hidden, int $perPage, int $offset): string
+    private static function pickWithHidden(string $published, array $hiddenIds, string $sortKey, int $perPage, int $offset): string
     {
-        if ($hidden === '') {
+        if ($hiddenIds === []) {
             return "{$published}
                  LIMIT {$perPage} OFFSET {$offset}";
         }
         $limit = $perPage + $offset;
+        if ($sortKey === 'p.published_at') {
+            // Gleiche Reihenfolge wie die Nummern: Weiter hinten steht keine, die auf diese Seite gehört.
+            $hiddenIds = array_slice($hiddenIds, 0, $limit);
+        }
+        $hidden = self::hiddenPick($hiddenIds, $sortKey);
 
         return "SELECT part.id, part.sort_at
                   FROM (SELECT pub.id, pub.sort_at FROM ({$published} LIMIT {$limit}) pub
@@ -1155,7 +1173,10 @@ final class ThemeRouter
         // 4.6.1: Mit Suchbegriff liest die Abfrage ohnehin alle Beiträge der Kategorie, verborgene für Berechtigte gleich mit. Ohne kommen sie
         // getrennt dazu, die Gesamtzahl im gemeinsamen Zwischenspeicher bleibt die der Gäste.
         $where = [$query !== '' ? Services\Access\ContentAccess::listSql('p', 'post') : \cms_post_publication_where('p'), $localeFilter];
-        $hidden = $query === '' ? self::readableHiddenSql() : '';
+        $categoryList = implode(', ', array_map(intval(...), $categoryIds));
+        $hiddenIds = $query === ''
+            ? $this->readableHiddenPosts($locale, "(h.category_id IN ({$categoryList}) OR EXISTS (SELECT 1 FROM {$prefix}post_category_rel hr WHERE hr.post_id = h.id AND hr.category_id IN ({$categoryList})))")
+            : [];
         $params = array_merge($categoryIds, $categoryIds);
 
         if ($query !== '') {
@@ -1205,9 +1226,7 @@ final class ThemeRouter
             $total = (int) ($countRow[0]->total ?? 0);
         }
         $publicTotal = $total;
-        if ($hidden !== '') {
-            $total += (int) $db->get_var("SELECT COUNT(*) FROM {$categoryPostsSql} cat JOIN {$prefix}posts p ON p.id = cat.id WHERE {$hidden} AND {$localeFilter}", $params);
-        }
+        $total += count($hiddenIds);
         $totalPages = max(1, (int) ceil($total / $perPage));
         if (($query === '' && $total === 0) || $page > $totalPages) {
             $this->router->render404();
@@ -1233,9 +1252,9 @@ final class ThemeRouter
                   JOIN {$categoryPostsSql} cat ON cat.id = p.id
                  WHERE {$whereSql}
                  ORDER BY p.published_at DESC, p.id DESC
-                 LIMIT " . ($hidden === '' ? "{$perPage} OFFSET {$offset}" : (string) ($perPage + $offset));
+                 LIMIT " . ($hiddenIds === [] ? "{$perPage} OFFSET {$offset}" : (string) ($perPage + $offset));
             $pickParams = $params;
-            $partOffset = $hidden === '' ? 0 : $offset;
+            $partOffset = $hiddenIds === [] ? 0 : $offset;
         } elseif ($query === '') {
             $pickSql = "SELECT STRAIGHT_JOIN p.id, p.published_at AS sort_at
                   FROM {$categoryPostsSql} cat
@@ -1254,14 +1273,10 @@ final class ThemeRouter
                  WHERE {$whereSql}";
             $pickParams = $params;
         }
-        if ($hidden !== '') {
+        if ($hiddenIds !== []) {
             $pickSql = "SELECT pub.id, pub.sort_at FROM ({$pickSql}) pub
                 UNION ALL
-                SELECT p.id, COALESCE(p.published_at, p.created_at) AS sort_at
-                  FROM {$categoryPostsSql} cat
-                  JOIN {$prefix}posts p ON p.id = cat.id
-                 WHERE {$hidden} AND {$localeFilter}";
-            $pickParams = array_merge($pickParams, $params);
+                " . self::hiddenPick($hiddenIds, 'COALESCE(p.published_at, p.created_at)');
         }
         $posts = $this->archiveRows(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
@@ -1367,7 +1382,7 @@ final class ThemeRouter
             $localeFilter = $this->buildPostLocaleAvailabilityExpression('p', $locale);
             // 4.6.1: verborgene Beiträge für Berechtigte wie im Kategorie-Archiv.
             $where = [$query !== '' ? Services\Access\ContentAccess::listSql('p', 'post') : \cms_post_publication_where('p'), $localeFilter, 'ptr.tag_id = ?'];
-            $hidden = $query === '' ? self::readableHiddenSql() : '';
+            $hiddenIds = $query === '' ? $this->readableHiddenPosts($locale, "EXISTS (SELECT 1 FROM {$prefix}post_tag_rel hr WHERE hr.post_id = h.id AND hr.tag_id = {$tagId})") : [];
             $params = [$tagId];
 
             if ($query !== '') {
@@ -1397,11 +1412,7 @@ final class ThemeRouter
             $stats = $query === ''
                 ? $this->archiveRepository->listStats('tag:' . $tagId, $locale, $localeFilter, $countRow)
                 : ['total' => (int) ($countRows[0]->total ?? 0), 'unsorted' => (int) ($countRows[0]->unsorted ?? 0)];
-            $total = (int) ($stats['total'] ?? 0);
-            $hiddenFrom = "FROM {$prefix}post_tag_rel ptr JOIN {$prefix}posts p ON p.id = ptr.post_id WHERE {$hidden} AND {$localeFilter} AND ptr.tag_id = ?";
-            if ($hidden !== '') {
-                $total += (int) $db->get_var("SELECT COUNT(*) {$hiddenFrom}", [$tagId]);
-            }
+            $total = (int) ($stats['total'] ?? 0) + count($hiddenIds);
 
             $totalPages = max(1, (int) ceil($total / $perPage));
             if (($query === '' && $total === 0) || $page > $totalPages) {
@@ -1442,7 +1453,7 @@ final class ThemeRouter
                      JOIN {$prefix}posts p ON p.id = ptr.post_id
                     WHERE {$whereSql}
                     ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC");
-            $pickSql = self::pickWithHidden($pickSql, $hidden !== '' ? "SELECT p.id, COALESCE(p.published_at, p.created_at) AS sort_at {$hiddenFrom}" : '', $perPage, $offset);
+            $pickSql = self::pickWithHidden($pickSql, $hiddenIds, 'COALESCE(p.published_at, p.created_at)', $perPage, $offset);
             $posts = $this->archiveRows(
                 // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
                 "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
@@ -1452,7 +1463,7 @@ final class ThemeRouter
                  LEFT JOIN {$prefix}users u ON u.id = p.author_id
                  LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
                  ORDER BY pick.sort_at DESC, pick.id DESC",
-                $hidden !== '' ? [...$params, $tagId] : $params,
+                $params,
                 $query
             );
             if ($posts === null) {
@@ -1487,8 +1498,7 @@ final class ThemeRouter
         // Schlagwörter nur in posts.tags mehr: sofort 404. Vorher lud jede zufällige /tag/xyz-Adresse alle veröffentlichten Beiträge
         // mit Schlagwörtern ohne LIMIT und zerlegte sie in PHP (25.000 Beiträge: 0,4 s je Aufruf). Bis zur Übernahme bleibt die
         // Suche im Freitext; ein Fehltreffer wird je Slug gemerkt, bis sich Beiträge ändern.
-        $hidden = self::readableHiddenSql();
-        if ($this->archiveRepository->legacyTagsMigrated() || ($hidden === '' && $this->archiveRepository->isLegacyTagMiss($normalizedSlug))) {
+        if ($this->archiveRepository->legacyTagsMigrated() || (Services\Access\ContentAccess::readableHidden('post') === [] && $this->archiveRepository->isLegacyTagMiss($normalizedSlug))) {
             $this->router->render404();
             return;
         }
@@ -1660,10 +1670,8 @@ final class ThemeRouter
                 [$authorId]
             ),
         ])['total'] ?? 0;
-        $hidden = self::readableHiddenSql();
-        if ($hidden !== '') {
-            $total += (int) $db->get_var("SELECT COUNT(*) FROM {$prefix}posts p WHERE p.author_id = ? AND {$hidden} AND {$localeFilter}", [$authorId]);
-        }
+        $hiddenIds = $this->readableHiddenPosts($locale, "h.author_id = {$authorId}");
+        $total += count($hiddenIds);
         $totalPages = max(1, (int)ceil($total / $perPage));
         $page = $this->requestedListPage();
         // Wie Kategorie-/Tag-Archive: überzählige Seiten sind 404. Riesige ?page=-Werte liefen sonst
@@ -1683,7 +1691,8 @@ final class ThemeRouter
                   FROM {$prefix}posts p
                  WHERE p.author_id = ? AND {$publication} AND {$localeFilter}
                  ORDER BY {$sortKey} DESC, p.id DESC",
-            $hidden !== '' ? "SELECT p.id, {$sortKey} AS sort_at FROM {$prefix}posts p WHERE p.author_id = ? AND {$hidden} AND {$localeFilter}" : '',
+            $hiddenIds,
+            $sortKey,
             $perPage,
             $offset
         );
@@ -1696,7 +1705,7 @@ final class ThemeRouter
              JOIN {$prefix}posts p ON p.id = pick.id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
              ORDER BY pick.sort_at DESC, pick.id DESC",
-            $hidden !== '' ? [$authorId, $authorId] : [$authorId]
+            [$authorId]
         ) ?: [];
 
         // Audit 4.3.6 (PERF-25): Profiltext vor dem <head> rendern; enthält er Editor-Inhalt, steht editorjs-content.css samt
@@ -2021,7 +2030,7 @@ final class ThemeRouter
             return;
         }
 
-        $page = PageManager::instance()->getPage((int) $link['id']);
+        $page = PageManager::instance()->storedPage((int) $link['id']);
         if ($page === null || (string) ($page['status'] ?? '') === 'trash') {
             $this->router->render404();
             return;
@@ -2308,7 +2317,7 @@ final class ThemeRouter
 
         $pageManager = PageManager::instance();
         $locale = $this->router->getRequestLocale();
-        $page = $pageManager->getPageBySlug($slug, $locale);
+        $page = $pageManager->storedPageBySlug($slug, $locale);
         if ($page !== null && $pageManager->pageMatchesLocaleAvailability($page, $locale)) {
             // Dieselbe Entscheidung wie in Router::dispatchDynamicPage(), samt Termin (4.6.1, B46-05).
             $visibility = ContentGate::decide($page, 'manage_pages', 'page');

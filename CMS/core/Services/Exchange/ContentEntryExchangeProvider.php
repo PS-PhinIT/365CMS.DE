@@ -213,7 +213,7 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
 
                     return new ImportResult(ImportResult::FAILED, $existingId, ContentDraftService::text('held_refused'));
                 }
-                $existing = $repository->find($type, $existingId);
+                $existing = $repository->stored($type, $existingId);
                 $status = ImportResult::UPDATED;
             } else {
                 $rename = true;
@@ -283,7 +283,7 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
         }
 
         $context->map(self::TYPE, $oldId, $id);
-        $revisions->record($repository->find($type, $id) ?? [], PostRevisionService::TYPE_MANUAL, max(0, $context->userId));
+        $revisions->record($repository->stored($type, $id) ?? [], PostRevisionService::TYPE_MANUAL, max(0, $context->userId));
         try {
             Hooks::doAction(ContentEntryService::SAVE_HOOK, $id, $values, []);
         } catch (\Throwable) {

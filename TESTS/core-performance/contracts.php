@@ -371,6 +371,27 @@ T::run('Suchindex: Vorauswahl findet Akzente, Umschreibungen und den ganzen Ausz
     $parsed = \CMS\Services\SiteSearchService::parseQuery('Mueller');
     T::check($matching->invoke(null, \CMS\Services\SiteSearchService::fold('Frau Müller'), $parsed['terms'], $parsed['variants'] ?? []) !== null, 'Textabgleich: „Mueller“ findet „Müller“');
 
+    // Seit 4.6.1 stehen Titel und Text getrennt im Index. Ein Wort in beiden zählt als ein Dokument, und ein einzelnes zu häufiges Wort
+    // liest nicht alle Nummern: Sonst kostete jede Suche danach doppelt so viel wie in 4.6.0 (20.000 Beiträge: 15 ms mehr).
+    $many = [];
+    for ($id = 100; $id < 6100; $id++) {
+        $many[] = new \CMS\Services\ContentTypes\SearchDocument('post', $id, 'de', 'Standard ' . $id, 'Standard' . ($id % 1000 === 0 ? ' Ausnahme' : ''), '/blog/x-' . $id, '', '', '', '');
+    }
+    T::same(6000, $search->writeDocuments('post', 'de', $many), 'weitere Dokumente geschrieben');
+    T::same([6000, null], [count($search->documentCandidateIds('post', 'de', ['standard'], 6000) ?? []), $search->documentCandidateIds('post', 'de', ['standard'], 5999)], 'Wort in Titel und Text zählt je Dokument einmal');
+    T::same([1000, 2000, 3000, 4000, 5000, 6000], $search->documentCandidateIds('post', 'de', ['standard', 'ausnahme'], 10), 'zwei Wörter: Das seltene schränkt das häufige ein');
+    $memory = static function (int $limit) use ($search): int {
+        gc_collect_cycles();
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $search->documentCandidateIds('post', 'de', ['standard'], $limit);
+
+        return memory_get_peak_usage() - $before;
+    };
+    $memory(10);
+    [$all, $stopped] = [$memory(10000), $memory(10)];
+    T::check($stopped * 2 < $all, 'zu häufiges Wort: Abbruch an der Grenze, nicht erst nach allen Nummern', $stopped . ' gegen ' . $all . ' Byte');
+
     // Index älteren Aufbaus (vor 4.3.6, gekürzter Auszug): keine Vorauswahl, die Suche liest wie ohne Index (LIKE).
     $pdo = new \PDO('sqlite:' . $storage . \CMS\Services\SearchService::documentIndexFile('post', 'de'));
     $pdo->exec("DELETE FROM info WHERE key = 'cms_format'");

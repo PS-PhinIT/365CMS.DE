@@ -30,6 +30,14 @@ T::run('Lagen der Karte (T461-95)', static function () use ($r, $p, $karte, $pak
             $kategorie = $r->einfuegen('post_categories', ['name' => 'Intern', 'slug' => 'intern', 'access_rule_id' => $regel]);
             $r->pdo->exec("UPDATE cms_{$art}s SET access_rule_id = NULL, category_id = {$kategorie} WHERE id = {$id}");
             Rollenpflege::enthaelt($karte('admin', $art, $id), 'Zugriff: Von Kategorie Intern: Nur Premium', "{$art}: geerbt von der Kategorie");
+            if ($art === 'post') {
+                $r->php("CMS\\Services\\Access\\AccessRuleRepository::getInstance()->setTypeDefault('post', null, 1);");
+                $r->pdo->exec("UPDATE cms_posts SET category_id = NULL WHERE id = {$id}");
+                $r->einfuegen('post_category_rel', ['post_id' => $id, 'category_id' => $kategorie]);
+                $text = $karte('admin', $art, $id);
+                Rollenpflege::enthaelt($text, 'Zugriff: Öffentlich', 'T461-66 eine Regel nur an der Zusatzkategorie sperrt nicht');
+                Rollenpflege::enthaelt($text, 'Es zählt nur die Hauptkategorie, nicht die weiteren Kategorien.', 'T461-66 und die Karte sagt es');
+            }
         }
     }
     $p->leeren();

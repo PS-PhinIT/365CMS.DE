@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-An access rule (since 4.6.1) names who may read the full text of a post, page or custom entry: signed-in members, roles, groups or packages. `CMS\Services\Access\ContentAccess` is the only place that evaluates rules. Every output path asks `decide()`, passes its rows through `redact()` or `redactRows()`, adds `fullTextSql()` to text searches and runs blocks through `filterBlocks()`. Without any rule nothing changes and no query is sent. If in doubt, content is locked. The filter `cms_content_access_decision` can only tighten a decision. Themes and plugins use `cms_content_access()`, `cms_content_access_rows()`, `cms_content_access_sql()`, `cms_content_access_list_sql()`, `cms_content_access_notice()` and `cms_content_access_badge()`.
+An access rule (since 4.6.1) names who may read the full text of a post, page or custom entry: signed-in members, roles, groups or plans. `CMS\Services\Access\ContentAccess` is the only place that evaluates rules. Every output path asks `decide()`, passes its rows through `redact()` or `redactRows()`, adds `fullTextSql()` to text searches and runs blocks through `filterBlocks()`. Without any rule nothing changes and no query is sent. If in doubt, content is locked. The filter `cms_content_access_decision` can only tighten a decision. Themes and plugins use `cms_content_access()`, `cms_content_access_rows()`, `cms_content_access_sql()`, `cms_content_access_list_sql()`, `cms_content_access_notice()` and `cms_content_access_badge()`.
 
 ## Deutsch
 
@@ -110,7 +110,7 @@ Wer einen Text mit Blockregeln schreibt, fragt `BlockRules`:
 
 | Methode | Zweck |
 |---|---|
-| `refusal($subject, $live, $before, $after, $userId)` | Ablehnung, wenn ein Text mit Blockregeln zu HTML wird oder am veröffentlichten Inhalt (`$live`) ein Block mehr Personen offensteht und das Konto nicht lockern darf; sonst `null` |
+| `refusal($subject, $live, $before, $after, $userId, $locale)` | Ablehnung, wenn ein Text mit Blockregeln zu HTML wird oder am veröffentlichten Inhalt (`$live`) ein Block mehr Personen offensteht und das Konto nicht lockern darf; sonst `null` |
 | `templateRefusal($before, $after, $userId)` | dasselbe für wiederverwendbare Blöcke |
 | `isLoosened($before, $after)` | vergleicht über Blockkennung und Text, auch in Spalten, Akkordeons und eingebundenen Vorlagen |
 | `restoreNotice($before, $after)` | Hinweis, wenn eine wiederhergestellte Version weniger Blockregeln hat |
@@ -138,13 +138,14 @@ Arbeitsfassungen speichert der Editor auch mit gelockerten Blöcken; geprüft wi
 
 ### Lockern prüfen
 
-Wer Inhalte neben dem Editor ändert, fragt `AccessChange`. Strenger machen braucht das Bearbeitungsrecht, lockern das Recht zu veröffentlichen, mit Freigabestufen `content_access.manage`. Das gilt in jedem Status, auch für Entwürfe. Nummer 0 als Konto heißt: Das CMS handelt selbst.
+Wer Inhalte neben dem Editor ändert, fragt `AccessChange`. Strenger machen braucht das Bearbeitungsrecht, lockern das Recht zu veröffentlichen, mit Freigabestufen `content_access.manage`. Die Regel am Inhalt gilt für alle Sprachen; wer nach seiner [Bereichsregel](../admin/users-groups/RBAC.md#bereichsregeln-seit-461) kein Deutsch bearbeiten darf, ändert sie nicht. Das gilt in jedem Status, auch für Entwürfe. Nummer 0 als Konto heißt: Das CMS handelt selbst.
 
 | Aufruf | Wann |
 |---|---|
 | `assignRefusal($userId, $type, $row, $ruleId)` | vor dem Setzen einer Regel am Inhalt; `$row` aus `row($type, $id)` |
 | `categoryRefusal($userId, $type, $id, $categoryId, $slug)` | vor dem Wechsel der Hauptkategorie, bei Seiten auch der Adresse |
 | `heldByCategory($userId, $type, $ids, $categoryId)` | dasselbe für viele Inhalte, mit einer Abfrage |
+| `assign($type, $ids, $ruleId, $userId)` | Regel setzen und das Recht dabei an der gesperrten Zeile prüfen; eine Ablehnung ändert nichts |
 | `assignMany($type, $ids, $ruleId, $userId)` | Regel an mehreren Inhalten setzen, Unerlaubtes überspringen und nennen |
 | `AccessEditor::save($type, $id, $post, $userId, $save, $mayEdit)` | Speichern eines Editors samt Karte „Zugriff“ |
 | `AccessEditor::applyNew($type, $id, $post, $userId)` | in der Transaktion, die einen Inhalt anlegt; wirft `AccessRefused` |
@@ -164,6 +165,8 @@ Ablehnungen tragen den Code `access_loosening`. Ohne Zugriffsregel auf der Websi
 | `cms_content_access_rows($zeilen, $type)` | Zeilen ohne gesperrten Text |
 | `cms_content_access_sql($alias, $type)` | SQL-Bedingung: Text lesbar; für die Suche im Text |
 | `cms_content_access_list_sql($alias, $type)` | SQL-Bedingung: darf in der Liste stehen |
+| `cms_content_access_columns_sql($alias, $type)` | Spalten für das Urteil mit führendem Komma; spart die Abfrage zum Nachlesen |
+| `cms_content_access_hidden($type)` | Nummern der verborgenen Inhalte, die die Liste dazunimmt |
 | `cms_content_access_notice($zeile, $locale)`, `cms_content_access_badge($zeile, $locale)` | Hinweis und Kennzeichen |
 
 Ohne Helfer zeigt eine Liste gesperrten Text:
@@ -176,9 +179,25 @@ $rows = cms_content_access_rows($rows);
 
 Gehe beide Schritte in derselben Funktion oder Vorlage und lies `id` mit. Ein Auszug aus `content` entsteht erst danach. Lege Ergebnisse mit Text nicht für alle Besucher in einen gemeinsamen Zwischenspeicher, außer sie stammen aus `ContentAccess::asGuest()`. Braucht ein Theme oder Plugin auch ältere Versionen von 365CMS, prüft es vorher mit `function_exists()`.
 
+#### Lesedienste des Kerns
+
+Diese Methoden sind für Themes und Plugins. Sie liefern die Zeile schon für die angemeldete Person, wie nach `ContentAccess::redact()`:
+
+| Für Themes und Plugins | Nur für den Kern, mit dem ganzen Text |
+|---|---|
+| `PageManager::getPage()`, `getPageBySlug()`, `getRevisions()` | `storedPage()`, `storedPageBySlug()`, `storedRevisions()` |
+| `ContentEntryRepository::find()`, `findBySlug()`, `listPublic()` | `stored()`, `storedBySlug()`, `storedPublic()` |
+| `EnglishTextReader::find()`, `match()` | `stored()` |
+
+Ohne Regeln sind beide Wege gleich. `getRevisions()` ist leer, wenn die Person die Seite nicht ganz lesen darf. In der Verwaltung bekommt ein Konto mit Leserecht alle Blöcke, auch solche, die ihm auf der Website fehlen.
+
+Liest eine Erweiterung so eine Zeile und schreibt sie mit `PageManager::updatePage()` oder `EnglishTextWriter::update()` zurück, bleibt der gesperrte Text erhalten. Fehlen im neuen Text Blöcke, die das Konto nicht sehen darf, liefern beide `false`.
+
+`localizePost()`, `localizePage()` und `localizeEntry()` setzen die Sprachfassung mit ganzem Text ein. Gib die Zeilen danach durch `cms_content_access_rows()`.
+
 #### Wächter
 
-`ContentColumnWatch` findet Abfragen, die `content`, eine Sprachfassung davon oder `custom_fields_json` lesen, auch über `*`, und deren Zeilen niemand prüft. Dazu kommen Suchen im Text ohne `cms_content_access_sql()`. Er arbeitet auf der Website, sobald es eine Zugriffsregel gibt, und hält nichts auf. Jede Fundstelle steht unter `/admin/access-rules` und je Tag einmal im Protokollkanal `content.access`, mit Datei und Zeile, ohne Abfragetext und Werte. Nach 30 Tagen ohne Treffer verschwindet sie.
+`ContentColumnWatch` findet Abfragen, die `content`, eine Sprachfassung davon oder `custom_fields_json` lesen, auch über `*`, und deren Zeilen niemand prüft. Dazu kommen Suchen im Text ohne `cms_content_access_sql()`. Er arbeitet auf der Website, sobald es eine Zugriffsregel gibt, und hält nichts auf. Auch ein direkter Aufruf der Methoden für den Kern zählt. Jede Fundstelle steht unter `/admin/access-rules` und je Tag einmal im Protokollkanal `content.access`, mit Datei und Zeile, ohne Abfragetext und Werte. Nach 30 Tagen ohne Treffer verschwindet sie.
 
 Nicht erkannt werden:
 
@@ -223,6 +242,20 @@ Ein lockereres Ergebnis zählt nicht, ein Fehler sperrt. Der Filter läuft nur f
 
 ### Kosten
 
-Ohne Regel keine Abfrage. Mit Regeln je Anfrage höchstens drei für Gäste und fünf für Angemeldete, unabhängig von der Länge der Liste, dazu eine je Aufruf mit unvollständigen Zeilen.
+Ohne Regel keine Abfrage. Mit Regeln je Seitenaufruf höchstens drei für Gäste und fünf für Angemeldete, unabhängig von der Länge der Liste:
+
+- Regeln
+- Kategorien
+- Pakete und Gruppen
+- Rechte der Rolle
+- verborgene Inhalte, die die Person lesen darf
+
+Die Administration braucht auf Listen zwei: Kategorien und verborgene Inhalte. Dazu kommen:
+
+- zwei für die Definition der Felder, wenn ein gesperrter Inhalt Feldwerte hat
+- eine je Aufruf mit Zeilen ohne die Spalten aus `cms_content_access_columns_sql()`
+- in der Suche je durchsuchter Art eine für verborgene Inhalte
+
+`listSql()` verbindet beide Status mit `CASE`, damit eine nach `published_at` sortierte Liste dem Index folgt. Andere Reihenfolgen sortieren für Personen mit verborgenen Inhalten alle Beiträge. Frage große Listen dieser Art je Status ab und füge sie mit `UNION ALL` zusammen; die Nummern liefert `cms_content_access_hidden()`.
 
 Verwandt: [../admin/pages-posts/ACCESS-RULES.md](../admin/pages-posts/ACCESS-RULES.md) · [HOOKS-REFERENCE.md](HOOKS-REFERENCE.md) · [SERVICES.md](SERVICES.md) · [../admin/users-groups/RBAC.md](../admin/users-groups/RBAC.md)

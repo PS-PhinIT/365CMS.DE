@@ -91,7 +91,7 @@ $entryType = in_array($type, [ContentEditPermission::TYPE_POST, ContentEditPermi
 $can = static fn (string $right): bool => $auth->hasCapability($right);
 $row = [];
 if ($entryType !== null) {
-    $row = $id > 0 ? (ContentEntryRepository::getInstance()->find($entryType, $id) ?? null) : [];
+    $row = $id > 0 ? (ContentEntryRepository::getInstance()->stored($entryType, $id) ?? null) : [];
     $allowed = $row !== null && ($id > 0 ? ContentEntryService::canEdit($entryType, $row, AccessibilityModule::userId()) : ContentEntryService::canCreate($entryType));
 } elseif ($type === ContentEditPermission::TYPE_POST || $type === ContentEditPermission::TYPE_PAGE) {
     if ($id > 0) {

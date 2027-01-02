@@ -677,7 +677,7 @@ final class ContentDraftService
         $before = array_filter(array_intersect_key($published, $names), is_string(...));
         $row = BlockRules::inUse(...array_values($before)) ? $row ?? $provider->row($key) : null;
 
-        return $row === null ? null : BlockRules::refusal(self::subject($key, $row), true, $before, array_filter(array_intersect_key($fields, $names), is_string(...)), $userId);
+        return $row === null ? null : BlockRules::refusal(self::subject($key, $row), true, $before, array_filter(array_intersect_key($fields, $names), is_string(...)), $userId, $key->locale);
     }
 
     /**

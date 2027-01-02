@@ -107,12 +107,13 @@ final class CallSiteLog
     /**
      * Stelle, die `Database` aufruft. Nur sie zählt: Ruft ein Plugin einen Dienst des Kerns, fragt der Kern.
      *
+     * @param list<string> $through Dateien unter `core/`, deren Aufrufer statt ihrer zählt
      * @return array{owner: string, file: string, line: int}|null null im Kern
      */
-    public static function callSite(): ?array
+    public static function callSite(array $through = []): ?array
     {
         $core = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR;
-        $skip = ['', __FILE__, $core . 'Database.php', __DIR__ . DIRECTORY_SEPARATOR . 'LocaleColumnWatch.php', dirname(__DIR__) . DIRECTORY_SEPARATOR . 'Access' . DIRECTORY_SEPARATOR . 'ContentColumnWatch.php'];
+        $skip = ['', __FILE__, $core . 'Database.php', __DIR__ . DIRECTORY_SEPARATOR . 'LocaleColumnWatch.php', dirname(__DIR__) . DIRECTORY_SEPARATOR . 'Access' . DIRECTORY_SEPARATOR . 'ContentColumnWatch.php', ...array_map(static fn (string $file): string => $core . str_replace('/', DIRECTORY_SEPARATOR, $file), $through)];
         foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 12) as $frame) {
             $file = $frame['file'] ?? '';
             if (in_array($file, $skip, true)) {

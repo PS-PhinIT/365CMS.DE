@@ -28,6 +28,7 @@ use CMS\Services\Content\Access\RightsActor;
 use CMS\Services\Content\Access\RightsSubject;
 use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\ContentWorkflow;
+use CMS\Services\Content\Translation\EnglishTextReader;
 use CMS\Services\Content\Types\ContentTypeDefinition;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\FeedService;
@@ -61,7 +62,7 @@ final class AccessRuleRepository
     public const EXEMPT_SLUGS = ['contact', 'kontakt'];
 
     /** Nummer, die es als Regel nicht gibt: höchster Wert von `access_rule_id`. */
-    private const UNREADABLE = 4294967295;
+    public const UNREADABLE = 4294967295;
 
     private static ?self $instance = null;
 
@@ -460,9 +461,11 @@ final class AccessRuleRepository
      *
      * @param string $type `post`, `page`, `content_entry`, Schlüssel eines Inhaltstyps oder `category`
      * @param list<int> $ids
+     * @param (\Closure(array<string, mixed>): ?array{success: false, error: string})|null $refusal prüft jede zu ändernde Zeile, während sie
+     *     gesperrt ist; eine Ablehnung beendet die Zuordnung ohne Änderung. Nicht für `content_entry` und `category`.
      * @return array{success: bool, changed?: int, error?: string} `changed`: Zeilen, deren Angabe sich geändert hat
      */
-    public function assign(string $type, array $ids, ?int $ruleId, int $userId): array
+    public function assign(string $type, array $ids, ?int $ruleId, int $userId, ?\Closure $refusal = null): array
     {
         $ids = array_values(array_unique(array_filter(array_map(intval(...), $ids), static fn (int $id): bool => $id > 0)));
         $definition = null;
@@ -476,35 +479,42 @@ final class AccessRuleRepository
             return ['success' => false, 'error' => AccessText::get('error.column')];
         }
         $changed = [];
-        $result = $this->write(function () use ($type, $ids, $ruleId, $definition, &$changed): array {
+        $result = $this->write(function () use ($type, $ids, $ruleId, $definition, $refusal, &$changed): array {
+            $targets = [];
             if ((int) $ruleId > 0 && $this->locked((int) $ruleId) === null) {
                 return ['success' => false, 'error' => AccessText::get('error.gone')];
             }
             $table = $this->db->getPrefix() . self::table($type);
             $exempt = $type === ContentWorkflow::TYPE_PAGE && $ruleId !== null ? $this->exemptPageIds() : [];
+            // Mit Prüfung liest sie dieselbe, jetzt gesperrte Zeile (S461-14): Was jemand seit dem Öffnen geändert hat, zählt mit.
+            $columns = 'id, access_rule_id' . ($type === self::TYPE_CATEGORY || $type === RightsSubject::TYPE_ENTRY ? '' : ', slug, author_id, status' . (RightsSubject::hasCategories($type) ? ', category_id' : ', content_type_id'));
             foreach (array_chunk($ids, 500) as $chunk) {
                 $rows = $this->db->get_results(
-                    'SELECT id, access_rule_id' . ($type === ContentWorkflow::TYPE_PAGE ? ', slug' : '') . " FROM {$table} WHERE id IN (" . implode(', ', $chunk) . ')'
+                    "SELECT {$columns} FROM {$table} WHERE id IN (" . implode(', ', $chunk) . ')'
                     . ($definition !== null ? ' AND content_type_id = ' . $definition->id : '') . ' ORDER BY id FOR UPDATE'
                 ) ?: [];
-                $targets = [];
                 foreach ($rows as $row) {
                     if ($ruleId !== null && $type === ContentWorkflow::TYPE_PAGE && (in_array((int) $row->id, $exempt, true) || in_array(strtolower((string) $row->slug), self::EXEMPT_SLUGS, true))) {
                         return ['success' => false, 'error' => AccessText::get('error.exempt')];
                     }
                     $old = $row->access_rule_id === null ? null : (int) $row->access_rule_id;
-                    if ($old !== $ruleId) {
-                        $targets[] = (int) $row->id;
-                        $changed[(int) $row->id] = $old;
+                    if ($old === $ruleId) {
+                        continue;
                     }
-                }
-                if ($targets !== []) {
-                    $this->db->execute(
-                        "UPDATE {$table} SET access_rule_id = ?" . ($type === self::TYPE_CATEGORY ? '' : ', updated_at = updated_at') . ' WHERE id IN (' . implode(', ', $targets) . ')',
-                        [$ruleId]
-                    );
+                    $refused = $refusal !== null ? $refusal((array) $row) : null;
+                    if ($refused !== null) {
+                        return $refused;
+                    }
+                    $targets[(int) $row->id] = $old;
                 }
             }
+            foreach (array_chunk(array_keys($targets), 500) as $chunk) {
+                $this->db->execute(
+                    "UPDATE {$table} SET access_rule_id = ?" . ($type === self::TYPE_CATEGORY ? '' : ', updated_at = updated_at') . ' WHERE id IN (' . implode(', ', $chunk) . ')',
+                    [$ruleId]
+                );
+            }
+            $changed = $targets;
 
             return ['success' => true, 'changed' => count($changed)];
         });
@@ -701,7 +711,7 @@ final class AccessRuleRepository
      */
     private function blocksWith(array $ruleIds): array
     {
-        $both = ['content', 'content_en'];
+        $both = explode(', ', EnglishTextReader::columns(ContentWorkflow::TYPE_POST, '', ['content']));
 
         return $this->mentions($ruleIds, ['posts' => $both, 'pages' => $both, 'content_entries' => $both, 'content_translations' => ['content_json'], 'reusable_blocks' => $both, 'content_drafts' => ['fields_json']]);
     }
@@ -715,7 +725,7 @@ final class AccessRuleRepository
      */
     private function revisionsWith(array $ruleIds): array
     {
-        $both = ['content', 'content_en'];
+        $both = explode(', ', EnglishTextReader::columns(ContentWorkflow::TYPE_POST, '', ['content']));
 
         return $this->mentions($ruleIds, ['post_revisions' => $both, 'page_revisions' => $both, 'content_entry_revisions' => $both, 'content_translation_revisions' => ['snapshot_json'], 'reusable_block_revisions' => $both]);
     }
@@ -739,7 +749,7 @@ final class AccessRuleRepository
                 $rows = $this->db->get_results('SELECT id, ' . implode(', ', $columns) . " FROM {$p}{$table} WHERE id > {$last} AND ({$where}) ORDER BY id LIMIT 50") ?: [];
                 foreach ($rows as $row) {
                     $last = (int) $row->id;
-                    $named = array_merge(...array_map(static fn (string $column): array => self::named((string) $row->{$column}), $columns));
+                    $named = array_merge(...array_map(static fn (mixed $text): array => self::named((string) $text), array_values((array) $row)));
                     foreach (array_intersect($ruleIds, $named) as $ruleId) {
                         $found[$ruleId][] = $table . ':' . $last;
                     }

@@ -441,7 +441,7 @@ final class XliffExchangeService
     {
         $repository = ContentEntryRepository::getInstance();
         $type = $repository->typeOf($id);
-        $entry = $type !== null ? $repository->find($type, $id) : null;
+        $entry = $type !== null ? $repository->stored($type, $id) : null;
         if ($type === null || $entry === null) {
             return ['success' => false, 'error' => 'Diesen Eintrag gibt es nicht mehr.'];
         }

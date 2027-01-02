@@ -24,6 +24,7 @@ use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\Access\RuleFlags;
+use CMS\Services\Content\Translation\EnglishTextReader;
 use CMS\Services\ContentTypes\SearchDocument;
 use TeamTNT\TNTSearch\TNTSearch;
 use TeamTNT\TNTSearch\Stemmer\GermanStemmer;
@@ -425,15 +426,18 @@ final class SearchService
     private function withoutLockedMatches(array $ids, string $type, string $query): array
     {
         $table = $this->prefix . ($type === 'page' ? 'pages' : 'posts');
+        $ruled = implode(' OR ', array_map(static fn (string $column): string => "{$column} LIKE '%cmsAccess%'", explode(', ', EnglishTextReader::columns($type, '', ['content']))));
         $rows = $this->db->get_results(
-            "SELECT * FROM {$table} WHERE id IN (" . implode(', ', $ids) . ') AND (NOT COALESCE((' . ContentAccess::fullTextSql('', $type) . "), 0) OR content LIKE '%cmsAccess%' OR content_en LIKE '%cmsAccess%')"
+            'SELECT id, ' . EnglishTextReader::columns($type, '', ['title', 'excerpt', 'slug', 'content']) . ContentAccess::columnsSql('', $type)
+            . " FROM {$table} WHERE id IN (" . implode(', ', $ids) . ') AND (NOT COALESCE((' . ContentAccess::fullTextSql('', $type) . "), 0) OR {$ruled})"
         ) ?: [];
+        $other = array_flip(['id', 'access_rule_id', 'category_id', 'author_id', 'status', ContentAccess::KEY_STATE, ContentAccess::KEY_RULE]);
         $words = SiteSearchService::parseQuery($query)['words'];
         $remove = array_fill_keys(array_map(static fn (object $row): int => (int) $row->id, $rows), true);
         foreach (ContentAccess::redactRows($rows, $type) as $row) {
             $text = '';
-            foreach (['title', 'title_en', 'excerpt', 'excerpt_en', 'slug', 'slug_en', 'content', 'content_en'] as $column) {
-                $text .= ' ' . SiteSearchService::plainText((string) ($row->{$column} ?? ''));
+            foreach (array_diff_key((array) $row, $other) as $value) {
+                $text .= ' ' . SiteSearchService::plainText((string) $value);
             }
             $text = SiteSearchService::fold($text);
             if (array_any($words, static fn (string $word): bool => SiteSearchService::matchingTerms($text, [SiteSearchService::fold($word)], 'de') !== null)) {
@@ -617,7 +621,7 @@ final class SearchService
             $row = $stmt->fetch(\PDO::FETCH_ASSOC);
 
             if ($row) {
-                foreach (array_intersect(['content', 'content_en'], array_keys($row)) as $column) {
+                foreach (array_filter(array_keys($row), static fn (string $name): bool => str_starts_with($name, 'content')) as $column) {
                     // Blöcke mit Zugriffsregel kommen nie in den Index.
                     $row[$column] = ContentAccess::withoutRuledBlocks((string) $row[$column]);
                 }
@@ -1210,30 +1214,23 @@ final class SearchService
                 return $matcher((string) $term) ? 1 : 0;
             }, 1, \Pdo\Sqlite::DETERMINISTIC);
 
+            $tokens = [];
             foreach ($words as $word) {
-                foreach ($tnt->breakIntoTokens((string) $word) as $token) {
-                    $token = (string) $token;
-                    if ($token === '') {
-                        continue;
-                    }
+                array_push($tokens, ...array_filter(array_map(strval(...), $tnt->breakIntoTokens((string) $word)), static fn (string $token): bool => $token !== ''));
+            }
+            // Ein einzelner Begriff, der zu häufig für eine IN-Liste ist, scheidet schon an der Grenze aus. Mehrere schränken einander ein.
+            $stop = count($tokens) === 1 ? ' LIMIT ' . ($limit + 1) : '';
+            foreach ($tokens as $token) {
+                [$sql, $params, $matcher] = self::candidateTermQuery($token, $stemmer);
+                // Titel und Text eines Dokuments stehen unter positiver und negativer Nummer (DOCUMENT_INDEX_FORMAT 3).
+                $stmt = $pdo->prepare('SELECT DISTINCT ABS(d.doc_id) FROM doclist d WHERE d.term_id IN (SELECT w.id FROM wordlist w WHERE ' . $sql . ')' . $stop);
+                $stmt->execute($params);
+                $ids = array_fill_keys(array_map(intval(...), $stmt->fetchAll(\PDO::FETCH_COLUMN) ?: []), true);
+                $stmt = null;
 
-                    [$sql, $params, $matcher] = self::candidateTermQuery($token, $stemmer);
-                    $stmt = $pdo->prepare('SELECT DISTINCT d.doc_id FROM doclist d WHERE d.term_id IN (SELECT w.id FROM wordlist w WHERE ' . $sql . ')');
-                    $stmt->execute($params);
-                    $ids = [];
-                    foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) ?: [] as $id) {
-                        $ids[abs((int) $id)] = true;
-                    }
-                    $stmt = null;
-
-                    $candidates = $candidates === null ? $ids : array_intersect_key($candidates, $ids);
-                    if ($candidates === []) {
-                        return [];
-                    }
-                    if (count($candidates) > $limit) {
-                        // Zu häufig für eine IN-Liste: weitere Wörter können noch einschränken.
-                        continue;
-                    }
+                $candidates = $candidates === null ? $ids : array_intersect_key($candidates, $ids);
+                if ($candidates === []) {
+                    return [];
                 }
             }
         } catch (\Throwable $e) {

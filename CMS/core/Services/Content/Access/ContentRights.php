@@ -46,9 +46,6 @@ final class ContentRights
     /** Gemeinsame Angaben eines Inhalts gehören zu Deutsch. */
     public const MAIN_LOCALE = 'de';
 
-    /** Als Sprache: eine Sprache, die die Website noch nicht hat. Erlaubt nur eine Regel für alle Sprachen. */
-    public const NEW_LOCALE = '*';
-
     /** @internal Umfang des Rechts am Typ */
     public const LEVEL_NONE = 0;
     public const LEVEL_OWN = 1;

@@ -83,14 +83,17 @@ final class ContentAccess
     /** @var array<string, string> gemerkte Bedingungen dieser Anfrage */
     private static array $sql = [];
 
+    /** @var array<string, array<string, mixed>> Angaben zu Inhalten, die diese Anfrage der Website schon ganz gelesen hat: `typ|nummer` => Zeile */
+    private static array $facts = [];
+
     private function __construct()
     {
     }
 
-    /** Gemerkte Bedingungen verwerfen. */
+    /** Gemerkte Bedingungen und Angaben verwerfen. */
     public static function flush(): void
     {
-        self::$sql = [];
+        self::$sql = self::$facts = [];
     }
 
     // ── Urteil ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -322,23 +325,45 @@ final class ContentAccess
         }
         $ids = self::$sql[self::key('list', $actor, $type)] ??= self::hiddenIds($actor, $type);
 
-        return $ids === '' ? $published : "({$published} OR " . ($alias === '' ? '' : $alias . '.') . "id IN ({$ids}))";
+        if ($ids === '') {
+            return $published;
+        }
+        $column = $alias === '' ? '' : $alias . '.';
+
+        // CASE statt ODER: Sonst liest MariaDB für die Nummern alle Beiträge und sortiert sie, statt dem Index nach Datum zu folgen
+        // (20.000 Beiträge, 500 Nummern, die neuesten fünf: 50 statt 0,5 ms).
+        return "({$column}status IN ('published', 'private') AND CASE WHEN {$column}status = 'private' THEN {$column}id IN ({$ids}) ELSE {$published} END)";
     }
 
     /**
      * Die Nummern, die listSql() dazunimmt: verborgene Inhalte mit Regel, die diese Person lesen darf, die neuesten zuerst. Für Listen, die
      * sie mit `UNION ALL` anfügen statt mit ODER. Leer ohne Zugriffsregeln und für Gäste.
      *
+     * @param string $condition weitere Bedingung für den Alias `h`, ohne Platzhalter; sie kommt in dieselbe Abfrage, `count()` ersetzt dann
+     *     eine eigene Zählung
      * @return list<int>
      */
-    public static function readableHidden(string $type): array
+    public static function readableHidden(string $type, string $condition = ''): array
     {
         if (!RuleFlags::hasAccessRules() || ($actor = self::actor())->userId <= 0) {
             return [];
         }
-        $ids = self::$sql[self::key('list', $actor, $type)] ??= self::hiddenIds($actor, $type);
+        $key = self::key('list', $actor, $type);
+        if ($condition !== '' && !isset(self::$sql[$key])) {
+            $matching = [];
+            self::$sql[$key] = self::hiddenIds($actor, $type, $condition, $matching);
 
-        return $ids === '' ? [] : array_map(intval(...), explode(', ', $ids));
+            return $matching;
+        }
+        $ids = self::$sql[$key] ??= self::hiddenIds($actor, $type);
+        if ($ids === '') {
+            return [];
+        }
+        $db = Database::instance();
+
+        return array_map(intval(...), $condition === '' ? explode(', ', $ids) : ($db->get_col(
+            "SELECT h.id FROM {$db->getPrefix()}" . AccessRuleRepository::table($type) . " h WHERE h.id IN ({$ids}) AND {$condition} ORDER BY h.published_at DESC, h.id DESC"
+        ) ?: []));
     }
 
     /**
@@ -476,8 +501,12 @@ final class ContentAccess
         };
     }
 
-    /** Nummern der verborgenen Inhalte mit Regel, die die Person lesen darf, mit Komma getrennt. */
-    private static function hiddenIds(RightsActor $actor, string $type): string
+    /**
+     * Nummern der verborgenen Inhalte mit Regel, die die Person lesen darf, mit Komma getrennt.
+     *
+     * @param list<int> $matching davon die, für die `$condition` gilt
+     */
+    private static function hiddenIds(RightsActor $actor, string $type, string $condition = '1 = 1', array &$matching = []): string
     {
         $repository = AccessRuleRepository::getInstance();
         $db = Database::instance();
@@ -490,10 +519,18 @@ final class ContentAccess
         $definition = $type === RightsSubject::TYPE_ENTRY || RightsSubject::hasCategories($type) ? null : ContentTypeRepository::getInstance()->byKey($type);
         $now = date('Y-m-d H:i:s');
 
-        return implode(', ', array_map(intval(...), $db->get_col(
-            "SELECT h.id FROM {$db->getPrefix()}" . AccessRuleRepository::table($type) . " h WHERE h.status = 'private' AND (h.published_at IS NULL OR h.published_at <= '{$now}')"
+        $ids = [];
+        foreach ($db->get_results(
+            "SELECT h.id, ({$condition}) AS matches FROM {$db->getPrefix()}" . AccessRuleRepository::table($type) . " h WHERE h.status = 'private' AND (h.published_at IS NULL OR h.published_at <= '{$now}')"
             . ($definition !== null ? ' AND h.content_type_id = ' . $definition->id : '') . " AND COALESCE({$ruled}, 0) = 0 AND {$readable} ORDER BY h.published_at DESC, h.id DESC LIMIT " . self::MAX_HIDDEN
-        ) ?: []));
+        ) ?: [] as $row) {
+            $ids[] = (int) $row->id;
+            if ((int) $row->matches === 1) {
+                $matching[] = (int) $row->id;
+            }
+        }
+
+        return implode(', ', $ids);
     }
 
     // ── Schwärzen ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -539,6 +576,43 @@ final class ContentAccess
         }
 
         return array_is_list($rows) ? array_values($result) : $result;
+    }
+
+    /**
+     * Zeile, die ein Lesedienst des Kerns an Themes und Plugins gibt (`PageManager::getPage()` und ähnliche): wie redact(). In der Verwaltung
+     * bekommt ein Konto mit Leserecht alle Blöcke, sonst fehlten sie nach dem Speichern.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    public static function delivered(array $row, string $type): array
+    {
+        return defined('CMS_MODE') && CMS_MODE === 'admin' && self::decide($row, $type)->isFull() ? $row : self::redact($row, $type);
+    }
+
+    /**
+     * Werte für ein Schreiben durch Themes und Plugins ohne die Felder, die nur leer zurückkommen, weil delivered() sie geschwärzt hat: Der
+     * gespeicherte Text bleibt. Ohne Regeln dieselben Werte.
+     *
+     * @param array<string, mixed> $stored gespeicherte Zeile mit dem ganzen Text
+     * @param array<string, mixed> $values Spalte => neuer Wert
+     * @return array<string, mixed>|null null = der neue Text verlöre Blöcke, die das Konto nicht sehen darf
+     */
+    public static function withoutBlanks(array $stored, array $values, string $type): ?array
+    {
+        $shown = self::delivered($stored, $type);
+        foreach ($values as $name => $value) {
+            if (!array_key_exists($name, $stored) || $shown[$name] === $stored[$name]) {
+                continue;
+            }
+            if ((string) $value === (string) $shown[$name]) {
+                unset($values[$name]);
+            } elseif (self::isText($name) && BlockRules::count((string) $value) < BlockRules::count((string) $stored[$name])) {
+                return null;
+            }
+        }
+
+        return $values;
     }
 
     /**
@@ -963,12 +1037,19 @@ final class ContentAccess
     private static function complete(array $rows, string $type, array $needed): array
     {
         $missing = [];
+        $columns = ['id', 'author_id', 'status', 'slug', RightsSubject::hasCategories($type) ? 'category_id' : 'content_type_id', 'access_rule_id'];
+        // Nur Aufrufe der Website: Wartung und Verwaltung ändern Inhalte und fragen danach erneut.
+        $remember = defined('CMS_MODE') && CMS_MODE === 'web';
         foreach ($rows as $key => $row) {
-            foreach ($needed as $name) {
-                if (!array_key_exists($name, $row)) {
-                    $missing[$key] = (int) ($row['id'] ?? 0);
-                    break;
+            $id = (int) ($row['id'] ?? 0);
+            if (!array_all($needed, static fn (string $name): bool => array_key_exists($name, $row))) {
+                if (isset(self::$facts[$type . '|' . $id])) {
+                    $rows[$key] = self::$facts[$type . '|' . $id] + $row;
+                } else {
+                    $missing[$key] = $id;
                 }
+            } elseif ($remember && $id > 0 && array_all($columns, static fn (string $name): bool => array_key_exists($name, $row))) {
+                self::$facts[$type . '|' . $id] = array_intersect_key($row, array_flip($columns));
             }
         }
         if ($missing === []) {
@@ -979,9 +1060,8 @@ final class ContentAccess
         if ($ids !== []) {
             try {
                 $db = Database::instance();
-                $columns = ['id', 'author_id', 'status', 'slug', RightsSubject::hasCategories($type) ? 'category_id' : 'content_type_id'];
-                if (AccessRuleRepository::getInstance()->hasColumn($type)) {
-                    $columns[] = 'access_rule_id';
+                if (!AccessRuleRepository::getInstance()->hasColumn($type)) {
+                    array_pop($columns);
                 }
                 foreach ($db->get_results('SELECT ' . implode(', ', $columns) . " FROM {$db->getPrefix()}" . AccessRuleRepository::table($type) . ' WHERE id IN (' . implode(', ', $ids) . ')') ?: [] as $row) {
                     // Ohne die Spalte trägt kein Inhalt eine eigene Regel.

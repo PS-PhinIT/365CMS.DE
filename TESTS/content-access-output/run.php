@@ -48,7 +48,8 @@ $pdo->exec("INSERT INTO cms_settings (option_name, option_value) VALUES ('conten
 $payer = $site->createUser('ausgabe-zahler', 'Passwort-123!');
 $other = $site->createUser('ausgabe-leser', 'Passwort-123!');
 $site->createUser('ausgabe-redaktion', 'Passwort-123!', 'editor');
-$jars = ['gast' => null, 'ohne' => $site->login('ausgabe-leser', 'Passwort-123!'), 'mit' => $site->login('ausgabe-zahler', 'Passwort-123!'), 'redaktion' => $site->login('ausgabe-redaktion', 'Passwort-123!')];
+$jars = ['gast' => null, 'ohne' => $site->login('ausgabe-leser', 'Passwort-123!'), 'mit' => $site->login('ausgabe-zahler', 'Passwort-123!'), 'redaktion' => $site->login('ausgabe-redaktion', 'Passwort-123!'),
+    'admin' => $site->login(LiveSite::ADMIN_USER, LiveSite::ADMIN_PASSWORD)];
 T::check($jars['ohne'] !== null && $jars['mit'] !== null && $jars['redaktion'] !== null, 'zwei Mitglieder und eine Redakteurin angemeldet');
 $get = static function (string $who, string $path) use ($site, $jars, $pdo): array {
     $pdo->exec('DELETE FROM cms_login_attempts'); // Begrenzung der Suche je Adresse
@@ -60,6 +61,44 @@ $control = static fn (array $response): string => strtolower(implode(', ', $resp
 /** Alle Listen der Website. */
 $lists = ['Startseite' => '/', 'Blog' => '/blog', 'Kategorie' => '/kategorie/technik', 'Schlagwort' => '/tag/merkmal', 'Autor' => '/author/user-1', 'Typ' => '/rezepte', 'Fehlerseite' => '/gibt-es-nicht', 'Sitemap-Seite' => '/sitemap',
     'Blog englisch' => '/en/blog', 'Startseite französisch' => '/fr/blog'];
+
+/** Anweisungen je Aufruf, am Server gezählt. Jede Seite wird vorher einmal aufgerufen, gemerkte Zahlen und Seiten stehen dann bereit. */
+file_put_contents($site->dir . '/private/live-prepend.php', <<<'PHP'
+
+register_shutdown_function(static function (): void {
+    if (is_file(__DIR__ . '/zaehlen') && class_exists('CMS\Database', false)) {
+        $row = CMS\Database::instance()->getPdo()->query("SHOW SESSION STATUS LIKE 'Questions'")->fetch(PDO::FETCH_NUM);
+        file_put_contents(__DIR__ . '/zaehlen', (string) $row[1]);
+    }
+});
+PHP, FILE_APPEND);
+// OPcache sieht die geänderte Datei erst nach einer Frist.
+for ($wait = 0; $wait < 50 && (string) @file_get_contents($site->dir . '/private/zaehlen') === ''; $wait++) {
+    usleep(200000);
+    file_put_contents($site->dir . '/private/zaehlen', '');
+    $site->request('/robots.txt');
+}
+$pages = ['Startseite' => '/', 'Blog' => '/blog', 'Kategorie' => '/kategorie/technik', 'Schlagwort' => '/tag/merkmal', 'Autor' => '/author/user-1', 'Beitrag' => 'url_teaser_de', 'Seite' => '/seite-regel', 'Typ' => '/rezepte',
+    'Eintrag' => '/rezepte/rezept-regel', 'Blog englisch' => '/en/blog', 'Suche' => '/search?q=Geheimwort'];
+$queries = static function (array $ids) use ($site, $get, $jars, $pages): array {
+    $counts = [];
+    $file = $site->dir . '/private/zaehlen';
+    foreach ($pages as $name => $path) {
+        foreach (array_keys($jars) as $who) {
+            $get($who, $ids[$path] ?? $path);
+            $numbers = [];
+            foreach ([1, 2] as $_) {
+                file_put_contents($file, '');
+                $get($who, $ids[$path] ?? $path);
+                $numbers[] = (int) file_get_contents($file);
+            }
+            unlink($file);
+            $counts[$name][$who] = min($numbers);
+        }
+    }
+
+    return $counts;
+};
 
 // ── Ohne Regel ───────────────────────────────────────────────────────────────────────────────────────────────
 $ids = $run('Zugriff::leeren(); Zugriff::antworte(ausgabe_daten(false));');
@@ -79,11 +118,39 @@ T::run('Ohne Regel bleibt alles öffentlich', static function () use ($get, $ids
             "Treffer" => Zugriff::abfragen(static fn () => ContentAccess::readableIds([1, 2, 3], "post")),
             "verborgen" => Zugriff::abfragen(static fn () => ContentAccess::readableHidden("post")),
             "gleich" => ContentAccess::redactRows($zeilen, "post") === $zeilen ? 0 : 1,
+            "Seite" => Zugriff::abfragen(static fn () => CMS\PageManager::instance()->getPageBySlug("seite-regel")) - 1,
+            "Seite gleich" => CMS\PageManager::instance()->getPageBySlug("seite-regel") === CMS\PageManager::instance()->storedPageBySlug("seite-regel") ? 0 : 1,
         ]);');
-    T::same(['Urteil' => 0, 'Liste' => 0, 'Treffer' => 0, 'verborgen' => 0, 'gleich' => 0], $counts, 'keine Abfrage, dieselbe Zeile');
+    T::same(['Urteil' => 0, 'Liste' => 0, 'Treffer' => 0, 'verborgen' => 0, 'gleich' => 0, 'Seite' => 0, 'Seite gleich' => 0], $counts, 'keine Abfrage, dieselbe Zeile');
 });
 
+$bare = '$db = Database::instance(); foreach (["posts", "pages", "content_entries"] as $table) { $db->execute("UPDATE cms_{$table} SET custom_fields_json = NULL"); } $open = (string) json_encode(["blocks" => [["type" => "paragraph", "data" => ["text" => "Offenwort"]]]]); $db->execute("UPDATE cms_posts SET content = ?, content_en = ? WHERE slug = ?", [$open, $open, "offen"]); Zugriff::antworte($ids);';
+$plain = $queries($ids);
+$run('$ids = [1];' . $bare);
+$clear();
+$plainBare = $queries($ids);
+
 // ── Mit Regel ────────────────────────────────────────────────────────────────────────────────────────────────
+$ids = $run('Zugriff::leeren(); $ids = ausgabe_daten(true); Zugriff::abo(' . $payer . ', 42); Zugriff::merker(); Zugriff::antworte($ids);');
+$clear();
+
+T::run('T461-94 Zusätzliche Abfragen auf ganzen Seiten', static function () use ($queries, $plain, $plainBare, $ids, $run, $bare, $clear, $payer): void {
+    $check = static function (string $label, array $before, array $ids, int $more) use ($queries): void {
+        $differences = [];
+        foreach ($queries($ids) as $name => $counts) {
+            foreach ($counts as $who => $count) {
+                // Administration: Kategorien und verborgene Inhalte. Suche: je weiterer Art die verborgenen Inhalte und die Treffer daraus.
+                $limit = (['gast' => 3, 'admin' => 2][$who] ?? 5) + $more + ($name === 'Suche' ? 4 : 0);
+                $differences[$name][$who] = $count - $before[$name][$who];
+                T::check($before[$name][$who] > 0 && $differences[$name][$who] <= $limit, "{$label}, {$name}, {$who}: höchstens {$limit}", $before[$name][$who] . ' ohne Regeln, ' . $count . ' mit');
+            }
+        }
+        T::info($label . ', zusätzlich: ' . json_encode($differences, JSON_UNESCAPED_UNICODE));
+    };
+    // Gesperrte Feldwerte brauchen die Feldgruppen und Felder, Blöcke mit „Nicht für“ auch beim Administrator Regeln und Pakete.
+    $check('mit Feldern und Blockregeln', $plain, $ids, 2);
+    $check('ohne Felder und Blockregeln', $plainBare, $run('Zugriff::leeren(); $ids = ausgabe_daten(true); Zugriff::abo(' . $payer . ', 42); Zugriff::merker(); ' . $bare), 0);
+});
 $ids = $run('Zugriff::leeren(); $ids = ausgabe_daten(true); Zugriff::abo(' . $payer . ', 42); Zugriff::merker(); Zugriff::antworte($ids);');
 $clear();
 
@@ -103,6 +170,25 @@ T::run('T461-62, T461-63, T461-91 Einzelansichten', static function () use ($get
         }
     }
     T::check(!preg_match('/Min\. Lesezeit/', $get('gast', $ids['url_teaser_de'])['body']), 'keine Lesezeit bei gesperrtem Text');
+});
+
+T::run('T461-88 „Als Benutzer ansehen“ zeigt, was das Konto liest', static function () use ($site, $pdo, $ids, $leaks, $payer, $other): void {
+    $pdo->exec("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('view_as_enabled', '1', 1) ON DUPLICATE KEY UPDATE option_value = '1'");
+    foreach (['mit Paket' => [$payer, true], 'ohne Paket' => [$other, false]] as $name => [$account, $reads]) {
+        $jar = (string) $site->login(LiveSite::ADMIN_USER, LiveSite::ADMIN_PASSWORD);
+        T::check(str_contains($site->request($ids['url_teaser_de'], $jar)['body'], 'Geheimwort'), "{$name}: vorher liest die Administration alles");
+        $path = '/admin/users?action=edit&id=' . $account;
+        $token = LiveSite::csrfToken($site->request($path, $jar)['body'], 'name="username"');
+        $start = $site->request($path, $jar, ['csrf_token' => $token, 'action' => 'view_as', 'id' => (string) $account, 'view_as_reason' => 'Prüfung der Ansicht', 'view_as_password' => LiveSite::ADMIN_PASSWORD]);
+        T::same([303, '/'], [$start['status'], (string) parse_url($start['location'], PHP_URL_PATH)], "{$name}: Ansicht gestartet");
+        foreach ([$ids['url_teaser_de'], '/seite-regel', '/rezepte/rezept-regel'] as $address) {
+            $body = $site->request($address, $jar)['body'];
+            T::same([$reads, !$reads], [str_contains($body, 'Geheimwort'), str_contains($body, 'cms-access-notice')], "{$name}: {$address}");
+            T::check($reads || $leaks($body) === [], "{$name}: {$address} ohne Prüfwort");
+        }
+        T::same($reads ? 200 : 403, $site->request($ids['url_privat_de'], $jar)['status'], "{$name}: verborgener Beitrag");
+    }
+    $pdo->exec("UPDATE cms_settings SET option_value = '0' WHERE option_name = 'view_as_enabled'");
 });
 
 T::run('T461-76 kein PDF ohne Zugang', static function () use ($get, $ids, $leaks): void {
@@ -354,6 +440,65 @@ T::run('T461-84 Filter verbirgt ganz: Verweisfeld, Menü, Seitenübersicht', sta
         Zugriff::als(0); $ohne = $lies(); Hooks::addFilter(ContentAccess::FILTER, static fn (AccessDecision $d): AccessDecision => $d->withState(AccessDecision::DENIED)); Zugriff::antworte([$ohne, $lies()]);');
     T::same([['Teasertitel', 'Seitentitel', 'Rezepttitel'], '/en/page-rule', true], $data[0] ?? null, 'ohne Filter bleiben Titel und Adresse');
     T::same([[], '/seite-regel', false], $data[1] ?? null, 'mit Filter fehlen sie');
+});
+
+T::run('Lesedienste des Kerns für Themes und Plugins geben gesperrten Text nicht heraus', static function () use ($run, $ids, $payer, $other): void {
+    $result = $run('$ids = ' . var_export($ids, true) . '; $pages = CMS\PageManager::instance(); $entries = CMS\Services\Content\Types\ContentEntryRepository::getInstance(); $reader = CMS\Services\Content\Translation\EnglishTextReader::class;
+        $type = CMS\Services\Content\Types\ContentTypeRepository::getInstance()->byKey("rezept");
+        $db = Database::instance(); $pages->captureRevision($ids["seite"]);
+        $ways = [
+            "Seite" => static fn () => $pages->getPage($ids["seite"]),
+            "Seite nach Adresse" => static fn () => $pages->getPageBySlug("seite-regel"),
+            "Seite englisch" => static fn () => $pages->getPageBySlug("page-rule", "en"),
+            "private Seite" => static fn () => $pages->getPageBySlug("seite-privat"),
+            "Revisionen" => static fn () => $pages->getRevisions($ids["seite"]),
+            "Eintrag" => static fn () => $entries->find($type, $ids["rezept"]),
+            "Eintrag nach Adresse" => static fn () => $entries->findBySlug($type, "rezept-regel", "de"),
+            "Einträge" => static fn () => $entries->listPublic($type, "de", 0, 10),
+            "Englisch" => static fn () => $reader::find("post", $ids["teaser"], ["title", "content"], ["status", "content"]),
+            "Englisch gesucht" => static fn () => $reader::match("page", "slug", "page-rule", ["content", "custom_fields_json"]),
+        ];
+        $out = [];
+        foreach ([0, ' . $other . ', ' . $payer . ', 1] as $who) {
+            Zugriff::als($who);
+            foreach ($ways as $name => $way) { $out[$who][$name] = preg_match("/Geheimwort|Feldwort/", (string) json_encode($way(), JSON_UNESCAPED_UNICODE)) === 1; }
+        }
+        Zugriff::als(0);
+        $out["titel"] = [$pages->getPage($ids["seite"])["title"], $pages->getPage($ids["seite_privat"])["title"], $pages->getPage(999999)];
+        $out["kern"] = str_contains((string) $pages->storedPageBySlug("seite-regel")["content"], "Geheimwort");
+        Zugriff::antworte($out);');
+    foreach ([0 => 'Gast', $other => 'ohne Zugang'] as $who => $label) {
+        T::same([], array_keys(array_filter($result[$who] ?? ['fehlt' => true])), "{$label}: auf keinem Weg gesperrter Text");
+    }
+    foreach ([$payer => 'mit Zugang', 1 => 'Administration'] as $who => $label) {
+        T::same([], array_keys(array_filter($result[$who] ?? ['fehlt' => false], static fn (bool $found): bool => !$found)), "{$label}: auf jedem Weg der ganze Text");
+    }
+    T::same(['Seitentitel', '', null], $result['titel'] ?? null, 'Titel bleibt beim Teaser, verborgen fehlt er, unbekannt ist null');
+    T::same(true, $result['kern'] ?? null, 'der Kern liest auf eigenem Weg den ganzen Text');
+});
+
+T::run('Gelesen, geändert, gespeichert: geschwärzter Text überschreibt den gespeicherten nicht', static function () use ($run, $ids): void {
+    $result = $run('$id = ' . $ids['seite'] . '; $post = ' . $ids['teaser'] . '; $pages = CMS\PageManager::instance(); $db = Database::instance(); $stored = static fn (): array => Zugriff::zeile($id, "pages");
+        $before = $stored(); $english = Zugriff::zeile($post);
+        Zugriff::als(0);
+        $page = $pages->getPage($id);
+        $ok = $pages->updatePage($id, ["title" => "Neuer Titel", "content" => $page["content"], "content_en" => $page["content_en"], "custom_fields_json" => $page["custom_fields_json"]]);
+        $after = $stored();
+        $text = CMS\Services\Content\Translation\EnglishTextReader::find("post", $post, ["title", "content"])["english"];
+        $en = CMS\Services\Content\Translation\EnglishTextWriter::update("post", $post, ["title" => "New title"] + $text);
+        $afterPost = Zugriff::zeile($post);
+        $blocks = (string) json_encode(["blocks" => [["type" => "paragraph", "data" => ["text" => "Offen"]], ["type" => "paragraph", "data" => ["text" => "Blockwort"], "tunes" => ["cmsAccess" => ["rule" => ' . $ids['regel'] . ', "mode" => "only"]]]]]);
+        $db->execute("UPDATE cms_pages SET access_rule_id = 0, content = ? WHERE id = ?", [$blocks, $id]);
+        $seen = $pages->getPage($id)["content"];
+        $lost = $pages->updatePage($id, ["content" => str_replace("Offen", "Anders", $seen)]);
+        $kept = $stored()["content"] === $blocks;
+        $db->execute("UPDATE cms_pages SET access_rule_id = ?, content = ?, title = ? WHERE id = ?", [' . $ids['regel'] . ', $before["content"], $before["title"], $id]);
+        $db->execute("UPDATE cms_posts SET title_en = ? WHERE id = ?", [$english["title_en"], $post]);
+        Zugriff::antworte([$ok, $after["title"], $after["content"] === $before["content"] && $after["content_en"] === $before["content_en"] && $after["custom_fields_json"] === $before["custom_fields_json"],
+            $en, $afterPost["title_en"], $afterPost["content_en"] === $english["content_en"], str_contains($seen, "Blockwort"), $lost, $kept]);');
+    T::same([true, 'Neuer Titel', true], array_slice($result, 0, 3), 'Seite: Titel geändert, Texte und Felder unberührt');
+    T::same([true, 'New title', true], array_slice($result, 3, 3), 'englischer Text: Titel geändert, Text unberührt');
+    T::same([false, false, true], array_slice($result, 6), 'unsichtbarer Block: nicht geliefert, Speichern ohne ihn abgelehnt, Text unverändert');
 });
 
 T::run('S461-35 Sperren in derselben Sekunde', static function () use ($run, $site, $ids, $pdo): void {

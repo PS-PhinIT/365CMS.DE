@@ -77,7 +77,7 @@ final class AccessEditor
             return $refused;
         }
         if (!self::opens($type, $row, $chosen)) {
-            $assigned = AccessRuleRepository::getInstance()->assign($type, [$id], $chosen, $userId);
+            $assigned = AccessChange::assign($type, [$id], $chosen, $userId);
 
             return $assigned['success'] ? self::withNote($save($form), AccessText::get('card.saved', ['rule' => AccessSummary::optionLabel($chosen)])) : $assigned;
         }
@@ -86,8 +86,7 @@ final class AccessEditor
             return $result;
         }
         // Das Speichern kann Kategorie und Person geändert haben: am neuen Stand noch einmal prüfen.
-        $row = AccessChange::row($type, $id) ?? $row;
-        $assigned = AccessChange::assignRefusal($userId, $type, $row, $chosen) ?? AccessRuleRepository::getInstance()->assign($type, [$id], $chosen, $userId);
+        $assigned = AccessChange::assign($type, [$id], $chosen, $userId);
 
         return $assigned['success']
             ? self::withNote($result, AccessText::get('card.saved', ['rule' => AccessSummary::optionLabel($chosen)]))
@@ -106,9 +105,7 @@ final class AccessEditor
         if ($chosen === null || $chosen === false || $id <= 0) {
             return;
         }
-        $row = AccessChange::row($type, $id);
-        $refused = $row === null ? null : AccessChange::assignRefusal($userId, $type, $row, $chosen);
-        $result = $refused ?? AccessRuleRepository::getInstance()->assign($type, [$id], $chosen, $userId);
+        $result = AccessChange::assign($type, [$id], $chosen, $userId);
         if (!$result['success']) {
             throw new AccessRefused((string) $result['error']);
         }
@@ -170,13 +167,15 @@ final class AccessEditor
         }
         foreach (array_keys($card['options']) as $value) {
             $value = (string) $value;
-            if ($value !== $loaded && AccessChange::assignRefusal($userId, $type, $row, $value === '' ? null : (int) $value) !== null) {
+            $refused = $value === $loaded ? null : AccessChange::assignRefusal($userId, $type, $row, $value === '' ? null : (int) $value);
+            if ($refused !== null) {
                 $card['blocked'][] = $value;
+                $reason = (string) $refused['error'];
             }
         }
         $stages = ApprovalStages::isActive($type);
         if ($card['blocked'] !== []) {
-            $card['hints'][] = AccessText::get($stages ? 'refused.rule_stages' : 'refused.rule');
+            $card['hints'][] = $reason;
         }
         if ($stages) {
             $card['hints'][] = AccessText::get('card.stages');

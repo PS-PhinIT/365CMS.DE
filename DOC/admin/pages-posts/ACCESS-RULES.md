@@ -12,7 +12,7 @@ Adresse `/admin/access-rules`, im Menü *Bausteine → Zugriffsregeln* (Menü �
 
 Die Vorlagen „Angemeldete“, „Ein Paket“ und „Eine Gruppe“ füllen das Formular. Eine Regel hat einen Namen, mindestens eine Bedingung, einen Hinweis auf Deutsch und Englisch, ein Ziel für den Knopf und die Angabe, ob Suchmaschinen den Teaser aufnehmen dürfen. Die Liste nennt die Wirkung in einem Satz und die Stellen, die die Regel verwenden.
 
-Administratoren lesen immer alles. Bedingungen zu gelöschten Gruppen oder Paketen nennt das Formular; beim Speichern entfallen sie.
+Administratoren lesen immer alles, Autoren ihre eigenen Inhalte und die Redaktion alles, was sie in der Verwaltung ansehen darf. Bedingungen zu gelöschten Gruppen oder Paketen nennt das Formular; beim Speichern entfallen sie.
 
 ## Ändern und löschen
 
@@ -24,7 +24,7 @@ Eine verwendete Regel braucht beim Löschen eine Ersatzregel. Steht sie an einem
 
 Ein Inhalt ohne eigene Angabe erbt von der Hauptkategorie und ihren Eltern, dann vom Inhaltstyp. Weitere Kategorien zählen nicht. Die Vorgaben stehen unter der Liste der Regeln, mit der Zahl der Inhalte, die sie erben. Kategorienliste und Inhaltstyp verweisen dorthin.
 
-Auch wer eine Kategorie verschiebt oder löscht, sieht vorher, wie viele Inhalte dadurch offener werden. Nach dem Löschen wechseln Beiträge in die Ersatzkategorie, Seiten erben nur noch vom Inhaltstyp.
+Auch wer eine Kategorie verschiebt oder löscht, sieht vorher, wie viele Inhalte dadurch offener werden. Nach dem Löschen wechseln Beiträge und Seiten in die Ersatzkategorie. Seiten ohne Ersatzkategorie erben nur noch vom Inhaltstyp.
 
 ## Karte „Zugriff“ im Editor
 
@@ -37,6 +37,8 @@ Die Karte steht unter dem Status und nennt zugeklappt die geltende Regel und ihr
 | für mehr Personen lesbar, mit Freigabestufen | `content_access.manage` |
 
 Dasselbe gilt für den Wechsel der Hauptkategorie, in Listen, Arbeitsfassungen, Release-Paketen und beim Import, und auch für Entwürfe.
+
+Die Regel gilt für alle Sprachen. Darf eine Rolle nach ihren Bereichsregeln nur andere Sprachen als Deutsch bearbeiten, ändert sie die Regel nicht, auch nicht strenger.
 
 ## Regel an einem Block
 
@@ -84,6 +86,7 @@ Themes und Plugins können Inhalte selbst aus der Datenbank lesen und dabei die 
 - **Titel, Auszug und Beitragsbild:** Sie bleiben als Teaser öffentlich, auch in Feed, Suche und Newsletter. Soll niemand den Inhalt bemerken, setze den Status „Privat“ und dazu die Regel.
 - **Beschreibung für Suchmaschinen und freigegebene Felder:** Was du dort einträgst, lesen alle.
 - **Früher Veröffentlichtes:** Suchmaschinen, Feed-Leser und Archive behalten einen Text, der einmal öffentlich war.
+- **Schon geladene Seiten:** Gästen zeigt der Browser eine Seite bis zu fünf Minuten lang aus seinem eigenen Speicher, auch wenn sie inzwischen gesperrt ist.
 - **Vorschau-Links:** Sie zeigen alles, bis du sie zurückziehst oder sie ablaufen.
 
 Verwandt: [../../core/CONTENT-ACCESS.md](../../core/CONTENT-ACCESS.md) · [RELEASES.md](RELEASES.md) · [REVIEW.md](REVIEW.md)

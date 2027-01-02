@@ -174,7 +174,7 @@ final class CookiePage
                 return true;
             }
             $locale = (string) (Router::instance()->getRequestContext()['locale'] ?? 'de');
-            $page = PageManager::instance()->getPageBySlug(trim($basePath, '/'), $locale);
+            $page = PageManager::instance()->storedPageBySlug(trim($basePath, '/'), $locale);
 
             return $page !== null && ContentVisibility::decide($page, 'manage_pages') === ContentVisibility::PREVIEW;
         } catch (\Throwable) {
@@ -227,7 +227,7 @@ final class CookiePage
         }
         $pages = PageManager::instance();
         foreach ($locales as $locale) {
-            $page = $pages->getPageBySlug($slug, $locale);
+            $page = $pages->storedPageBySlug($slug, $locale);
             if ($page !== null && ((string) ($page['status'] ?? '') === 'private' || \cms_post_is_publicly_visible($page)) && $pages->pageMatchesLocaleAvailability($page, $locale)) {
                 return self::row('page', (string) ($page['title'] ?? ''), '/admin/pages?action=edit&id=' . (int) $page['id']);
             }

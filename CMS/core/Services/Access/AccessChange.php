@@ -18,7 +18,9 @@ namespace CMS\Services\Access;
 use CMS\Database;
 use CMS\Services\AdminMenu\DelegatedAdminAccess;
 use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGuard;
 use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsDecision;
 use CMS\Services\Content\Access\RightsSubject;
 use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\Approval\ApprovalStages;
@@ -61,8 +63,9 @@ final class AccessChange
      *
      * @param int $userId 0: Das CMS handelt selbst
      * @param RightsSubject $subject gespeicherter Inhalt oder `RightsSubject::draft()` für einen neuen
+     * @param string $locale Sprache, deren Text offener wird; die Regel am Inhalt gehört wie alle gemeinsamen Angaben zu Deutsch
      */
-    public static function mayLoosen(int $userId, RightsSubject $subject): bool
+    public static function mayLoosen(int $userId, RightsSubject $subject, string $locale = ContentRights::MAIN_LOCALE): bool
     {
         if ($userId <= 0) {
             return true;
@@ -74,7 +77,7 @@ final class AccessChange
         }
 
         return ContentWorkflow::canChangePublished($subject->type, $userId, $subject->authorId, $actor->can(...))
-            && ContentRights::decide($actor, ContentRights::PUBLISH, $subject)->allowed;
+            && ContentRights::decide($actor, ContentRights::PUBLISH, $subject, $locale)->allowed;
     }
 
     /**
@@ -137,6 +140,18 @@ final class AccessChange
     }
 
     /**
+     * Regel setzen und das Recht dabei an der gesperrten Zeile prüfen (S461-14): Zwischen Prüfung und Speichern kann jemand eine strengere
+     * Regel gesetzt oder die Kategorie gewechselt haben.
+     *
+     * @param list<int> $ids
+     * @return array{success: bool, changed?: int, error?: string}
+     */
+    public static function assign(string $type, array $ids, ?int $ruleId, int $userId): array
+    {
+        return AccessRuleRepository::getInstance()->assign($type, $ids, $ruleId, $userId, static fn (array $row): ?array => self::assignRefusal($userId, $type, $row, $ruleId));
+    }
+
+    /**
      * Regel an mehreren Inhalten setzen. Was das Konto nicht lockern darf und Seiten ohne Regel bleiben, wie sie sind.
      *
      * @param string $type `post`, `page` oder Schlüssel eines Inhaltstyps
@@ -170,7 +185,7 @@ final class AccessChange
         if ($allowed === []) {
             return ['success' => false, 'error' => $notes !== '' ? $notes : AccessText::get('bulk.none')];
         }
-        $result = $repository->assign($type, $allowed, $ruleId, $userId);
+        $result = self::assign($type, $allowed, $ruleId, $userId);
         if (!$result['success']) {
             return $result;
         }
@@ -214,10 +229,19 @@ final class AccessChange
      */
     private static function refusal(int $userId, string $type, array $from, array $to, string $reason): ?array
     {
-        if ($userId <= 0 || !self::loosens($type, $from, $to)) {
+        if ($userId <= 0) {
             return null;
         }
         $subject = isset($from['id']) ? RightsSubject::ofRow($type, $from) : RightsSubject::draft($type, (int) ($from['author_id'] ?? $userId), (int) ($from['category_id'] ?? 0));
+        // Wer nur eine andere Sprache pflegt, sperrt den ganzen Inhalt auch nicht.
+        $actor = $reason === 'rule' ? FieldGuard::restrictedActor($userId, $type) : null;
+        $edit = $actor !== null ? ContentRights::withinRules($actor, ContentRights::EDIT, $subject, ContentRights::MAIN_LOCALE) : null;
+        if ($edit?->reason === RightsDecision::LOCALE) {
+            return ['success' => false, 'code' => self::CODE_REFUSED, 'error' => $edit->text()];
+        }
+        if (!self::loosens($type, $from, $to)) {
+            return null;
+        }
         if (self::mayLoosen($userId, $subject)) {
             return null;
         }

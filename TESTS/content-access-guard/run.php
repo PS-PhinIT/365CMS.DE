@@ -118,6 +118,10 @@ const WEGE = [
         'Tabellen und Hub' => [['core/Services/SiteTable/SiteTableContentSource.php::loadPages' => 'ContentAccess::columnsSql(', 'core/Services/SiteTable/SiteTableContentSource.php::loadPagesByCategory' => 'ContentAccess::columnsSql(', 'core/Services/SiteTable/SiteTableContentSource.php::loadPagesByIds' => 'ContentAccess::columnsSql(', 'core/Services/SiteTable/SiteTableContentSource.php::loadPosts' => 'ContentAccess::columnsSql(', 'core/Services/SiteTable/SiteTableContentSource.php::loadPostsByCategory' => 'ContentAccess::columnsSql(', 'core/Services/SiteTable/SiteTableContentSource.php::loadPostsByIds' => 'ContentAccess::columnsSql('], 'content-access-channels', 'Tabellen aus Inhalten'],
         'Tabellenexport' => [['core/Services/SiteTable/SiteTableExportGuard.php::publicWhere' => 'ContentAccess::fullTextSql(', 'core/Services/SiteTable/SiteTableExportGuard.php::inPublicTexts' => '$this->publicWhere(', 'core/Services/SiteTable/SiteTableExportGuard.php::inPublicCustomField' => 'ContentAccess::redact('], 'content-access-channels', 'Export einer Tabelle'],
         'Wiederverwendbare Blöcke' => [['core/Services/ReusableBlocks/ReusableBlockService.php::render' => 'ContentAccess::filterBlocks('], 'content-access-channels', 'wiederverwendbarer Block'],
+        'Beschreibung eines Downloads' => [['core/Services/Downloads/DownloadFrontendController.php::single' => 'ContentAccess::filterBlocks('], 'content-access-channels', 'Kopierter Block in der Beschreibung'],
+        'Kopierte Blöcke außerhalb von Inhalten' => [['core/Services/Knowledgebase/Service/SectionContent.php::renderSection' => 'ContentAccess::filterBlocks(', 'core/Services/Forms/FormRenderer.php::richText' => 'ContentAccess::filterBlocks(',
+            'core/Services/SiteTable/SiteTableHubRenderer.php::renderCardSummary' => 'ContentAccess::filterBlocks(', 'core/Services/SiteTable/SiteTableHubRenderer.php::buildHubMetaDescription' => 'ContentAccess::withoutRuledBlocks(',
+            'member/includes/class-member-controller.php::sanitizeWysiwygProfileFieldValue' => 'ContentAccess::withoutRuledBlocks('], 'content-access-channels', 'Kopierte Blöcke außerhalb von Inhalten'],
         'Newsletter' => [['core/Services/Newsletter/NewsletterDigestPosts.php::load' => 'ContentAccess::asGuest(', 'core/Services/Newsletter/NewsletterDigestPosts.php::item' => 'ContentAccess::redact('], 'content-access-channels', 'Newsletter'],
         'Kommentare' => [['core/Services/CommentService.php::isReadable' => 'ContentAccess::decide(', 'core/Services/CommentService.php::isCommentablePost' => '$this->isReadable('], 'content-access-output', 'Kommentare'],
         'Merkliste und eigene Kommentare' => [['core/Services/MemberContentService.php::getFavoritePosts' => '$this->withoutHidden(', 'core/Services/MemberContentService.php::getRecentComments' => '$this->withoutHidden(', 'core/Services/MemberContentService.php::withoutHidden' => 'ContentAccess::decideRows('], 'content-access-channels', 'Merkliste und eigene Kommentare'],
@@ -126,6 +130,9 @@ const WEGE = [
     ],
     'Export und fremde Abfragen' => [
         'Export und Import' => [['core/Services/Exchange/ContentExchangeService.php' => 'AccessExchange::export('], 'content-access-exchange', 'Regel fehlt'],
+        'Lesedienste für Themes und Plugins' => [['core/PageManager.php::getPage' => '$this->readable(', 'core/PageManager.php::getPageBySlug' => '$this->readable(', 'core/PageManager.php::readable' => 'ContentAccess::delivered(', 'core/PageManager.php::getRevisions' => 'ContentAccess::delivered(',
+            'core/Services/Content/Types/ContentEntryRepository.php::find' => 'ContentAccess::delivered(', 'core/Services/Content/Types/ContentEntryRepository.php::findBySlug' => 'ContentAccess::delivered(', 'core/Services/Content/Types/ContentEntryRepository.php::listPublic' => 'ContentAccess::redactRows(',
+            'core/Services/Content/Translation/EnglishTextReader.php::find' => 'self::readable(', 'core/Services/Content/Translation/EnglishTextReader.php::match' => 'self::readable(', 'core/Services/Content/Translation/EnglishTextReader.php::readable' => 'ContentAccess::delivered('], 'content-access-output', 'Lesedienste des Kerns'],
         'Themes und Plugins' => [['core/Database.php' => 'ContentColumnWatch::'], 'content-access-watch', 'Ungeprüfte Abfragen werden gemeldet'],
     ],
 ];
@@ -133,7 +140,7 @@ const WEGE = [
 /** Öffentliche Abfragen ohne Text, Auszug und Feldwerte oder mit der Prüfung im Aufrufer: Grund => Stellen */
 const OHNE_TEXT = [
     'lädt nur; der Aufrufer in WEGE prüft' => [
-        'core/PageManager.php::getPageBySlug', 'core/Services/Content/Types/ContentEntryRepository.php::findBySlug', 'core/Services/Content/Types/ContentEntryRepository.php::listPublic',
+        'core/PageManager.php::storedPageBySlug', 'core/Services/Content/Types/ContentEntryRepository.php::storedBySlug', 'core/Services/Content/Types/ContentEntryRepository.php::storedPublic',
         'core/Services/Content/Types/ContentEntryRepository.php::publicRows', 'core/Services/SearchService.php::fetchRowsByIds', 'core/Services/SearchService.php::registerDefaultIndices',
         'core/Services/PublicApi/ApiContentReader.php::page', 'core/Routing/ThemeRouter.php::translatedSearchSource', 'core/Services/Content/Translation/TranslationRepository.php::prime',
         'core/Services/SEO/SeoSitemapService.php::getEnglishPageSitemapEntries', 'core/Services/SEO/SeoSitemapService.php::getEnglishPostSitemapEntries', 'core/Services/SEO/SeoSitemapService.php::getImageSitemapEntries',
@@ -141,7 +148,7 @@ const OHNE_TEXT = [
     ],
     'nur Adressen, Nummern oder ob es den Inhalt gibt' => [
         'core/Router.php::redirectLegacyEnglishPostSlug', 'core/Routing/PublicRouter.php::commentLocale', 'core/Routing/RedirectGate.php::post', 'core/Routing/ThemeArchiveRepository.php::publicTermCondition',
-        'core/Routing/ThemeRouter.php::addTranslatedTermMatches', 'core/Routing/ThemeRouter.php::redirectToArchive', 'core/Routing/ThemeRouter.php::redirectToSourceLanguage', 'core/Routing/ThemeRouter.php::termHasArchive',
+        'core/Routing/ThemeRouter.php::addTranslatedTermMatches', 'core/Routing/ThemeRouter.php::hiddenPick', 'core/Routing/ThemeRouter.php::redirectToArchive', 'core/Routing/ThemeRouter.php::redirectToSourceLanguage', 'core/Routing/ThemeRouter.php::termHasArchive',
         'core/Services/Content/Translation/EnglishTextReader.php::publishedPageSlugs', 'core/Services/Content/Translation/MenuLocalizer.php::archives', 'core/Services/Content/Translation/MenuLocalizer.php::localizedSlugs',
         'core/Services/Content/Translation/MenuLocalizer.php::resolve', 'core/Services/Content/Translation/TranslationRepository.php::availabilitySql', 'core/Services/Content/Translation/TranslationRepository.php::findIdBySlug',
         'core/Services/Content/Translation/TranslationRepository.php::publishedSlugsFor', 'core/Services/Knowledgebase/Repository/EntryRepository.php::newestPostIds', 'core/Services/Knowledgebase/Support/RequestInspector.php::isPostSingleRequest',

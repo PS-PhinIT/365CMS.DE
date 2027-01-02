@@ -58,6 +58,23 @@ T::run('T450-82: Positivliste wächst nicht', static function () use ($repo, $ar
     }
     T::same([], $more, 'keine neuen Stellen; Texte über EnglishTextReader und EnglishTextWriter lesen und schreiben');
     T::same([], $less, 'Liste ist aktuell; nach dem Abbau von Stellen mit --write kürzen');
+    // Erhöht in 4.6.1: nur Namen von Formularfeldern und Schlüssel schon gelesener Zeilen, keine neue Abfrage auf die Spalten.
+    $raised = [
+        'admin/modules/pages/PagesModule.php' => 'Blockregeln und Feldschutz vergleichen gespeicherte und neue Werte über den Feldnamen',
+        'admin/modules/posts/PostsModule.php' => 'wie PagesModule, dazu Kopieren nach Englisch und frühere Versionen',
+        'admin/views/pages/edit.php' => 'Blockregeln im geladenen Text, Sperre des Formularfelds',
+        'admin/views/posts/edit.php' => 'wie pages/edit.php',
+        'core/Services/Access/AccessExchange.php' => 'Import: Schlüssel der Datensätze',
+        'core/Services/Access/BlockRules.php' => 'Schlüssel für den Vergleich der Blockregeln bei Vorlagen',
+        'core/Services/Content/Access/FieldGroups.php' => 'Zuordnung der Formularfelder zu Feldgruppen',
+        'core/Services/Content/Access/FieldGuard.php' => 'Feldname in der Zuordnung',
+        'core/Services/Content/Access/FieldLocks.php' => 'Formularfelder, die „Deutsch nach Englisch kopieren“ schreibt',
+        'core/Services/Content/Types/ContentEntryService.php' => 'Formularwerte eines Eintrags',
+        'core/Services/Exchange/TranslationExchange.php' => 'Schlüssel für den Vergleich der Blockregeln',
+        'core/Services/Media/TemporaryUploads.php' => 'Formularfelder, die Dateien nennen',
+        'core/Services/ReusableBlocks/ReusableBlockService.php' => 'eigene Tabelle der Vorlagen, kein Typ von EnglishTextReader',
+    ];
+    T::same([], array_keys(array_diff_key($raised, $list)), 'jede begründete Datei steht in der Liste');
     T::same(['themes/cms-default/functions.php'], array_values(preg_grep('#^(?:themes|plugins)/#', array_keys($found))), 'Theme und Importer: nur noch die Archivdaten des Routers');
     T::same(1, $found['themes/cms-default/functions.php'] ?? 0, 'Theme: genau eine Stelle');
 });

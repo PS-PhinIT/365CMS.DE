@@ -236,7 +236,7 @@ final class ReusableBlocksModule
             }
             if ($usage['type'] === 'content_entry') {
                 $type = ContentEntryRepository::getInstance()->typeOf($usage['id']);
-                $entry = $type !== null ? ContentEntryRepository::getInstance()->find($type, $usage['id']) : null;
+                $entry = $type !== null ? ContentEntryRepository::getInstance()->stored($type, $usage['id']) : null;
 
                 return $type !== null && $entry !== null && ContentEntryService::canEdit($type, $entry, ContentEditPermission::currentUserId());
             }

@@ -185,7 +185,7 @@ final class LegalTextsTestPages extends \CMS\PageManager
     {
     }
 
-    public function getPage(int $id): ?array
+    public function storedPage(int $id): ?array
     {
         $statement = $this->pdo->prepare('SELECT * FROM cms_pages WHERE id = ?');
         $statement->execute([$id]);
@@ -194,7 +194,7 @@ final class LegalTextsTestPages extends \CMS\PageManager
         return is_array($row) ? $row : null;
     }
 
-    public function getPageBySlug(string $slug, string $locale = 'de'): ?array
+    public function storedPageBySlug(string $slug, string $locale = 'de'): ?array
     {
         $statement = $this->pdo->prepare('SELECT * FROM cms_pages WHERE slug = ?');
         $statement->execute([$slug]);
@@ -218,7 +218,7 @@ final class LegalTextsTestPages extends \CMS\PageManager
             }
         }
 
-        return $this->getPage($id) !== null;
+        return $this->storedPage($id) !== null;
     }
 }
 

@@ -119,7 +119,16 @@ function probe_statement(bool $check): void
         probe_statement(false);
         $db->getPdo()->query("SELECT * FROM {$p}posts")->fetchAll();
     }
+    if ($mode === 'kern') {
+        CMS\PageManager::instance()->storedPageBySlug('seite'); // Stelle F
+        $post = CMS\Services\ContentLocalizationService::getInstance()->localizePost(['id' => (int) $db->get_var("SELECT MIN(id) FROM {$p}posts"), 'title' => 'B1', 'slug' => 'b1'], 'fr'); // Stelle G
+    }
     if ($mode === 'geprueft') {
+        CMS\PageManager::instance()->getPageBySlug('seite');
+        CMS\PageManager::instance()->getRevisions(1);
+        CMS\PageManager::instance()->search('Geheimwort');
+        CMS\Services\Content\Translation\EnglishTextReader::find('post', (int) $db->get_var("SELECT MIN(id) FROM {$p}posts"));
+        cms_content_access(CMS\Services\ContentLocalizationService::getInstance()->localizePost(['id' => (int) $db->get_var("SELECT MAX(id) FROM {$p}posts"), 'title' => 'B3', 'slug' => 'b3'], 'fr'), 'post');
         probe_geprueft();
         $rows = Database::fetchAll("SELECT id, content FROM {$p}posts");
         cms_content_access($rows[0], 'post');
@@ -161,9 +170,10 @@ $reset = static function () use ($pdo, $logFile, $site): void {
     is_file($logFile) && unlink($logFile);
     is_file($site->dir . '/logs/.repeats.json') && unlink($site->dir . '/logs/.repeats.json');
 };
+$pdo->exec("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('content_additional_locales', '[\"fr\"]', 1) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)");
 $pdo->prepare("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('active_plugins', ?, 1) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)")->execute(['["probe"]']);
 $run = static fn (string $code): string => $site->runPhp('CMS\Bootstrap::instance(); require_once ' . var_export(dirname(__DIR__) . '/content-access/helfer.php', true) . ";\n" . $code);
-$run('Zugriff::leeren(); $k = Zugriff::kategorie("Technik"); foreach ([1, 2, 3] as $n) { Zugriff::inhalt(["title" => "B" . $n, "slug" => "b" . $n, "category_id" => $k, "tags" => "netz"]); } Zugriff::inhalt(["title" => "Seite", "slug" => "seite"], "pages"); CMS\CacheManager::instance()->clear();');
+$run('Zugriff::leeren(); $k = Zugriff::kategorie("Technik"); foreach ([1, 2, 3] as $n) { Zugriff::inhalt(["title" => "B" . $n, "slug" => "b" . $n, "category_id" => $k, "tags" => "netz"]); } Zugriff::inhalt(["title" => "Seite", "slug" => "seite"], "pages"); CMS\Database::instance()->execute("INSERT INTO cms_content_translations (entity_type, entity_id, locale, slug, title, content_json, excerpt, status, meta_json, created_at, updated_at, published_at) SELECT \'post\', id, \'fr\', CONCAT(slug, \'-fr\'), title, content, \'\', \'published\', \'{}\', NOW(), NOW(), NOW() FROM cms_posts"); CMS\CacheManager::instance()->clear();');
 $admin = (string) $site->login(LiveSite::ADMIN_USER, LiveSite::ADMIN_PASSWORD);
 $category = (string) $pdo->query('SELECT slug FROM cms_post_categories LIMIT 1')->fetchColumn();
 
@@ -177,7 +187,7 @@ $run('$r = Zugriff::regel(["role" => "gibt-es-nicht"], "Nur intern"); CMS\Databa
 
 T::run('Kern und mitgeliefertes Theme lösen keine Meldung aus', static function () use ($site, $admin, $sites, $category): void {
     foreach ([null, $admin] as $jar) {
-        foreach (['/', '/blog', '/blog/b1', '/blog/b2', '/seite', '/category/' . $category, '/tag/netz', '/authors', '/search?q=Geheimwort', '/sitemap', '/feed', '/sitemap.xml', '/en/', '/en/blog', '/gibt-es-nicht'] as $path) {
+        foreach (['/', '/blog', '/blog/b1', '/blog/b2', '/seite', '/category/' . $category, '/tag/netz', '/authors', '/search?q=Geheimwort', '/sitemap', '/feed', '/sitemap.xml', '/en/', '/en/blog', '/fr/', '/fr/blog', '/fr/blog/b1-fr', '/gibt-es-nicht'] as $path) {
             T::check($site->request($path, $jar)['status'] < 500, $path . ' antwortet');
         }
     }
@@ -212,6 +222,15 @@ T::run('T461-89 Ungeprüfte Abfragen werden gemeldet', static function () use ($
     $reset();
     $site->request('/?probe=falsch');
     T::same([$line('E') => '*'], $sites(), 'geprüfte Seiten entlasten die Beiträge derselben Funktion nicht');
+});
+
+T::run('Lesedienste des Kerns: der Weg für den Kern wird gemeldet, der für Erweiterungen nicht', static function () use ($site, $sites, $line, $reset): void {
+    $reset();
+    T::same(200, $site->request('/?probe=kern')['status'], 'Seite antwortet');
+    $expected = [$line('F') => '*', $line('G') => '*'];
+    ksort($expected);
+    T::same($expected, $sites(), 'gespeicherte Seite und ungeprüfte Sprachfassung gemeldet');
+    $reset();
 });
 
 T::run('Übersicht unter den Zugriffsregeln', static function () use ($site, $admin, $line, $sites, $reset): void {

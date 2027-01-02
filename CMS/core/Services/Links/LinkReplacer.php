@@ -400,7 +400,7 @@ final class LinkReplacer
     {
         $repository = ContentEntryRepository::getInstance();
         $type = $repository->typeOf($id);
-        $entry = $type !== null ? $repository->find($type, $id) : null;
+        $entry = $type !== null ? $repository->stored($type, $id) : null;
         if ($entry === null) {
             throw new \RuntimeException('Eintrag fehlt.');
         }

@@ -190,6 +190,11 @@ T::run('T461-77 Tabellen aus Inhalten', static function () use ($run, $ids, $lea
         Zugriff::antworte([$bau(CMS\Services\SiteTable\SiteTableContentSource::normalizeSettings(true, "items", ["post:' . $ids['offen'] . '", "post:' . $ids['teaser'] . '", "post:' . $ids['privat'] . '", "page:' . $ids['seite'] . '"], 0))]);'), JSON_UNESCAPED_UNICODE);
     T::same([], $leaks($data), 'kein Text');
     T::check(str_contains($data, 'Teasertitel') && !str_contains($data, 'Privattitel'), 'Teaser bleibt, Verborgenes fehlt', $data);
+    $kategorie = (string) json_encode($run('CMS\Bootstrap::instance(); Zugriff::als(1); $db = Database::instance(); $k = Zugriff::kategorie("Tabelle"); $db->execute("UPDATE cms_posts SET category_id = ?", [$k]); $db->execute("UPDATE cms_pages SET category_id = ?", [$k]);
+        $zeilen = CMS\Services\SiteTable\SiteTableContentSource::buildRows($db, "cms_", CMS\Services\SiteTable\SiteTableContentSource::normalizeSettings(true, "category", [], $k));
+        $db->execute("UPDATE cms_posts SET category_id = NULL"); $db->execute("UPDATE cms_pages SET category_id = NULL"); Zugriff::antworte($zeilen);'), JSON_UNESCAPED_UNICODE);
+    T::same([], $leaks($kategorie), 'nach Kategorie: kein Text');
+    T::check(str_contains($kategorie, 'Teasertitel') && str_contains($kategorie, 'Seite mit Regel') && !str_contains($kategorie, 'Privattitel'), 'nach Kategorie: Teaser bleibt, Verborgenes fehlt', $kategorie);
 });
 
 T::run('T461-77 Export einer Tabelle', static function () use ($site, $member, $ids): void {
@@ -227,6 +232,35 @@ T::run('Wissensdatenbank: verwandte Beiträge', static function () use ($run): v
     $signals = static fn (string $json): array => array_column((array) json_decode($json, true), 'relevance_signals', 'slug')['teaser'] ?? [];
     T::same(['Aktuell im 365CMS'], $signals($data[0]), 'ein Wort aus dem gesperrten Text hebt den Beitrag nicht hervor');
     T::check($signals($data[1]) !== ['Aktuell im 365CMS'], 'mit Zugang schon', $data[1]);
+});
+
+// Blöcke lassen sich samt Regel aus einem Beitrag in andere Texte kopieren.
+T::run('Kopierte Blöcke außerhalb von Inhalten', static function () use ($run, $ids, $payer, $leaks): void {
+    $data = $run('CMS\Bootstrap::instance(); $text = (string) Database::instance()->get_var("SELECT content_en FROM cms_posts WHERE id = ?", [' . $ids['offen'] . ']);
+        $privat = static fn (object $dienst, string $methode): Closure => static fn (): string => (string) (new ReflectionMethod($dienst, $methode))->invoke($dienst, ...($methode === "renderCardSummary" ? [$text, 0] : [$text]));
+        $tabellen = (new ReflectionClass(CMS\Services\SiteTable\SiteTableHubRenderer::class))->newInstanceWithoutConstructor();
+        require_once ABSPATH . "member/includes/class-member-controller.php";
+        $wege = ["Wissensdatenbank" => static fn (): string => CMS\Services\Knowledgebase\Service\SectionContent::instance()->renderSection($text), "Formular" => static fn (): string => CMS\Services\Forms\FormRenderer::richText($text),
+            "Karte im Hub" => $privat($tabellen, "renderCardSummary"), "Beschreibung des Hubs" => $privat($tabellen, "buildHubMetaDescription"),
+            "Mitgliederprofil" => $privat((new ReflectionClass(CMS\MemberArea\MemberController::class))->newInstanceWithoutConstructor(), "sanitizeWysiwygProfileFieldValue")];
+        $aus = []; foreach ([0, ' . $payer . '] as $konto) { Zugriff::als($konto); $aus[] = array_map(static fn (Closure $weg): string => $weg(), $wege); } Zugriff::antworte($aus);');
+    foreach ($data[0] as $weg => $ausgabe) {
+        T::check(str_contains($ausgabe, 'Offenwort') && $leaks($ausgabe) === [], "{$weg}: als Gast nur freie Blöcke", $ausgabe);
+        T::same(in_array($weg, ['Beschreibung des Hubs', 'Mitgliederprofil'], true) ? [] : [BLOCK], $leaks($data[1][$weg]), "{$weg}: mit Zugang " . ($leaks($data[1][$weg]) === [] ? 'derselbe Text für alle' : 'auch der Block mit Regel'));
+    }
+});
+
+T::run('Kopierter Block in der Beschreibung eines Downloads', static function () use ($run, $ids, $site, $member, $leaks): void {
+    $run('$text = (string) Database::instance()->get_var("SELECT content_en FROM cms_posts WHERE id = ?", [' . $ids['offen'] . ']); $frisch = date("Y-m-d H:i:s", time() - 3600);
+        $id = Zugriff::einfuegen("downloads_items", ["title" => "Werkzeug", "slug" => "werkzeug", "summary" => "Kurz", "description" => "<p>Deutsch</p>", "status" => "published", "access_level" => "public", "published_at" => $frisch]);
+        Zugriff::einfuegen("downloads_versions", ["download_id" => $id, "version" => "1.0", "status" => "current", "current_flag" => 1, "external_url" => "https://example.com/werkzeug.zip", "file_name" => "werkzeug.zip"]);
+        Zugriff::einfuegen("content_translations", ["entity_type" => "download", "entity_id" => $id, "locale" => "fr", "slug" => "outil", "title" => "Outil", "content_json" => $text, "excerpt" => "", "status" => "published", "meta_json" => "{}", "created_at" => $frisch, "updated_at" => $frisch, "published_at" => $frisch]);
+        Zugriff::antworte($id);');
+    foreach (['als Gast' => [null, []], 'mit Zugang' => [$member, [BLOCK]]] as $wer => [$sitzung, $erwartet]) {
+        $antwort = $site->request('/fr/downloads/outil', $sitzung);
+        T::check($antwort['status'] === 200 && str_contains($antwort['body'], 'Offenwort'), "{$wer}: Seite mit Beschreibung", $antwort['status'] . mb_substr($antwort['body'], 0, 300));
+        T::same($erwartet, $leaks($antwort['body']), "{$wer}: " . ($erwartet === [] ? 'nur freie Blöcke' : 'auch der Block mit Regel'));
+    }
 });
 
 T::run('T461-76 PDF', static function () use ($site, $member, $ids): void {

@@ -76,8 +76,8 @@ final readonly class AccessImpact
     }
 
     /**
-     * Kategorien löschen. Beiträge wechseln in die Ersatzkategorie, Unterkategorien auf die oberste Ebene; Seiten behalten die Nummer und
-     * erben dann nur noch vom Typ.
+     * Kategorien löschen. Beiträge und Seiten wechseln in die Ersatzkategorie, Unterkategorien auf die oberste Ebene. Ohne Ersatz erben
+     * Seiten nur noch vom Typ.
      *
      * @param array<int, int> $replacements gelöschte Kategorie => Ersatz, 0 = keine
      */
@@ -257,7 +257,7 @@ final readonly class AccessImpact
      */
     private static function conditions(array $state, array $group): ?array
     {
-        $category = $group['type'] === ContentWorkflow::TYPE_POST ? $state['moved'][$group['category']] ?? $group['category'] : $group['category'];
+        $category = $state['moved'][$group['category']] ?? $group['category'];
         $rule = $group['rule'] ?? self::fromTree($state['tree'], $category) ?? $state['types'][$group['type']] ?? null;
 
         return (int) $rule > 0 ? $state['rules'][$rule] ?? null : [];

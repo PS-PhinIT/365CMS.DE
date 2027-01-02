@@ -265,10 +265,10 @@ T::run('B46-07, T461-81 Mitgliedschaft, Karenz', static function () use ($run, $
         'beendet' => [false, false, false, null], 'abgelaufen' => [false, false, false, null], 'erstattet' => [false, false, false, null], 'ohne Anbieter' => [false, false, false, null],
         'pausiert' => [false, false, false, 'paused'], 'Probe' => [true, true, false, 'trial'],
     ], $data, 'Inhalt, Download, Limit, Zustand');
-    T::same([[['plan', 42, '2026-01-01 10:00:00', null, 'active', 0], ['group', 52, 'x', null, 'active', 0], ['plan', 43, 'x', null, 'active', 52]], [42, 43], [52], 2, 0, 0, [], false], $run($vars . 'Zugriff::leeren(); Zugriff::abo($k["zahler"], 42); Zugriff::einfuegen("user_group_members", ["user_id" => $k["zahler"], "group_id" => 52]);
+    T::same([[['plan', 42, '2026-01-01 10:00:00', null, 'active', 0], ['group', 52, 'x', null, 'active', 0], ['plan', 43, 'x', null, 'active', 52]], [42, 43], [52], 1, 0, 0, [], false], $run($vars . 'Zugriff::leeren(); Zugriff::abo($k["zahler"], 42); Zugriff::einfuegen("user_group_members", ["user_id" => $k["zahler"], "group_id" => 52]);
         $liste = array_map(static fn ($t): array => [$t->kind, $t->id, $t->groupId > 0 || $t->kind === "group" ? "x" : $t->since, $t->until, $t->state, $t->groupId], Membership::forUser($k["zahler"]));
         $antwort = [$liste, Membership::plans($k["zahler"]), Membership::groups($k["zahler"])]; Membership::flush(); $frage = static fn () => [Membership::plans($k["zahler"]), Membership::groups($k["zahler"])];
-        Zugriff::antworte([...$antwort, Zugriff::abfragen($frage), Zugriff::abfragen($frage), Zugriff::abfragen(static fn () => Membership::forUser(0)), Membership::plans($k["mitglied"]), CMS\Services\Downloads\DownloadService::getInstance()->hasMembership($k["mitglied"], [])]);'), 'Beginn, Ende, Zustand; zwei Abfragen; Gratispaket zählt nicht');
+        Zugriff::antworte([...$antwort, Zugriff::abfragen($frage), Zugriff::abfragen($frage), Zugriff::abfragen(static fn () => Membership::forUser(0)), Membership::plans($k["mitglied"]), CMS\Services\Downloads\DownloadService::getInstance()->hasMembership($k["mitglied"], [])]);'), 'Beginn, Ende, Zustand; eine Abfrage; Gratispaket zählt nicht');
 });
 
 T::run('T461-82, S461-42 Gruppe deaktiviert, Mitglied entfernt', static function () use ($run, $vars): void {
@@ -290,6 +290,32 @@ T::run('T461-94 Zahl der Abfragen mit Regeln', static function () use ($run, $va
             $antwort[] = Zugriff::abfragen(static function () use ($posts, $pages): void { ContentAccess::redactRows($posts, "post"); ContentAccess::redactRows($pages, "page"); ContentAccess::fullTextSql("p", "post"); ContentAccess::listSql("p", "post"); ContentAccess::redact($posts[0], "post"); }); }
         Zugriff::antworte($antwort);');
     T::check(is_array($data) && $data[0] <= 3 && $data[1] <= 5, 'Gast höchstens drei, Angemeldete höchstens fünf', json_encode($data));
+});
+
+T::run('Liste mit vielen lesbaren verborgenen Beiträgen folgt dem Index', static function () use ($run, $vars): void {
+    $data = $run($vars . 'Zugriff::leeren(); $db = Database::instance(); $r = Zugriff::regel(["logged_in" => ""]);
+        $digits = "(SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9)";
+        $db->execute("INSERT INTO cms_posts (title, slug, content, status, author_id, published_at, access_rule_id) SELECT CONCAT(\'Beitrag \', z), CONCAT(\'viele-\', z), REPEAT(\'x\', 2000), IF(z % 20 = 0, \'private\', \'published\'), 1, DATE_SUB(\'2026-12-01 10:00:00\', INTERVAL z HOUR), IF(z % 20 = 0, {$r}, NULL)
+            FROM (SELECT a.n + 10 * b.n + 100 * c.n + 1000 * d.n AS z FROM {$digits} a, {$digits} b, {$digits} c, {$digits} d) q WHERE z < 10000");
+        $db->getPdo()->query("ANALYZE TABLE cms_posts")->fetchAll(); Zugriff::merker(); Zugriff::als($k["mitglied"]);
+        $read = static fn (): int => array_sum(array_map(intval(...), array_column($db->getPdo()->query("SHOW SESSION STATUS LIKE \'Handler_read%\'")->fetchAll(PDO::FETCH_NUM), 1)));
+        $sql = ContentAccess::listSql("p", "post"); $before = $read();
+        $ids = $db->get_col("SELECT p.slug, p.title, p.content, c.name FROM cms_posts p LEFT JOIN cms_post_categories c ON c.id = p.category_id WHERE {$sql} AND p.has_locale_de = 1 ORDER BY p.published_at DESC, p.id DESC LIMIT 5"); $rows = $read() - $before;
+        $all = ContentAccess::readableHidden("post"); $some = ContentAccess::readableHidden("post", "h.title LIKE \'Beitrag 1%\'"); Zugriff::frisch(); $first = ContentAccess::readableHidden("post", "h.title LIKE \'Beitrag 1%\'");
+        Zugriff::antworte([$ids, $rows, count($all), count($some), $some === $first, $all === ContentAccess::readableHidden("post"), (int) $db->get_var("SELECT COUNT(*) FROM cms_posts p WHERE " . ContentAccess::listSql("p", "post"))]);');
+    T::same(['viele-0', 'viele-1', 'viele-2', 'viele-3', 'viele-4'], $data[0] ?? null, 'die neuesten fünf, der verborgene zuerst');
+    T::check(is_array($data) && $data[1] < 500, 'liest nicht alle 10.000 Beiträge', ($data[1] ?? '?') . ' gelesene Zeilen');
+    T::same([500, 55, true, true, 10000], array_slice((array) $data, 2), 'alle 500 Nummern, dieselbe Auswahl mit und ohne gemerkte Liste, richtige Zahl');
+});
+
+T::run('Startseite: die neuesten Beiträge kommen aus dem Index', static function () use ($run): void {
+    // MySQL las für vier Listen der Startseite jeden Beitrag samt Text. Die Abfragen stehen in der Vorlage, deshalb von dort.
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/themes/cms-default/home.php');
+    T::check(preg_match('/"(SELECT (?:(?!LIMIT)[^"])*LIMIT 1)"/s', $source, $match) === 1, 'Abfrage des ersten Beitrags gefunden');
+    $sql = strtr($match[1] ?? '', ['{$prefix}' => 'cms_', '{$publishedWhere}' => "(p.status = 'published' AND (p.published_at IS NULL OR p.published_at <= NOW()))", '{$latestOrder}' => 'p.published_at DESC, p.id DESC']);
+    $rows = $run('$db = Database::instance(); $read = static fn (): int => array_sum(array_map(intval(...), array_column($db->getPdo()->query("SHOW SESSION STATUS LIKE \'Handler_read%\'")->fetchAll(PDO::FETCH_NUM), 1)));
+        $before = $read(); $found = $db->get_col(' . var_export($sql, true) . '); Zugriff::antworte([count($found), $read() - $before]);');
+    T::check(is_array($rows) && $rows[0] === 1 && $rows[1] < 100, 'liest nur wenige Zeilen', json_encode($rows));
 });
 
 T::run('Liste der Regeln liest die Texte nur einmal', static function () use ($run, $vars): void {
@@ -377,7 +403,7 @@ T::run('S461-49, T461-91 Hinweis', static function () use ($run, $vars): void {
         Zugriff::als(0); foreach ([[$a, "de"], [$a, "en"], [$b, "de"], [$b, "en"], [$b, "fr"]] as [$zeile, $sprache]) { $antwort[] = cms_content_access_notice(cms_content_access_rows([$zeile])[0], $sprache); }
         Zugriff::als($k["mitglied"]); $antwort[] = cms_content_access_notice(cms_content_access_rows([$a])[0], "de"); $antwort[] = cms_content_access_notice(cms_content_access_rows([$b])[0], "de"); Zugriff::antworte($antwort);');
     T::check(str_contains($data[0] ?? '', 'Dieser Inhalt gehört zum Paket Premium.') && str_contains($data[0], 'redirect=%2Fblog%2Fx') && str_contains($data[0], '>Anmelden<'), 'Gast, ohne eigenen Hinweis', (string) ($data[0] ?? ''));
-    T::check(str_contains($data[1] ?? '', 'This content is part of the Premium package.') && str_contains($data[1], '>Sign in<'), 'englisch', (string) ($data[1] ?? ''));
+    T::check(str_contains($data[1] ?? '', 'This content is part of the Premium plan.') && str_contains($data[1], '>Sign in<'), 'englisch', (string) ($data[1] ?? ''));
     T::check(!str_contains($data[2] ?? '<script>', '<script>') && str_contains($data[2], '&lt;script&gt;') && str_contains($data[2], '<p>Zwei</p>') && str_contains($data[2], 'href="/pakete?a=1&amp;b=2"'), 'Text und Ziel escaped', (string) ($data[2] ?? ''));
     T::check(str_contains($data[3] ?? '', 'English') && str_contains($data[4] ?? '', 'English'), 'weitere Sprachen nehmen die englische Fassung');
     T::check(!str_contains($data[5] ?? 'Anmelden', 'Anmelden') && ($data[6] ?? null) === '', 'angemeldet ohne „Anmelden“, mit Leserecht kein Hinweis', json_encode([$data[5] ?? null, $data[6] ?? null]));

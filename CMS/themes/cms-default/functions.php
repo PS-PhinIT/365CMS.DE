@@ -2848,6 +2848,35 @@ function meridian_post_list_where(string $alias = 'p'): string
 }
 }
 
+if (!function_exists('meridian_post_access_columns')) {
+/** Spalten für die Zugriffsregeln (CMS 4.6.1) hinter einer eigenen Spaltenliste, mit führendem Komma; sonst ''. */
+function meridian_post_access_columns(string $alias = 'p'): string
+{
+    return function_exists('cms_content_access_columns_sql') ? cms_content_access_columns_sql($alias, 'post') : '';
+}
+}
+
+if (!function_exists('meridian_post_list_from')) {
+/**
+ * `FROM`-Quelle einer Beitragsliste mit dem Alias `p`. Darf die Person verborgene Beiträge lesen (CMS 4.6.1), stellt sie die Liste aus
+ * beiden Teilen zusammen: Nur je Status gibt der Index die Reihenfolge vor.
+ *
+ * @param string $filter weitere Bedingungen für den Alias `p`, ohne Platzhalter
+ * @param string $order Reihenfolge für den Alias `p`
+ */
+function meridian_post_list_from(string $filter, string $order, int $limit): string
+{
+    $posts = \CMS\Database::instance()->getPrefix() . 'posts p';
+    $hidden = function_exists('cms_content_access_hidden') ? cms_content_access_hidden('post') : [];
+    if ($hidden === []) {
+        return $posts;
+    }
+    $part = static fn (string $where): string => "SELECT part.id FROM (SELECT p.id FROM {$posts} WHERE {$where} AND {$filter} ORDER BY {$order} LIMIT {$limit}) part";
+
+    return '(' . $part(cms_post_publication_where('p')) . ' UNION ALL ' . $part('p.id IN (' . implode(', ', $hidden) . ')') . ") pick JOIN {$posts} ON p.id = pick.id";
+}
+}
+
 if (!function_exists('meridian_access_badge')) {
 /**
  * Kennzeichen an Karten von Beiträgen, deren Text die Person nicht lesen darf (CMS 4.6.1); sonst ''.
@@ -3359,7 +3388,8 @@ function meridian_get_recent_posts(int $limit = 5, ?int $excludeId = null): arra
         $db     = \CMS\Database::instance();
         $prefix = $db->getPrefix();
         $columns = \CMS\Services\Content\Translation\EnglishTextReader::columns('post', 'p', ['title', 'slug', 'excerpt']);
-        $sql    = "SELECT p.id, p.category_id, {$columns}, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
+        $access = meridian_post_access_columns('p');
+        $sql    = "SELECT p.id, p.category_id, {$columns}, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name{$access}
                    FROM {$prefix}posts p
                    LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
                    WHERE " . meridian_post_list_where('p')
@@ -3393,8 +3423,9 @@ function meridian_get_related_posts(int $categoryId, int $excludeId, int $limit 
         $db     = \CMS\Database::instance();
         $prefix = $db->getPrefix();
         $columns = \CMS\Services\Content\Translation\EnglishTextReader::columns('post', 'p', ['title', 'slug', 'excerpt']);
+        $access = meridian_post_access_columns('p');
         $rows   = $db->get_results(
-            "SELECT p.id, p.category_id, {$columns}, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
+            "SELECT p.id, p.category_id, {$columns}, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name{$access}
              FROM (SELECT id FROM {$prefix}posts WHERE category_id = ? UNION SELECT post_id FROM {$prefix}post_category_rel WHERE category_id = ?) cat
              JOIN {$prefix}posts p ON p.id = cat.id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
@@ -3432,7 +3463,8 @@ function meridian_get_posts(array $args = []): array
     
         // THEME-16: Anzeigename wie in home.php, aber nie der Login-Name (Teil der Zugangsdaten). Ohne Namen
         // setzt die Funktion unten den Rückfall theme.post.default_author.
-        $sql = "SELECT p.*, c.name AS category_name, c.slug AS category_slug,
+        // MySQL: ohne Hash-Tabelle, wie in home.php.
+        $sql = "SELECT /*+ NO_BNL(u, c) */ p.*, c.name AS category_name, c.slug AS category_slug,
                        COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name
                 FROM {$prefix}posts p 
                 LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id 

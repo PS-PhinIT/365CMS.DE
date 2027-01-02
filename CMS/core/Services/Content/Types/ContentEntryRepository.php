@@ -12,6 +12,7 @@ namespace CMS\Services\Content\Types;
 use CMS\Database;
 use CMS\Services\Access\AccessSummary;
 use CMS\Services\Access\ContentAccess;
+use CMS\Services\Access\ContentColumnWatch;
 use CMS\Services\AdminLists\ListRegistry;
 use CMS\Services\Content\Access\RightsScope;
 use CMS\Services\Content\Translation\LocaleRegistry;
@@ -46,8 +47,20 @@ final class ContentEntryRepository
         $this->table = $this->prefix . 'content_entries';
     }
 
-    /** @return array<string, mixed>|null */
+    /** Eintrag für Themes und Plugins. Mit Zugriffsregeln (4.6.1) fehlt gesperrter Text wie nach ContentAccess::redact(). @return array<string, mixed>|null */
     public function find(ContentTypeDefinition $type, int $id): ?array
+    {
+        $row = ContentColumnWatch::within(fn (): ?array => $this->stored($type, $id));
+
+        return $row === null ? null : ContentAccess::delivered($row, $type->key);
+    }
+
+    /**
+     * Eintrag mit dem ganzen gespeicherten Text, nur für den Kern: Verwaltung, Urteil über den Zugang und Schreibvorgänge (4.6.1).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function stored(ContentTypeDefinition $type, int $id): ?array
     {
         $row = $id > 0 ? $this->db->get_row("SELECT * FROM {$this->table} WHERE id = ? AND content_type_id = ? LIMIT 1", [$id, $type->id]) : null;
         unset($this->found[$id]);
@@ -78,9 +91,19 @@ final class ContentEntryRepository
     /**
      * Eintrag zu einem Adressteil. Wie bei Seiten gilt für Englisch zuerst der englische, dann der deutsche Slug.
      *
+     * Gesperrter Text fehlt wie in find().
+     *
      * @return array<string, mixed>|null jeder Status, die Sichtbarkeit prüft der Aufrufer
      */
     public function findBySlug(ContentTypeDefinition $type, string $slug, string $locale): ?array
+    {
+        $row = ContentColumnWatch::within(fn (): ?array => $this->storedBySlug($type, $slug, $locale));
+
+        return $row === null ? null : ContentAccess::delivered($row, $type->key);
+    }
+
+    /** Wie stored() zu einem Adressteil. @return array<string, mixed>|null */
+    public function storedBySlug(ContentTypeDefinition $type, string $slug, string $locale): ?array
     {
         if ($slug === '') {
             return null;
@@ -118,10 +141,20 @@ final class ContentEntryRepository
     }
 
     /**
-     * @param bool $viewer wie in countPublic(). Die Zeilen sind nicht geschwärzt: nach der Sprachfassung durch ContentAccess::redactRows() geben.
-     * @return list<array<string, mixed>> neueste zuerst
+     * @param bool $viewer wie in countPublic()
+     * @return list<array<string, mixed>> neueste zuerst; gesperrter Text fehlt wie in find()
      */
     public function listPublic(ContentTypeDefinition $type, string $locale, int $offset, int $limit, bool $viewer = false): array
+    {
+        return ContentAccess::redactRows(ContentColumnWatch::within(fn (): array => $this->storedPublic($type, $locale, $offset, $limit, $viewer)), $type->key);
+    }
+
+    /**
+     * Wie listPublic() mit dem ganzen Text, nur für den Kern: nach der Sprachfassung durch ContentAccess::redactRows() geben.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function storedPublic(ContentTypeDefinition $type, string $locale, int $offset, int $limit, bool $viewer = false): array
     {
         return array_map(static fn (object $row): array => (array) $row, $this->db->get_results(
             "SELECT e.* FROM {$this->table} e WHERE " . self::publicWhere($type, $locale, $viewer) . '
@@ -144,12 +177,12 @@ final class ContentEntryRepository
     {
         $lastId = 0;
         do {
-            $rows = $this->db->get_results(
+            $rows = ContentColumnWatch::within(fn (): array => $this->db->get_results(
                 "SELECT e.id, e.slug, e.slug_en, e.title, e.updated_at, e.published_at,
                         (CHAR_LENGTH(TRIM(COALESCE(e.title_en, ''))) > 0 OR CHAR_LENGTH(TRIM(COALESCE(e.content_en, ''))) > 0) AS has_en" . ContentAccess::columnsSql('e', $type->key) . "
                  FROM {$this->table} e WHERE " . self::publicWhere($type, 'en') . ' AND e.id > ? ORDER BY e.id ASC LIMIT ' . max(1, $batch),
                 [$lastId]
-            ) ?: [];
+            ) ?: []);
             foreach ($rows as $row) {
                 $lastId = (int) $row->id;
                 yield (array) $row;

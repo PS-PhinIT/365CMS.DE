@@ -31,7 +31,7 @@ T::run('AP-17 / 17.6: Pflichtseiten im Wartungsmodus erreichbar und verlinkt', s
         {
         }
 
-        public function getPage(int $id): ?array
+        public function storedPage(int $id): ?array
         {
             return $this->rows[$id] ?? null;
         }
@@ -116,7 +116,7 @@ T::run('AP-17 / 17.6: Mitgliederbereich und Anmeldeseiten verlinken die Pflichts
         {
         }
 
-        public function getPage(int $id): ?array
+        public function storedPage(int $id): ?array
         {
             return $this->rows[$id] ?? null;
         }

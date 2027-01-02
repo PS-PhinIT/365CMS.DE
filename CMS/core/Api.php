@@ -114,7 +114,7 @@ class Api
         $pm = PageManager::instance();
         
         if ($slug) {
-            $page = $pm->getPageBySlug($slug);
+            $page = $pm->storedPageBySlug($slug);
             // Entwürfe, private und geplante Seiten nur für Redaktion: jedes registrierte
             // Mitglied konnte sonst unveröffentlichte Inhalte über die API lesen.
             // 4.6.1: Alle Angaben einer Seite bekommt eine Rolle mit Bereichsregeln nur in ihrem Bereich.

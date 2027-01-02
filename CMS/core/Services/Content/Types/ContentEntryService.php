@@ -149,7 +149,7 @@ final class ContentEntryService
     /** @param array<string, mixed> $post @return array<string, mixed> */
     private function write(ContentTypeDefinition $type, int $id, array $post, int $userId): array
     {
-        $existing = $id > 0 ? $this->entries->find($type, $id) : null;
+        $existing = $id > 0 ? $this->entries->stored($type, $id) : null;
         if ($id > 0 && $existing === null) {
             return self::error('Diesen Eintrag gibt es nicht mehr.');
         }
@@ -429,7 +429,7 @@ final class ContentEntryService
                 "UPDATE {$table} SET {$set} WHERE id = ? AND content_type_id = ? AND status = ?",
                 [...array_values($values), $change['id'], $type->id, $currentStatus]
             );
-            if ($statement->rowCount() < 1 && ($this->entries->find($type, $change['id'])['status'] ?? '') !== $currentStatus) {
+            if ($statement->rowCount() < 1 && ($this->entries->stored($type, $change['id'])['status'] ?? '') !== $currentStatus) {
                 throw new \DomainException('Der Eintrag wurde zwischenzeitlich geändert. Bitte neu laden.');
             }
         } else {
@@ -489,7 +489,7 @@ final class ContentEntryService
     /** @return array<string, mixed> */
     private function writeRevision(ContentTypeDefinition $type, int $id, int $revisionId, int $userId): array
     {
-        $entry = $this->entries->find($type, $id);
+        $entry = $this->entries->stored($type, $id);
         if ($entry === null || (string) $entry['status'] === ContentStatus::TRASH) {
             return self::error('Diesen Eintrag gibt es nicht mehr.');
         }
@@ -656,7 +656,7 @@ final class ContentEntryService
     /** Ein veröffentlichter Eintrag gewinnt gegen automatische Weiterleitungen, die von seiner Adresse wegführen. */
     public function releasePaths(ContentTypeDefinition $type, int $id): void
     {
-        $entry = $this->entries->find($type, $id);
+        $entry = $this->entries->stored($type, $id);
         if ($entry !== null && (string) $entry['status'] === ContentStatus::PUBLISHED) {
             RedirectService::getInstance()->releaseAutomaticRules([$type->entryPath($entry, 'de'), $type->entryPath($entry, 'en')]);
         }

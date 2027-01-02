@@ -55,6 +55,16 @@ final class ContentColumnWatch
     private static array $open = [];
     private static int $count = 0;
 
+    /**
+     * Lesedienste des Kerns mit dem ganzen gespeicherten Text. Ruft eine Erweiterung sie direkt auf, zählt ihre Zeile wie eine eigene
+     * Abfrage; die Methoden für Themes und Plugins schwärzen selbst und laufen in within().
+     */
+    private const READERS = ['PageManager.php', 'Services/ContentLocalizationService.php', 'Services/PostRevisionService.php', 'Services/Content/Drafts/ContentDraftRepository.php', 'Services/Content/Translation/EnglishTextReader.php',
+        'Services/Content/Translation/TranslationRepository.php', 'Services/Content/Types/ContentEntryRepository.php', 'Services/Content/Types/ContentEntryRevisions.php'];
+
+    /** within() läuft. */
+    private static int $paused = 0;
+
     /** Nummer der Abfrage, deren Ergebnis `Database` als Nächstes meldet. */
     private static ?int $last = null;
 
@@ -72,11 +82,14 @@ final class ContentColumnWatch
     public static function inspect(string $sql, string $prefix): void
     {
         self::$last = null;
+        if (self::$paused > 0) {
+            return;
+        }
         if ((!str_contains($sql, '*') && stripos($sql, 'content') === false && stripos($sql, 'custom_fields_json') === false)
             || preg_match('/(?<![a-z0-9_])' . preg_quote($prefix, '/') . '(?:' . implode('|', array_keys(self::TABLES)) . ')(?![a-z0-9_])/i', $sql) !== 1) {
             return;
         }
-        $site = CallSiteLog::callSite();
+        $site = CallSiteLog::callSite(self::READERS);
         $found = $site !== null ? self::read($sql, $prefix) : null;
         if ($site === null || $found === null) {
             return;
@@ -115,6 +128,23 @@ final class ContentColumnWatch
             return;
         }
         self::$open[$last]['ids'] = self::ids($rows);
+    }
+
+    /**
+     * Der Kern liest, solange `$work` läuft, und schwärzt danach selbst.
+     *
+     * @template T
+     * @param \Closure(): T $work
+     * @return T
+     */
+    public static function within(\Closure $work): mixed
+    {
+        self::$paused++;
+        try {
+            return $work();
+        } finally {
+            self::$paused--;
+        }
     }
 
     /**

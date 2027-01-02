@@ -45,7 +45,7 @@ final class LegalPageLinks
                 if ($pageId <= 0) {
                     continue;
                 }
-                $page = $pageManager->getPage($pageId);
+                $page = $pageManager->storedPage($pageId);
                 $slug = trim((string) ($page['slug'] ?? ''), '/');
                 if ($page === null || $slug === '' || !Publication::isPublic($page) || !empty($page['trashed_at'])) {
                     continue;
@@ -113,7 +113,7 @@ final class LegalPageLinks
         }
 
         try {
-            $page = PageManager::instance()->getPageBySlug($slug, $locale);
+            $page = PageManager::instance()->storedPageBySlug($slug, $locale);
         } catch (\Throwable) {
             return false;
         }

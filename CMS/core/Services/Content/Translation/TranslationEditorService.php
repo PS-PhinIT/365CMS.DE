@@ -261,7 +261,7 @@ final class TranslationEditorService
         // Blockregeln (4.6.1, D46-50)
         $stored = $change['meta_only'] || $change['existing'] === null ? '' : (string) (self::snapshot($change['existing'])['content'] ?? '');
         $refused = BlockRules::inUse($stored)
-            ? BlockRules::refusal(self::subject($type, $change['entity']), $change['existing']['status'] === TranslationRepository::PUBLISHED, ['content' => $stored], ['content' => (string) $change['values']['content']], $userId)
+            ? BlockRules::refusal(self::subject($type, $change['entity']), $change['existing']['status'] === TranslationRepository::PUBLISHED, ['content' => $stored], ['content' => (string) $change['values']['content']], $userId, $locale)
             : null;
         if ($refused !== null) {
             return $refused;

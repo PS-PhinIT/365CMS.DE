@@ -68,6 +68,30 @@ function cms_content_access_list_sql(string $alias = 'p', string $type = 'post')
 }
 }
 
+if (!function_exists('cms_content_access_columns_sql')) {
+/**
+ * Spalten für das Urteil als Ergänzung einer eigenen Spaltenliste, mit führendem Komma: `"SELECT p.id, p.title" . cms_content_access_columns_sql()`.
+ * Ohne sie liest `cms_content_access_rows()` die Angaben mit einer weiteren Abfrage nach. Leer ohne Zugriffsregeln.
+ *
+ * @param string $alias Alias der Tabelle in der Abfrage, '' = ohne
+ */
+function cms_content_access_columns_sql(string $alias = 'p', string $type = 'post'): string {
+    return \CMS\Services\Access\ContentAccess::columnsSql($alias, $type);
+}
+}
+
+if (!function_exists('cms_content_access_hidden')) {
+/**
+ * Nummern der verborgenen Inhalte, die `cms_content_access_list_sql()` für die angemeldete Person dazunimmt, die neuesten zuerst. Für
+ * große Listen, die sie mit `UNION ALL` anfügen. Leer ohne Zugriffsregeln und für Gäste.
+ *
+ * @return list<int>
+ */
+function cms_content_access_hidden(string $type = 'post'): array {
+    return \CMS\Services\Access\ContentAccess::readableHidden($type);
+}
+}
+
 if (!function_exists('cms_content_access_notice')) {
 /**
  * Hinweis an der Stelle des gesperrten Textes als fertiges HTML (escaped) oder `''`, wenn die Person alles lesen darf. Erwartet eine Zeile

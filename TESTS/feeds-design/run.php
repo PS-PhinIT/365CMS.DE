@@ -65,7 +65,7 @@ T::run('Keine Lesezeit auf Übersichtsseiten', static function (): void {
         T::check(!preg_match('/read_time|reading_time|read-t\b|meta-read|Lesezeit/', $source), $file . ': keine Lesezeit');
     }
     $single = fdSource('themes/cms-default/blog-single.php');
-    T::check(str_contains($single, "\$pShowRead = (bool) meridian_setting('blog', 'show_reading_time', true);") && substr_count($single, '<?php if ($pShowRead): ?>') === 2, 'Einzelbeitrag folgt der Einstellung „Lesezeit anzeigen“');
+    T::check(str_contains($single, "\$pShowRead = (bool) meridian_setting('blog', 'show_reading_time', true) && (\$post->access_state ?? 'full') === 'full';") && substr_count($single, '<?php if ($pShowRead): ?>') === 2, 'Einzelbeitrag folgt der Einstellung „Lesezeit anzeigen“, bei gesperrtem Text ohne Lesezeit');
     T::check(str_contains(fdSource('themes/cms-default/page.php'), "if ((int) (\$page['id'] ?? 0) > 0)"), 'virtuelle Seiten (Feed-Übersicht) ohne Meta-Zeile „Slug“');
 });
 

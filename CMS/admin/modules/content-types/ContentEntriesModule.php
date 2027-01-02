@@ -132,7 +132,7 @@ final class ContentEntriesModule
     /** @return array<string, mixed>|null */
     private function editData(int $id, ?array $post = null, ?array $result = null): ?array
     {
-        $entry = $id > 0 ? $this->entries->find($this->type, $id) : ['id' => 0, 'status' => ContentStatus::DRAFT, 'author_id' => $this->userId];
+        $entry = $id > 0 ? $this->entries->stored($this->type, $id) : ['id' => 0, 'status' => ContentStatus::DRAFT, 'author_id' => $this->userId];
         if ($entry === null || ($id > 0 && !ContentEntryService::canEdit($this->type, $entry, $this->userId))) {
             return null;
         }
@@ -218,7 +218,7 @@ final class ContentEntriesModule
     private function save(int $id, array $post): array
     {
         $version = function (bool $previous = false) use ($id): string {
-            $entry = $this->entries->find($this->type, $id);
+            $entry = $this->entries->stored($this->type, $id);
 
             // Fremde Einträge: Die Ablehnung kommt aus save(), nicht von der Konfliktprüfung.
             return $entry !== null && ContentEntryService::canEdit($this->type, $entry, $this->userId) ? ContentEntryService::version($entry, $previous) : '';
@@ -228,7 +228,7 @@ final class ContentEntriesModule
         $saved = AccessEditor::save($this->type->key, $id, $post, $this->userId, fn (array $post): array => $id <= 0
             ? DraftEditor::refuseNew('content_entry', $this->type->key, $post, $this->userId) ?? $save(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)))
             : (new DraftEditor())->save(new DraftKey('content_entry', $id), $post, $this->userId, static fn (array $form): array => EditVersionGuard::guardedSave('entry:' . $id, $form, $version, static fn (): array => $save($form), static fn (): string => $version(true))), function () use ($id): bool {
-                $entry = $this->entries->find($this->type, $id);
+                $entry = $this->entries->stored($this->type, $id);
 
                 return $entry !== null && ContentEntryService::canEdit($this->type, $entry, $this->userId);
             });
@@ -249,7 +249,7 @@ final class ContentEntriesModule
     private function missing(int $id, array $post): ?array
     {
         $hidden = $id > 0 && FieldGuard::outOfReach($this->userId, $this->type->key, $id);
-        if ($id <= 0 || (!$hidden && $this->entries->find($this->type, $id) !== null)) {
+        if ($id <= 0 || (!$hidden && $this->entries->stored($this->type, $id) !== null)) {
             return null;
         }
 
@@ -300,7 +300,7 @@ final class ContentEntriesModule
      */
     private function draftAction(int $id, array $post, \Closure $action): array
     {
-        $entry = $id > 0 ? $this->entries->find($this->type, $id) : null;
+        $entry = $id > 0 ? $this->entries->stored($this->type, $id) : null;
         // Nur ein Formular mit Eingaben; der Editor schickt den Titel immer mit.
         if (($entry === null || !ContentEntryService::canEdit($this->type, $entry, $this->userId)) && isset($post['title']) && ($missing = $this->missing($id, $post)) !== null) {
             return $missing;
@@ -330,7 +330,7 @@ final class ContentEntriesModule
         }
         $current = (new DraftEditor())->fields($key, $this->userId) ?? ContentDraftService::getInstance()->providerFor($key)?->currentFields($key) ?? [];
 
-        [$fields, $notes] = ContentEntryService::getInstance()->restorable($this->type, $this->entries->find($this->type, $key->id) ?? [], $revision, $current, $this->userId);
+        [$fields, $notes] = ContentEntryService::getInstance()->restorable($this->type, $this->entries->stored($this->type, $key->id) ?? [], $revision, $current, $this->userId);
 
         return (new DraftEditor())->loadRevision($key, $post, $fields, $this->userId, (string) $revision['created_at'], $notes);
     }
@@ -338,7 +338,7 @@ final class ContentEntriesModule
     /** @param array<string, mixed> $post @return array<string, mixed> */
     private function workflow(int $id, array $post): array
     {
-        $entry = $id > 0 ? $this->entries->find($this->type, $id) : null;
+        $entry = $id > 0 ? $this->entries->stored($this->type, $id) : null;
         if ($entry === null || !ContentEntryService::canEdit($this->type, $entry, $this->userId)) {
             return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
         }
@@ -356,7 +356,7 @@ final class ContentEntriesModule
                 'entry:' . $id,
                 is_string($post[EditVersionGuard::FIELD_VERSION] ?? null) ? $post[EditVersionGuard::FIELD_VERSION] : '',
                 function () use ($id): string {
-                    $stored = $this->entries->find($this->type, $id);
+                    $stored = $this->entries->stored($this->type, $id);
 
                     // Wartet der Eintrag nicht mehr auf eine Prüfung, meldet das approve().
                     return ($stored['status'] ?? '') === ContentStatus::PENDING ? ReusableBlockService::getInstance()->reviewVersion(ContentEntryService::version($stored), 'content_entry', $id) : '';
@@ -395,7 +395,7 @@ final class ContentEntriesModule
                 $denied++;
                 continue;
             }
-            $entry = is_scalar($id) && (int) $id > 0 ? $this->entries->find($this->type, (int) $id) : null;
+            $entry = is_scalar($id) && (int) $id > 0 ? $this->entries->stored($this->type, (int) $id) : null;
             if ($entry === null) {
                 continue;
             }

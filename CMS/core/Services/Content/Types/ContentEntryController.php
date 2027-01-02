@@ -87,7 +87,7 @@ final class ContentEntryController
         }
 
         $localization = ContentLocalizationService::getInstance();
-        $rows = $repository->listPublic($type, $locale, ($page - 1) * $type->perPage, $type->perPage, true);
+        $rows = $repository->storedPublic($type, $locale, ($page - 1) * $type->perPage, $type->perPage, true);
         $localization->primeTranslations('content_entry', array_column($rows, 'id'), $locale);
         $entries = array_map(static function (array $row) use ($type, $locale, $localization): array {
             $row = TranslationRepository::getInstance()->hydrate('content_entry', $row, $locale);
@@ -114,7 +114,7 @@ final class ContentEntryController
     {
         $locale = self::locale($router);
         $slug = rawurldecode($slug);
-        $row = preg_match('/^[a-z0-9-]{1,190}$/', $slug) === 1 ? ContentEntryRepository::getInstance()->findBySlug($type, $slug, $locale) : null;
+        $row = preg_match('/^[a-z0-9-]{1,190}$/', $slug) === 1 ? ContentEntryRepository::getInstance()->storedBySlug($type, $slug, $locale) : null;
         $visibility = $row !== null ? ContentGate::decide($row, $type->manageCapability(), $type->key) : ContentVisibility::DENY;
         if ($visibility === ContentVisibility::LOGIN) {
             $router->redirect(ContentVisibility::loginRedirectPath($locale), 302);
@@ -153,7 +153,7 @@ final class ContentEntryController
     public function renderPreview(Router $router, string $typeKey, int $id, ?array $row = null): bool
     {
         $type = ContentTypeRepository::getInstance()->byKey($typeKey);
-        $row ??= $type !== null ? ContentEntryRepository::getInstance()->find($type, $id) : null;
+        $row ??= $type !== null ? ContentEntryRepository::getInstance()->stored($type, $id) : null;
         if ($type === null || $row === null || (string) $row['status'] === 'trash') {
             return false;
         }

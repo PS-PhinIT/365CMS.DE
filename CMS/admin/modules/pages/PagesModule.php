@@ -1449,7 +1449,7 @@ class PagesModule
         if ($refused !== null) {
             return $refused;
         }
-        $revision = array_column($this->pageManager->getRevisions($id), null, 'id')[$revisionId] ?? null;
+        $revision = array_column($this->pageManager->storedRevisions($id), null, 'id')[$revisionId] ?? null;
         if ($revision === null || $id <= 0) {
             return ['success' => false, 'error' => 'Diese Version wurde nicht gefunden.'];
         }
@@ -1517,7 +1517,7 @@ class PagesModule
         }
 
         try {
-            $page = $this->pageManager->getPage($id);
+            $page = $this->pageManager->storedPage($id);
             if ($page === null) {
                 return ['success' => false, 'error' => 'Die Seite wurde nicht gefunden.'];
             }
@@ -2251,7 +2251,7 @@ class PagesModule
             ];
         }
 
-        $rawRevisions = $this->pageManager->getRevisions($pageId);
+        $rawRevisions = $this->pageManager->storedRevisions($pageId);
         $items = [];
 
         foreach (array_slice($rawRevisions, 0, 6) as $revision) {

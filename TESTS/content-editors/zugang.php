@@ -20,6 +20,23 @@ T::run('T461-01 und T461-02: Standardrollen kommen in keine Seite der Redaktion'
     }
 });
 
+T::run('T461-01: Den eigenen Entwurf sieht ein Konto auch ohne Recht zum Bearbeiten, wie in 4.6.0', static function () use ($r): void {
+    $typ = $r->einfuegen('content_types', ['slug' => 'bericht', 'label' => 'Berichte', 'settings_json' => '{"v":1}', 'route_prefix' => 'berichte']);
+    T::same('', trim($r->php('if (array_filter(["edit_own_posts", "edit_all_posts", "manage_pages"], static fn (string $recht): bool => !empty(cms_load_role_capabilities("member")[$recht]))) { echo "Recht vorhanden"; }')), 'die Rolle hat keines der Rechte');
+    foreach (['mitglied' => 200, 'mara' => 404] as $autor => $soll) {
+        $werte = ['status' => 'draft', 'content' => $r->dokument('Entwurfswort')];
+        $r->inhalt('posts', "Entwurf Beitrag {$autor}", $autor, null, $werte);
+        $r->inhalt('pages', "Entwurf Seite {$autor}", $autor, null, $werte);
+        $r->einfuegen('content_entries', $werte + ['content_type_id' => $typ, 'title' => 'Entwurf Eintrag', 'slug' => "entwurf-eintrag-{$autor}", 'author_id' => $r->id[$autor]]);
+        $beitrag = trim($r->php('echo parse_url(CMS\\Services\\PermalinkService::getInstance()->buildPostPathFromValues("entwurf-beitrag-' . $autor . '"), PHP_URL_PATH);'));
+        foreach (['Beitrag' => $beitrag, 'Seite' => "/entwurf-seite-{$autor}", 'Eintrag' => "/berichte/entwurf-eintrag-{$autor}"] as $art => $weg) {
+            $antwort = $r->holen('mitglied', $weg);
+            T::same([$soll, $soll === 200], [$antwort['status'], str_contains($antwort['body'], 'Entwurfswort')], "{$art} von {$autor}, angesehen als Mitglied: {$weg}");
+            T::same(404, $r->holen('', $weg)['status'], "{$art} von {$autor}, Gast");
+        }
+    }
+});
+
 T::run('T461-48: Abgewiesene Aufrufe anderer Seiten laden die Rechte der Rolle nicht', static function () use ($r): void {
     $laden = static fn (string $liste): string => trim($r->php('$auth = CMS\\Auth::instance(); (new ReflectionProperty($auth, "currentUser"))->setValue($auth, CMS\\Database::instance()->get_row("SELECT * FROM cms_users WHERE id = ?", [' . $r->id['autorin'] . ']));
         cms_flush_role_capability_cache(); $offen = array_filter(' . $liste . ', CMS\\Services\\AdminMenu\\DelegatedAdminAccess::routerAllows(...)); echo json_encode([array_values($offen), array_keys(cms_role_capability_memo())]);'));

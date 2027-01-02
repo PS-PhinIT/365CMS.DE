@@ -83,8 +83,16 @@ T::run('Kategorien verschieben und löschen nennen die Zahl (S461-44)', static f
 
     $ersatz = $kategorie('Ersatz', null, $regel);
     $p->inhalt('post', 'admin', $zu);
+    $mit = $p->inhalt('page', 'admin', $zu);
     $antwort = $senden(['action' => 'delete_category', 'cat_id' => (string) $zu, 'replacement_category_id' => (string) $ersatz]);
     T::same([0, 302], [$gibt($zu), $antwort['status']], 'Ersatz mit derselben Regel: ohne Rückfrage');
+    T::same($ersatz, (int) $r->wert('SELECT category_id FROM cms_pages WHERE id = ?', [$mit]), 'die Seite zieht mit um und behält die Regel');
+    $nurSeite = $kategorie('NurSeite', null, $regel);
+    $ohne = $p->inhalt('page', 'admin', $nurSeite);
+    $frage = $senden(['action' => 'delete_category', 'cat_id' => (string) $nurSeite]);
+    Rollenpflege::enthaelt(Regelpflege::text($frage), '1 Inhalt wird für mehr Personen lesbar.', 'Kategorie nur mit Seiten: fragt nach');
+    $p->bestaetigen($frage, $seite);
+    T::same([0, null], [$gibt($nurSeite), $r->wert('SELECT category_id FROM cms_pages WHERE id = ?', [$ohne])], 'ohne Ersatz bleibt keine Nummer einer gelöschten Kategorie');
 
     $a = $kategorie('A', null, $regel);
     $b = $kategorie('B', null, $regel);

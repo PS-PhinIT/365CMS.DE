@@ -704,7 +704,7 @@ class Router
 
             $pageManager = PageManager::instance();
 
-            $page = $pageManager->getPageBySlug($slug, $this->getRequestLocale());
+            $page = $pageManager->storedPageBySlug($slug, $this->getRequestLocale());
             $locale = $this->getRequestLocale();
             // Audit 4.3.6 (CORE-02): Private Seiten und die Entwurfsvorschau unabhängig von der Permalinkstruktur, mit
             // derselben Prüfung wie der Seiten-Rückfall in ThemeRouter (vorher hier nur `published`, sonst 404).
@@ -798,7 +798,7 @@ class Router
 
             // 4.4.0 (V44-02): fehlende Sprachfassung einer Seite, nur mit der Einstellung „Zur deutschen Fassung“.
             if ($locale !== 'de' && Services\Content\Translation\LocaleRegistry::fallbackFor('page') === 'redirect') {
-                $sourcePage = $pageManager->getPageBySlug($slug, 'de');
+                $sourcePage = $pageManager->storedPageBySlug($slug, 'de');
                 if ($sourcePage !== null && $pageManager->pageMatchesLocaleAvailability($sourcePage, 'de')
                     && Routing\ContentGate::decide($sourcePage, 'manage_pages', 'page') === Routing\ContentVisibility::PUBLIC) {
                     $this->redirect($this->buildLocalizedPagePath($sourcePage, 'de'), 302);

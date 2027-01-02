@@ -3349,6 +3349,12 @@ class PostsModule
                 $this->db->execute("UPDATE {$this->prefix}posts SET category_id = NULL, updated_at = updated_at WHERE category_id = ?", [$id]);
             }
 
+            // Seiten ziehen mit um, sonst verlören sie die Zugriffsregel der Kategorie (4.6.1).
+            $this->db->execute(
+                "UPDATE {$this->prefix}pages SET category_id = ?, updated_at = updated_at WHERE category_id = ?",
+                [$replacementId > 0 && $replacementId !== $id && $this->categoryExists($replacementId) ? $replacementId : null, $id]
+            );
+
             $this->db->execute("UPDATE {$this->prefix}post_categories SET parent_id = NULL WHERE parent_id = ?", [$id]);
             $this->db->execute("UPDATE {$this->prefix}post_categories SET replacement_category_id = NULL WHERE replacement_category_id = ?", [$id]);
             // 4.6.1: Eine Regel ohne verbliebene Kategorie deckt danach nichts mehr ab.

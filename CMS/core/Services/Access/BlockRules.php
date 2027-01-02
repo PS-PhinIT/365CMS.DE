@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Access;
 
+use CMS\Services\Content\Access\FieldGroups;
 use CMS\Services\Content\Access\RightsSubject;
 use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\Approval\ApprovalStages;
@@ -60,11 +61,12 @@ final class BlockRules
      * @param array<string, string|null> $before Feld => bisheriger Text
      * @param array<string, string|null> $after Feld => neuer Text; fehlende Felder bleiben
      * @param int $userId 0 = das CMS selbst
+     * @param string $locale Sprache einer Sprachfassung; leer: Deutsch, und Englisch bei Feldern mit `_en`
      * @return array{success: false, code: string, error: string}|null
      */
-    public static function refusal(RightsSubject $subject, bool $live, array $before, array $after, int $userId): ?array
+    public static function refusal(RightsSubject $subject, bool $live, array $before, array $after, int $userId, string $locale = ''): ?array
     {
-        $loosened = false;
+        $loosened = [];
         foreach ($after as $field => $text) {
             $old = (string) ($before[$field] ?? '');
             if (!self::inUse($old) || $old === (string) $text || !self::isLoosened($old, (string) $text)) {
@@ -73,9 +75,9 @@ final class BlockRules
             if (!self::carriesRules((string) $text)) {
                 return ['success' => false, 'code' => self::CODE_LOST, 'error' => AccessText::get('block.lost')];
             }
-            $loosened = true;
+            $loosened[] = $locale !== '' ? $locale : FieldGroups::locale((string) $field);
         }
-        if (!$loosened || !$live || AccessChange::mayLoosen($userId, $subject)) {
+        if (!$live || array_all(array_unique($loosened), static fn (string $locale): bool => AccessChange::mayLoosen($userId, $subject, $locale))) {
             return null;
         }
 
@@ -97,7 +99,7 @@ final class BlockRules
         }
         $type = ApprovalStages::types()[0] ?? ContentWorkflow::TYPE_POST;
 
-        return self::refusal(RightsSubject::draft($type, $userId), true, $before, $after, $userId);
+        return self::refusal(RightsSubject::draft($type, $userId), true, ['content' => $before[0] ?? '', 'content_en' => $before[1] ?? ''], ['content' => $after[0] ?? '', 'content_en' => $after[1] ?? ''], $userId);
     }
 
     /** Ist ein Block mit Regel im neuen Text für mehr Personen sichtbar als vorher? */

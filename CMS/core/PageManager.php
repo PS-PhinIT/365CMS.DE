@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace CMS;
 
 use CMS\Services\Access\ContentAccess;
+use CMS\Services\Access\ContentColumnWatch;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentStatus;
@@ -158,7 +159,7 @@ class PageManager
         // Ensure unique slug
         $originalSlug = $slug;
         $count = 1;
-        while ($this->getPageBySlug($slug)) {
+        while ($this->storedPageBySlug($slug) !== null) {
             $slug = $originalSlug . '-' . $count++;
         }
         
@@ -182,7 +183,7 @@ class PageManager
     /** @param array<string, mixed> $data */
     private function writePage(int $id, array $data): bool
     {
-        $currentPage = $this->getPage($id);
+        $currentPage = $this->storedPage($id);
         if ($currentPage === null) {
             return false;
         }
@@ -198,6 +199,14 @@ class PageManager
         // Veröffentlichen ist mit Freigabestufen Sache der letzten Freigabe (4.5.1).
         if ($this->needsStages((string) ($data['status'] ?? ''))) {
             Logger::instance()->withChannel('pages')->warning('Seite nicht geändert: Veröffentlichen braucht die Freigabestufen.', ['page_id' => $id, 'user_id' => $userId]);
+
+            return false;
+        }
+
+        // Wer die Seite mit getPage() gelesen hat, schreibt fehlenden Text nicht leer zurück (4.6.1).
+        $data = ContentAccess::withoutBlanks($currentPage, $data, 'page');
+        if ($data === null) {
+            Logger::instance()->withChannel('pages')->warning('Seite nicht geändert: Der neue Text enthält die Blöcke nicht, die das Konto nicht sehen darf.', ['page_id' => $id, 'user_id' => $userId]);
 
             return false;
         }
@@ -294,9 +303,34 @@ class PageManager
     }
 
     /**
-     * Get Page by ID (returns Array)
+     * Seite nach Nummer für Themes und Plugins. Mit Zugriffsregeln (4.6.1) fehlt gesperrter Text wie nach ContentAccess::redact().
      */
     public function getPage(int $id): ?array
+    {
+        return $this->readable(ContentColumnWatch::within(fn (): ?array => $this->storedPage($id)));
+    }
+
+    /**
+     * Seite nach Adresse, sonst wie getPage(). Jeder Status; die Sichtbarkeit prüft der Aufrufer.
+     */
+    public function getPageBySlug(string $slug, string $locale = 'de'): ?array
+    {
+        return $this->readable(ContentColumnWatch::within(fn (): ?array => $this->storedPageBySlug($slug, $locale)));
+    }
+
+    /** @param array<string, mixed>|null $page @return array<string, mixed>|null */
+    private function readable(?array $page): ?array
+    {
+        return $page === null ? null : ContentAccess::delivered($page, 'page');
+    }
+
+    /**
+     * Seite mit dem ganzen gespeicherten Text, nur für den Kern: Verwaltung, Urteil über den Zugang und Schreibvorgänge (4.6.1). Was davon
+     * nach außen geht, muss durch ContentAccess::redact().
+     *
+     * @return array<string, mixed>|null
+     */
+    public function storedPage(int $id): ?array
     {
         $stmt = $this->db->prepare("SELECT * FROM {$this->prefix}pages WHERE id = ? LIMIT 1");
         $stmt->execute([$id]);
@@ -304,10 +338,8 @@ class PageManager
         return $result ?: null;
     }
     
-    /**
-     * Get Page by Slug (returns Array)
-     */
-    public function getPageBySlug(string $slug, string $locale = 'de'): ?array
+    /** Wie storedPage() nach Adresse. @return array<string, mixed>|null */
+    public function storedPageBySlug(string $slug, string $locale = 'de'): ?array
     {
         $normalizedLocale = strtolower(trim($locale));
         if ($normalizedLocale === 'en') {
@@ -385,7 +417,7 @@ class PageManager
         $access = $readable === '' ? '' : ContentAccess::columnsSql('', 'page');
         // Öffentliche Suche: geplante Seiten (published_at in der Zukunft) und interne Spalten
         // wie page_meta_json/author_id nicht ausliefern.
-        $stmt = $this->db->prepare("SELECT id, slug, slug_en, title, title_en, excerpt, content, content_en, featured_image, meta_title, meta_description, status, created_at, updated_at, published_at{$access} FROM {$this->prefix}pages WHERE (title LIKE ? ESCAPE '!' OR ({$readable}content LIKE ? ESCAPE '!') OR title_en LIKE ? ESCAPE '!' OR ({$readable}content_en LIKE ? ESCAPE '!')) AND " . \cms_post_publication_where() . ' ORDER BY created_at DESC LIMIT 20');
+        $stmt = ContentColumnWatch::within(fn (): \PDOStatement|false => $this->db->prepare("SELECT id, slug, slug_en, title, title_en, excerpt, content, content_en, featured_image, meta_title, meta_description, status, created_at, updated_at, published_at{$access} FROM {$this->prefix}pages WHERE (title LIKE ? ESCAPE '!' OR ({$readable}content LIKE ? ESCAPE '!') OR title_en LIKE ? ESCAPE '!' OR ({$readable}content_en LIKE ? ESCAPE '!')) AND " . \cms_post_publication_where() . ' ORDER BY created_at DESC LIMIT 20'));
         $stmt->execute([$term, $term, $term, $term]);
         $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         if ($readable === '') {
@@ -485,11 +517,26 @@ class PageManager
     }
 
     /**
-     * Gibt gespeicherte Revisionen einer Seite zurück.
+     * Gespeicherte Revisionen einer Seite. Wer die Seite wegen einer Zugriffsregel (4.6.1) nicht ganz lesen darf, bekommt keine.
      *
      * @return array<int, array<string, mixed>>
      */
     public function getRevisions(int $pageId): array
+    {
+        $revisions = ContentColumnWatch::within(fn (): array => $this->storedRevisions($pageId));
+        $page = $revisions !== [] ? ContentColumnWatch::within(fn (): ?array => $this->storedPage($pageId)) : null;
+        if ($page === null || !ContentAccess::decide($page, 'page')->isFull()) {
+            return [];
+        }
+
+        // Frühere Fassungen können Blöcke tragen, die nur andere sehen. Über sie urteilt der heutige Stand der Seite.
+        $current = array_intersect_key($page, ['id' => 1, 'author_id' => 1, 'status' => 1]);
+
+        return array_map(static fn (array $row): array => array_replace($row, array_diff_key(array_intersect_key(ContentAccess::delivered($current + $row + $page, 'page'), $row), $current)), $revisions);
+    }
+
+    /** Revisionen mit dem ganzen Text, nur für den Kern. @return array<int, array<string, mixed>> */
+    public function storedRevisions(int $pageId): array
     {
         if ($pageId <= 0) {
             return [];

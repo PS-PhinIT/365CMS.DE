@@ -76,7 +76,7 @@ final class AccessExchange
             }
             $used = array_filter([(int) ($access['own'] ?? 0), (int) ($access['effective'] ?? 0)], static fn (int $id): bool => $id > 0);
             array_walk_recursive($record, static function (mixed $value) use (&$used): void {
-                if (is_string($value) && str_contains($value, 'cmsAccess')) {
+                if (is_string($value) && self::mayRule($value)) {
                     self::mapBlocks($value, static function (int $rule) use (&$used): int {
                         $used[] = $rule;
 
@@ -137,7 +137,7 @@ final class AccessExchange
         $missing = [];
         $blocks = 0;
         array_walk_recursive($record, static function (mixed &$value) use ($record, $context, &$missing, &$blocks): void {
-            if (is_string($value) && str_contains($value, 'cmsAccess')) {
+            if (is_string($value) && self::mayRule($value)) {
                 $value = self::mapBlocks($value, static function (int $rule) use ($record, $context, &$missing, &$blocks): int {
                     $target = self::target($rule, $record, $context);
                     if ($target === null) {
@@ -168,8 +168,9 @@ final class AccessExchange
         if (!is_array($access) || !array_key_exists('effective', $access)) {
             return ['values' => [], 'draft' => false, 'notice' => ''];
         }
-        $own = ($access['own'] ?? null) === null ? null : (int) $access['own'];
-        $effective = (int) $access['effective'];
+        // Ein unlesbarer Wert gilt wie eine fehlende Regel, nicht wie „öffentlich“.
+        $own = AccessRuleRepository::storedRule($access['own'] ?? null);
+        $effective = AccessRuleRepository::storedRule($access['effective']) ?? AccessRuleRepository::UNREADABLE;
         $stored = ($row['access_rule_id'] ?? null) === null ? null : (int) $row['access_rule_id'];
         $repository = AccessRuleRepository::getInstance();
         $missing = ['values' => [], 'draft' => true, 'notice' => AccessText::get('exchange.missing', ['rule' => self::name($own > 0 ? $own : $effective, $record)])];
@@ -225,13 +226,13 @@ final class AccessExchange
      */
     public static function applyDefault(string $kind, int|string $target, array $record, ImportContext $context): string
     {
-        $own = is_array($record[self::KEY] ?? null) ? $record[self::KEY]['own'] ?? null : null;
+        $own = is_array($record[self::KEY] ?? null) ? AccessRuleRepository::storedRule($record[self::KEY]['own'] ?? null) : null;
         if ($own === null) {
             return '';
         }
-        $rule = (int) $own > 0 ? self::target((int) $own, $record, $context) : 0;
+        $rule = $own === 0 ? 0 : self::target($own, $record, $context);
         if ($rule === null) {
-            return AccessText::get('exchange.default_missing', ['rule' => self::name((int) $own, $record)]);
+            return AccessText::get('exchange.default_missing', ['rule' => self::name($own, $record)]);
         }
         $repository = AccessRuleRepository::getInstance();
         $isCategory = $kind === AccessRuleRepository::TYPE_CATEGORY;
@@ -306,7 +307,13 @@ final class AccessExchange
     {
         $name = self::names($record)[$rule] ?? null;
 
-        return is_string($name) && trim($name) !== '' ? mb_substr(trim($name), 0, AccessRuleRepository::NAME_MAX) : '#' . max(0, $rule);
+        return is_string($name) && trim($name) !== '' ? mb_substr(trim($name), 0, AccessRuleRepository::NAME_MAX) : '#' . ($rule === AccessRuleRepository::UNREADABLE ? '?' : max(0, $rule));
+    }
+
+    /** Kann der Text eine Blockregel enthalten? JSON darf jeden Buchstaben auch als `\uXXXX` schreiben; der Sanitizer liest beides. */
+    private static function mayRule(string $json): bool
+    {
+        return str_contains($json, 'cmsAccess') || (str_contains($json, '\\u00') && str_contains((string) json_encode(json_decode($json), JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR), 'cmsAccess'));
     }
 
     /**
@@ -322,7 +329,7 @@ final class AccessExchange
         }
         $changed = false;
         $visit = static function (mixed &$node) use (&$visit, &$changed, $map): void {
-            if (is_string($node) && str_contains($node, 'cmsAccess')) {
+            if (is_string($node) && self::mayRule($node)) {
                 $inside = self::mapBlocks($node, $map);
                 $changed = $changed || $inside !== $node;
                 $node = $inside;
