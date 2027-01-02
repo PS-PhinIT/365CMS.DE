@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2027-01-02 | **Letzter Stand auf `main`:** 4.5.4 (Schema v35) | **Als Nächstes:** 4.6
+> **Stand:** 2027-01-02 | **Letzter Stand auf `main`:** 4.5.4 (Schema v35) | **Als Nächstes:** 4.6.0 E-Rechnung ([v4/4.6-README.md](v4/4.6-README.md))
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -27,12 +27,13 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Release 4.5.1 | ✅ in 4.5.1 ausgeliefert (01.01.2027), Schema v32: Notizen und Aufgaben, mehrstufige Freigabe, Arbeitsseite, Release-Pakete; dazu Broken Link Checker, Mehrfachauswahl, Newsletter aus Beiträgen, Schutz eigener Dateien beim Update ([v4/4.5-README.md](v4/4.5-README.md)) | 4.5.2 |
 | Release 4.5.2 | ✅ in 4.5.2 ausgeliefert (01.01.2027), Schema v33: Download-Seite schaltbar, Upload-Seite mit Eingang, Seite „Cookies und Dienste“ ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-452)) | 4.5.3 |
 | Release 4.5.3 | ✅ in 4.5.3 ausgeliefert (01.01.2027), Schema v34: Bilder für Downloads, Abgleich mit öffentlichen Repositorys auf GitHub ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-453)) | 4.5.4 |
-| Release 4.5.4 | ✅ in 4.5.4 ausgeliefert (02.01.2027), Schema v35: Listenansichten, Prüfer für Barrierefreiheit, „Als Benutzer ansehen“ ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-454)) | 4.6 |
-| Releases 4.5 bis 4.9 | 🔴 geplant: Funktionen aus dem Vergleich mit anderen CMS, schrittweise verteilt ([v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md)) | Entscheidungen D50-01, D50-03, D50-05 |
+| Release 4.5.4 | ✅ in 4.5.4 ausgeliefert (02.01.2027), Schema v35: Listenansichten, Prüfer für Barrierefreiheit, „Als Benutzer ansehen“ ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-454)) | 4.6.0 |
+| Releases 4.6.x | 🔴 geplant, Spezifikation vom 02.01.2027 ([v4/4.6-README.md](v4/4.6-README.md)): E-Rechnung, Rechte und Zugriffsregeln, zeitversetzte Freigabe, Gutscheine | 4.6.0, sechs Fragen an den Betreiber |
+| Releases 4.7 bis 4.9 | 🔴 geplant: Funktionen aus dem Vergleich mit anderen CMS, schrittweise verteilt ([v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md)) | Entscheidungen D50-01, D50-03, D50-05 |
 | Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5/5.0-BAUKASTEN.md](v5/5.0-BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
 | Releases 6.x | 🔴 vorgemerkt ([v6/README.md](v6/README.md)) | Entscheidungen D60-01 bis D60-05 |
-| Zwischenaudit je Version | 🟡 läuft für 4.4 ([ZWISCHENAUDIT.md](ZWISCHENAUDIT.md)) | Läufe Z1 bis Z10 |
-| Audit-Läufe zu 4.4 | 🟡 je Thema ein Lauf, A1 bis A10 fertig ([v4/4.4-AUDIT-PLAN.md](v4/4.4-AUDIT-PLAN.md)) | Korrekturen erscheinen mit 4.4.x |
+| Zwischenaudit je Version | ✅ für 4.4 und 4.5 abgeschlossen ([ZWISCHENAUDIT.md](ZWISCHENAUDIT.md)) | Läufe Z1 bis Z10 für 4.6 ([v4/4.6-AUDIT.md](v4/4.6-AUDIT.md)) |
+| Audit-Läufe zu 4.4 | ✅ je Thema ein Lauf, A1 bis A10 fertig, Korrekturen bis 4.4.6 ausgeliefert ([v4/4.4-AUDIT-PLAN.md](v4/4.4-AUDIT-PLAN.md)) | – |
 | Mehrsprachigkeit (Inhaltsplattform C) | ✅ in 4.4.0 | Formulare, Newsletter und Feeds nur bei Bedarf |
 | Live Editor Preview | ✅ in 4.4.0 | – |
 | Managed Public API | ✅ in 4.4.0, nur lesend | Schreibende Endpunkte nach Bedarf |
@@ -200,7 +201,16 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [ ] Reines HTML: Bilder in Listenpunkten, Zitaten und Überschriften fehlen auf der Website, `<figure><a><img>` verliert den Link (Fund vom 02.01.2027, auch in älteren Versionen).
 - [ ] KI-Übersetzung mit `skip_html_blocks`: prüfen, ob sie Absätze mit Bild aus reinem HTML überspringt (Fund vom 02.01.2027).
 - [ ] `content-drafts`: Die Prüfung „genug Abläufe“ hängt am Zeitfenster und scheitert auf ausgelasteten Maschinen.
-- [ ] 4.6: Zugriff, Mitglieder, Verkauf.
+- [x] Spezifikation für 4.6.0 bis 4.6.3: Umfang, Datenmodell, Entscheidungen, Sicherheit, Tests, Auditprotokoll ([v4/4.6-README.md](v4/4.6-README.md), 02.01.2027).
+- [ ] 4.6: sechs offene Fragen an den Betreiber ([v4/4.6-DECISIONS.md](v4/4.6-DECISIONS.md#offen-für-den-betreiber)); Nr. 1 und 2 vor 4.6.0, Nr. 3 bis 5 vor 4.6.1, Nr. 6 vor 4.6.2.
+- [ ] 4.6.0: Rechtslage zur E-Rechnung an den Originalen prüfen und Betreiber auf die Fristen hinweisen ([v4/4.6-CATALOG.md](v4/4.6-CATALOG.md#rechtslage)).
+- [ ] 4.6.0: E-Rechnung als ZUGFeRD und XRechnung (V50-23), Schema v36.
+- [ ] 4.6.1: Rechte je Bereich, Kategorie, Sprache und Feld (V50-02), Schema v37.
+- [ ] 4.6.1: Zugriffsregeln für Inhalte und Blöcke, gemeinsame Prüfung der Mitgliedschaft (V50-03).
+- [ ] 4.6.2: Zeitversetzte Freigabe, Pause, Testphase ohne Zahlungsmittel (V50-21, V50-22), Schema v38.
+- [ ] 4.6.3: Gutscheine, Testphase mit Zahlungsmittel (V50-22), Schema v39. Die Testphase wartet auf die rechtliche Prüfung der Kasse.
+- [ ] 4.6.0 bis 4.6.3: je Stufe Läufe Z1 bis Z10 und Abnahme ([v4/4.6-AUDIT.md](v4/4.6-AUDIT.md)).
+- [ ] Der Bestellablauf berechnet für Österreich und die Schweiz denselben Steuersatz wie für Deutschland (Fund B46-03 vom 02.01.2027, nicht Teil von 4.6).
 - [ ] 4.7: Formulare, Bereiche, Vorlagen.
 - [ ] 4.8: Automation, Newsletter, Statistik.
 - [ ] 4.9: Suche, Daten, Betrieb, Multisite.
