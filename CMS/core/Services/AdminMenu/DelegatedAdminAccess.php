@@ -3,7 +3,8 @@
  * Release-Prüfung 4.1.0 (SEC-410-26): Admin-Seiten, die sich über ihre eigene Capability an Rollen ohne
  * Admin-Status delegieren lassen. Alle übrigen Admin-Seiten verlangen weiter die Rolle „admin“.
  *
- * Bewusst klein gehalten: nur die Seiten der 4.1.0-Funktionen, deren Capability genau diesen Bereich abgrenzt.
+ * Bewusst klein gehalten: nur die Seiten der 4.1.0-Funktionen, deren Capability genau diesen Bereich abgrenzt. Seit 4.6.1 öffnet das
+ * Recht `content.editors` zusätzlich Beiträge, Seiten, Kalender, Übersetzungen und Papierkorb (EDITOR_PAGES).
  * Systemweite Bereiche (Backups, Einstellungen, Benutzer, Plugins, Updates) bleiben Admins vorbehalten.
  */
 
@@ -13,7 +14,10 @@ namespace CMS\Services\AdminMenu;
 
 use CMS\Auth;
 use CMS\Services\AI\AiRoleAccess;
+use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\Content\Types\ContentTypeRepository;
+use CMS\Services\Trash\TrashService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -34,6 +38,32 @@ final class DelegatedAdminAccess
         'content-releases' => 'content.releases',
         // 4.5.2: Eingang der Upload-Seite; zum Übernehmen gilt das Recht des Ziels zusätzlich.
         'upload-inbox' => 'uploads.inbox',
+    ];
+
+    /** 4.6.1: öffnet Rollen ohne Administratorrolle die Editoren für Beiträge und Seiten und was dazugehört. */
+    public const EDITORS_CAPABILITY = 'content.editors';
+    /**
+     * Seiten, die `content.editors` öffnet. Dazu braucht das Konto eines der genannten Rechte; welche Inhalte offenstehen, prüft die Seite
+     * je Inhalt. `posts.view` genügt für Beiträge nicht.
+     *
+     * @var array<string, list<string>> Seiten-Slug => Rechte
+     */
+    public const EDITOR_PAGES = [
+        'posts' => ['edit_all_posts', 'edit_own_posts'],
+        'pages' => ['manage_pages'],
+        'editorial-calendar' => ['view_editorial_calendar'],
+        'translations' => ['manage_translations'],
+        'trash' => ['manage_trash'],
+    ];
+    /** @var array<string, list<string>> Schnittstelle => Seiten aus EDITOR_PAGES, von denen eine offen sein muss */
+    private const EDITOR_ENDPOINTS = [
+        'editorial-calendar-api' => ['editorial-calendar'],
+        'link-suggestions' => ['posts', 'pages'],
+        self::EDITOR_API_PAGE => ['posts', 'pages'],
+        self::NOTES_API_PAGE => ['posts', 'pages', 'translations'],
+        self::LIST_VIEWS_PAGE => ['posts', 'pages'],
+        self::ACCESSIBILITY_CHECK_PAGE => ['posts', 'pages'],
+        self::ACCESSIBILITY_REPORT_PAGE => ['posts', 'pages'],
     ];
 
     /** 4.4.0 (V44-01): Seite der eigenen Inhaltstypen; welcher Typ offensteht, prüft die Seite selbst. */
@@ -72,9 +102,51 @@ final class DelegatedAdminAccess
         return $auth->isAdmin() || isset(self::PAGES[$page]);
     }
 
+    /** Ein angemeldetes Konto ohne Administratorrolle mit dem Recht `content.editors`. Lädt die Rechte der Rolle, einmal je Anfrage. */
+    public static function isEditor(): bool
+    {
+        $auth = Auth::instance();
+
+        return $auth->isLoggedIn() && !$auth->isAdmin() && $auth->hasCapability(self::EDITORS_CAPABILITY);
+    }
+
+    /** Öffnet `content.editors` dem Konto diese Seite oder Schnittstelle? Für Administratoren nein: Sie prüft die Seite wie bisher. */
+    public static function opensEditor(string $page): bool
+    {
+        // Erst die Seite, dann das Recht: Abgewiesene Aufrufe aller übrigen Seiten laden die Rechte der Rolle nicht.
+        if ((!isset(self::EDITOR_PAGES[$page]) && !isset(self::EDITOR_ENDPOINTS[$page])) || !self::isEditor()) {
+            return false;
+        }
+        if (isset(self::EDITOR_ENDPOINTS[$page])) {
+            return array_any(self::EDITOR_ENDPOINTS[$page], self::opensEditor(...));
+        }
+        $can = Auth::instance()->hasCapability(...);
+        if (!array_any(self::EDITOR_PAGES[$page], $can)) {
+            return false;
+        }
+
+        return match ($page) {
+            // Dazu das Recht an wenigstens einer Art.
+            'translations' => array_any(['edit_all_posts', 'manage_pages', ...array_values(FeatureTranslation::CAPABILITIES)], $can)
+                || array_any(ContentTypeRepository::getInstance()->active(), ContentEntryService::canManage(...)),
+            'trash' => TrashService::getInstance()->visibleProviders() !== [],
+            default => true,
+        };
+    }
+
+    /** Startseite der Verwaltung für Konten ohne Administratorrolle: ihre Ziele statt des Dashboards. */
+    public static function opensStart(): bool
+    {
+        return self::isEditor() && self::hasDelegatedPage();
+    }
+
     /** Nur der Router: delegierte Seite und Capability vorhanden (die Seite prüft danach selbst). */
     public static function routerAllows(string $page): bool
     {
+        if (self::opensEditor($page)) {
+            return true;
+        }
+
         if ($page === self::CONTENT_ENTRIES_PAGE) {
             foreach (Auth::instance()->isLoggedIn() ? ContentTypeRepository::getInstance()->all() : [] as $type) {
                 if (Auth::instance()->hasCapability($type->manageCapability()) || Auth::instance()->hasCapability($type->editCapability())) {
@@ -136,6 +208,7 @@ final class DelegatedAdminAccess
     /** Darf das Konto wenigstens eine delegierte Seite der Verwaltung öffnen? */
     public static function hasDelegatedPage(): bool
     {
-        return array_any(array_keys(self::PAGES), self::routerAllows(...)) || self::routerAllows(self::UPLOAD_PAGE) || self::routerAllows(self::CONTENT_ENTRIES_PAGE);
+        return array_any(array_keys(self::PAGES), self::routerAllows(...)) || self::routerAllows(self::UPLOAD_PAGE) || self::routerAllows(self::CONTENT_ENTRIES_PAGE)
+            || array_any(array_keys(self::EDITOR_PAGES), self::opensEditor(...));
     }
 }

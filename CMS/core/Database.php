@@ -543,6 +543,29 @@ class Database implements DatabaseInterface
             \cms_flush_role_capability_cache();
         }
 
+        // 4.6.1: Bereichsregeln und der Kategoriebaum dahinter sind ebenso je Anfrage gemerkt.
+        if (class_exists(Services\Content\Access\ContentRuleRepository::class, false)
+            && preg_match('/`?' . preg_quote($this->prefix, '/') . '(?:role_content_rules|role_content_rule_categories|post_categories)`?(?![a-z0-9_])/i', $sql) === 1) {
+            Services\Content\Access\ContentRuleRepository::flush();
+        }
+
+        // 4.6.1: Zugriffsregeln, ihre Bedingung in SQL und die Mitgliedschaften dahinter ebenso.
+        if (class_exists(Services\Access\ContentAccess::class, false)
+            && preg_match('/`?' . preg_quote($this->prefix, '/') . '(?:access_rules|access_rule_conditions|post_categories|content_types|settings|role_content_rules|role_content_rule_categories|posts|pages|content_entries)`?(?![a-z0-9_])/i', $sql) === 1) {
+            Services\Access\ContentAccess::flush();
+        }
+        if (class_exists(Services\Access\AccessRuleRepository::class, false)
+            && preg_match('/`?' . preg_quote($this->prefix, '/') . '(?:access_rules|access_rule_conditions|post_categories)`?(?![a-z0-9_])/i', $sql) === 1) {
+            Services\Access\AccessRuleRepository::flush();
+        }
+        if (class_exists(Services\Access\Membership::class, false)
+            && preg_match('/`?' . preg_quote($this->prefix, '/') . '(?:user_subscriptions|user_groups|user_group_members|subscription_plans)`?(?![a-z0-9_])/i', $sql) === 1) {
+            Services\Access\Membership::flush();
+            if (class_exists(Services\Access\ContentAccess::class, false)) {
+                Services\Access\ContentAccess::flush();
+            }
+        }
+
         // RSS-Feed-Cache (Services\FeedService::serveRssFeed) auch bei Massenänderungen und Taxonomie-Pflege
         // verwerfen, die keine Inhalts-Hooks auslösen; der Aufrufzähler (`views = views + 1`) zählt nicht.
         if (preg_match('/`?' . preg_quote($this->prefix, '/') . '(?:posts|post_categories|post_category_rel|post_tags|post_tag_rel)`?(?![a-z0-9_])/i', $sql) === 1

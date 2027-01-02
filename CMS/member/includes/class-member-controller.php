@@ -532,7 +532,7 @@ final class MemberController
         }
 
         // Einziger Admin-Link im Mitgliederbereich (UI-04).
-        if ($this->canAccessAdminPortal()) {
+        if ($this->canAccessAdminPortal() || \CMS\Services\AdminMenu\DelegatedAdminAccess::opensStart()) {
             $items[] = ['slug' => 'admin', 'label' => MemberI18n::t('member.nav.admin'), 'icon' => '⚙️', 'url' => $this->getAdminPortalUrl(), 'category' => 'admin', 'priority' => 0];
         }
 

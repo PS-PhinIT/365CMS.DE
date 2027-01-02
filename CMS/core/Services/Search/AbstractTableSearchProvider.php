@@ -275,12 +275,7 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
             return null;
         }
 
-        $conditions = ["c.status = 'published'"];
-        $params = [];
-        if ($this->hasColumn('published_at')) {
-            $conditions[] = '(c.published_at IS NULL OR c.published_at <= ?)';
-            $params[] = date('Y-m-d H:i:s');
-        }
+        $conditions = [$this->hasColumn('published_at') ? \cms_post_publication_where('c') : "c.status = 'published'"];
         if ($this->hasColumn('trashed_at')) {
             $conditions[] = 'c.trashed_at IS NULL';
         }
@@ -291,7 +286,7 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
             $conditions[] = '(' . $localeCondition . ')';
         }
 
-        return ['sql' => implode(' AND ', $conditions), 'params' => $params];
+        return ['sql' => implode(' AND ', $conditions), 'params' => []];
     }
 
     /** @param list<string> $fields */

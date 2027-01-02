@@ -210,8 +210,8 @@ final class AiCrawlerService
             "SELECT p.slug, p.title, p.excerpt, p.meta_description, sm.canonical_url
              FROM {$prefix}pages p
              LEFT JOIN {$prefix}seo_meta sm ON sm.content_type = 'page' AND sm.content_id = p.id
-             WHERE p.status = 'published' AND COALESCE(sm.robots_index, 1) = 1
-             ORDER BY p.title, p.id LIMIT " . self::MAX_PAGES
+             WHERE " . \cms_post_publication_where('p') . ' AND COALESCE(sm.robots_index, 1) = 1
+             ORDER BY p.title, p.id LIMIT ' . self::MAX_PAGES
         ), static fn (object $row): string => '/' . ltrim((string) $row->slug, '/'));
     }
 

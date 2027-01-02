@@ -92,11 +92,16 @@ if ($ceIsTrash && is_array($ceData['confirmation'] ?? null)) {
                             <?php
                             $ceTitle = trim((string) $ceRow['title']) !== '' ? (string) $ceRow['title'] : (string) $ceRow['title_en'];
                             $ceScheduled = (string) $ceRow['status'] === ContentStatus::PUBLISHED && strtotime((string) $ceRow['published_at']) > time();
+                            // Mit Bereichsregeln (4.6.1) zeigt die Liste auch Einträge, die das Konto nur ansehen darf.
+                            $ceMayEdit = \CMS\Services\Content\Access\FieldGuard::allows(0, \CMS\Services\Content\Access\ContentRights::EDIT, \CMS\Services\Content\Access\RightsSubject::ofRow($ceType->key, $ceRow));
                             ?>
                             <tr>
                                 <td><input class="form-check-input" type="checkbox" name="ids[]" value="<?= (int) $ceRow['id'] ?>" aria-label="<?= $ceE($ceTitle) ?> auswählen"></td>
                                 <td>
-                                    <?php if ($ceIsTrash): ?><?= $ceE($ceTitle) ?><?php else: ?><a href="<?= $ceE($ceType->adminUrl(['action' => 'edit', 'id' => (int) $ceRow['id']])) ?>"><?= $ceE($ceTitle) ?></a><?php endif; ?>
+                                    <?php if ($ceIsTrash || !$ceMayEdit): ?><?= $ceE($ceTitle) ?><?php else: ?><a href="<?= $ceE($ceType->adminUrl(['action' => 'edit', 'id' => (int) $ceRow['id']])) ?>"><?= $ceE($ceTitle) ?></a><?php endif; ?>
+                                    <?php if (!$ceMayEdit && !$ceIsTrash): ?>
+                                        <?php $editRefusal = ['type' => $ceType->key, 'row' => $ceRow, 'title' => $ceTitle]; require __DIR__ . '/../partials/edit-refusal.php'; ?>
+                                    <?php endif; ?>
                                     <?php if (isset($ceData['drafts'][(int) $ceRow['id']]) || isset($ceData['in_review'][(int) $ceRow['id']])): ?><span class="badge bg-purple-lt text-purple ms-2"><?= $ceE(__(isset($ceData['in_review'][(int) $ceRow['id']]) ? 'content_drafts.badge_review' : 'content_drafts.badge')) ?></span><?php endif; ?>
                                     <div class="text-secondary small">/<?= $ceE($ceType->routePrefix) ?>/<?= $ceE($ceIsTrash && (string) $ceRow['trash_slug'] !== '' ? $ceRow['trash_slug'] : $ceRow['slug']) ?><?= trim((string) $ceRow['title_en']) !== '' ? ' · DE/EN' : '' ?></div>
                                 </td>

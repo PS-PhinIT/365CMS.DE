@@ -326,7 +326,7 @@ T::run('Unveröffentlichte Inhalte: 404 statt Login-Redirect für Anonyme', stat
 
     $page = $faSlice('core/Routing/ThemeRouter.php', 'private function renderPageFallback(', '$this->sendDraftPreviewHeaders();');
     T::same(1, substr_count($page, 'buildLocalizedLoginRedirectPath()'), 'Seite: Login-Redirect nur noch im Zweig „private“');
-    $draftBranch = substr($page, (int) strpos($page, "\$pageStatus !== 'published'"));
+    $draftBranch = substr($page, (int) strpos($page, '=== ContentVisibility::DENY'));
     T::check(!str_contains($draftBranch, 'redirect(') && str_contains($draftBranch, 'return false;'), 'Seite (Entwurf): kein Redirect, Aufrufer rendert 404');
 
     // Audit 4.3.6 CORE-02: die Berechtigungsprüfung liegt zentral in ContentVisibility (ThemeRouter und Router::dispatchDynamicPage).

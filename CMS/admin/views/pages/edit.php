@@ -213,6 +213,11 @@ $isEnglishEditorView = $editorLocale === 'en';
 
         <div class="cms-live-preview-layout" data-live-preview-layout>
         <?php $livePreviewType = 'page'; $livePreviewLocale = $editorLocale; require __DIR__ . '/../partials/live-preview.php'; ?>
+        <?php
+        // Gesperrte Felder der Rolle (4.6.1); ohne Bereichsregel null.
+        $fieldLocks = \CMS\Services\Content\Access\FieldLocks::forEditor('page', $isNew ? 0 : (int) ($page->id ?? 0), (int) ($page->category_id ?? 0));
+        $fieldLocks?->begin();
+        ?>
         <form method="post" action="<?= htmlspecialchars($pageAdminBaseUrl, ENT_QUOTES, 'UTF-8') ?>" id="pageForm" data-api-url="<?= htmlspecialchars((string) ($postEditorApiUrl ?? ''), ENT_QUOTES) ?>" data-api-token="<?= htmlspecialchars((string) ($postEditorApiToken ?? ''), ENT_QUOTES) ?>">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
             <input type="hidden" name="_action" value="save">
@@ -232,8 +237,10 @@ $isEnglishEditorView = $editorLocale === 'en';
             // Nach einem abgelehnten Speichern nennt $page den Status aus dem Formular.
             $pageStoredStatus = $isNew ? '' : (string) ($editData['storedPublishState']['status'] ?? '');
             $pageWorkflowAuthorId = $isNew ? $pageWorkflowUserId : (int) ($page->author_id ?? 0);
+            // Knöpfe nur für erlaubte Aktionen (4.6.1).
+            $pageActions = $isNew ? \CMS\Services\Content\Access\EditorActions::anywhere('page') : \CMS\Services\Content\Access\EditorActions::forRow('page', ['id' => (int) ($page->id ?? 0), 'author_id' => $pageWorkflowAuthorId, 'status' => $pageStoredStatus, 'category_id' => $page->category_id ?? null]);
             $pageWorkflowCanPublish = \CMS\Services\Content\ContentStatus::isPublishing($pageStoredStatus)
-                || $pageWorkflowService->canPublish(
+                || $pageActions['publish'] && $pageWorkflowService->canPublish(
                     \CMS\Services\Content\ContentWorkflow::TYPE_PAGE,
                     $pageWorkflowUserId,
                     $pageWorkflowAuthorId,
@@ -434,7 +441,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                                             </a>
                                         </div>
                                         <?php endif; ?>
-                                        <div class="border-top pt-2 mt-1">
+                                        <?php if ($pageActions['trash']): ?><div class="border-top pt-2 mt-1">
                                             <button
                                                 type="submit"
                                                 name="_action"
@@ -444,7 +451,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                                                 formnovalidate
                                                 data-confirm="Die Seite wird dauerhaft gelöscht. Wirklich fortfahren?"
                                             >Seite löschen</button>
-                                        </div>
+                                        </div><?php endif; ?>
                                     <?php endif; ?>
                                 </div>
                             </div>
@@ -540,7 +547,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                             <div class="btn-list" role="group" aria-label="Inhaltssprache wählen">
                                 <a class="btn <?= $isEnglishEditorView ? 'btn-outline-primary' : 'btn-primary' ?>" href="<?= htmlspecialchars($pageEditUrlDe) ?>" aria-current="<?= $isEnglishEditorView ? 'false' : 'page' ?>" data-lang-tab="de">Deutsch</a>
                                 <a class="btn <?= $isEnglishEditorView ? 'btn-primary' : 'btn-outline-primary' ?>" href="<?= htmlspecialchars($pageEditUrlEn) ?>" aria-current="<?= $isEnglishEditorView ? 'page' : 'false' ?>" data-lang-tab="en">English</a>
-                                <?php foreach ($isNew ? [] : \CMS\Services\Content\Translation\LocaleRegistry::additional() as $extraLocale): ?>
+                                <?php foreach ($isNew || !\CMS\Services\AdminMenu\CommandCatalog::canOpen('/admin/translations') ? [] : \CMS\Services\Content\Translation\LocaleRegistry::additional() as $extraLocale): ?>
                                     <a class="btn btn-outline-primary" href="<?php echo htmlspecialchars('/admin/translations?action=edit&type=page&id=' . (int) ($page->id ?? 0) . '&locale=' . $extraLocale); ?>" lang="<?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::languageTag($extraLocale)); ?>"><?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::nativeLabel($extraLocale)); ?></a>
                                 <?php endforeach; ?>
                             </div>
@@ -592,7 +599,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                                 ><?= htmlspecialchars($activePageContentPlainTextValue) ?></textarea>
                             </div>
                             <?php if (!empty($useEditorJs)): ?>
-                                <div class="editorjs-wrap mb-3" id="<?= htmlspecialchars($isEnglishEditorView ? 'editorjsEn_wrap' : 'editorjs_wrap') ?>" data-editor-state="loading" style="max-width: <?= (int) $pageEditorWidth ?>px;">
+                                <div class="editorjs-wrap mb-3" id="<?= htmlspecialchars($isEnglishEditorView ? 'editorjsEn_wrap' : 'editorjs_wrap') ?>"<?= \CMS\Services\Content\Access\EditorActions::editorAttributes() ?> data-editor-state="loading" style="max-width: <?= (int) $pageEditorWidth ?>px;">
                                     <div
                                         id="<?= htmlspecialchars($isEnglishEditorView ? 'editorjsEn' : 'editorjs') ?>"
                                         class="editorjs-holder editorjs-holder--page"
@@ -886,6 +893,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                 </div>
             </div>
         </form>
+        <?php $fieldLocks?->end(); ?>
         </div>
         <?php $workflowPanel = $pageWorkflowPanel; $workflowFormAction = $pageAdminBaseUrl; $workflowFormCsrfToken = $csrfToken; require __DIR__ . '/../partials/content-workflow-form.php'; ?>
         <?php require __DIR__ . '/../partials/content-draft-preview-form.php'; ?>
@@ -1076,6 +1084,11 @@ $isEnglishEditorView = $editorLocale === 'en';
                 ['key' => 'de', 'holderId' => 'editorjs', 'inputId' => 'editorContent', 'lazy' => false, 'plainTextareaId' => 'pagePlainEditorDe', 'plainWrapperId' => 'pagePlainEditorWrapDe'],
                 ['key' => 'en', 'holderId' => 'pageHiddenEditorEn', 'inputId' => 'editorContentEn', 'lazy' => true],
             ];
+        if ($fieldLocks !== null) {
+            foreach ($pageContentEditorJsConfig['editors'] as $editorIndex => $editorDefinition) {
+                $pageContentEditorJsConfig['editors'][$editorIndex]['readOnly'] = $fieldLocks->locks($editorDefinition['key'] === 'en' ? 'content_en' : 'content');
+            }
+        }
         ?>
 
         <input type="hidden" id="contentEditorUiConfig" value="<?= htmlspecialchars((string) json_encode($pageContentUiConfig, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), ENT_QUOTES) ?>">

@@ -17,6 +17,7 @@ use CMS\Logger;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Types\ContentEntryController;
 use CMS\Services\Content\Types\ContentEntryRepository;
+use CMS\Services\Content\Access\ContentRuleRepository;
 use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\Content\Types\ContentTypeDefinition;
 use CMS\Services\Content\Types\ContentTypeRepository;
@@ -119,6 +120,7 @@ final class ContentTypeHooks
                 $db = Database::instance();
                 $db->execute("DELETE FROM {$db->getPrefix()}role_permissions WHERE capability IN (?, ?)", ['edit_content_' . $key, 'manage_content_' . $key]);
             });
+            self::guard('Bereichsregeln des Typs', static fn () => ContentRuleRepository::getInstance()->deleteType($key));
         }, 60);
     }
 

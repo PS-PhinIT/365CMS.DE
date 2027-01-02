@@ -29,6 +29,7 @@ use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\Content\Types\ContentTypeRepository;
+use CMS\Services\Content\Access\RightsSubject;
 use CMS\Services\ContentEditPermission;
 
 require_once __DIR__ . '/modules/content/AccessibilityModule.php';
@@ -88,7 +89,7 @@ if ($entryType !== null) {
         $db = Database::instance();
         $row = $db->execute('SELECT * FROM ' . $db->getPrefix() . ($type === ContentEditPermission::TYPE_POST ? 'posts' : 'pages') . ' WHERE id = ?', [$id])->fetch(\PDO::FETCH_ASSOC) ?: null;
     }
-    $allowed = $row !== null && ($id > 0 ? ContentEditPermission::currentUserCanEdit($type, (int) ($row['author_id'] ?? 0)) : ContentEditPermission::canEditAnyOfType($type, $can));
+    $allowed = $row !== null && ($id > 0 ? ContentEditPermission::currentUserCanEdit($type, (int) ($row['author_id'] ?? 0), RightsSubject::ofRow($type, $row)) : ContentEditPermission::canEditAnyOfType($type, $can));
 } else {
     $allowed = false;
 }

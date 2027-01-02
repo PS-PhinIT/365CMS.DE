@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace CMS\Services\Legal;
 
 use CMS\PageManager;
+use CMS\Services\Content\Publication;
 use CMS\Services\OptionStore;
 
 if (!defined('ABSPATH')) {
@@ -46,7 +47,7 @@ final class LegalPageLinks
                 }
                 $page = $pageManager->getPage($pageId);
                 $slug = trim((string) ($page['slug'] ?? ''), '/');
-                if ($page === null || $slug === '' || (string) ($page['status'] ?? '') !== 'published' || !empty($page['trashed_at'])) {
+                if ($page === null || $slug === '' || !Publication::isPublic($page) || !empty($page['trashed_at'])) {
                     continue;
                 }
                 $title = trim((string) ($page['title'] ?? ''));
@@ -117,7 +118,7 @@ final class LegalPageLinks
             return false;
         }
 
-        return $page !== null && (string) ($page['status'] ?? '') === 'published' && empty($page['trashed_at']);
+        return $page !== null && Publication::isPublic($page) && empty($page['trashed_at']);
     }
 
     /** Linkleiste als HTML (leer ohne veröffentlichte Pflichtseite). */

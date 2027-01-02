@@ -484,7 +484,7 @@ final class ThemeRouter
         $rows = $siteSearch->searchTable($parsed, $this->translatedSearchSource('page', $locale) + [
             'table' => "{$prefix}pages",
             'alias' => 'pg',
-            'where' => "pg.status = 'published' AND " . Services\ContentLocalizationService::getInstance()->buildPageAvailabilitySql('pg', $locale),
+            'where' => Services\Content\Publication::sql('pg') . ' AND ' . Services\ContentLocalizationService::getInstance()->buildPageAvailabilitySql('pg', $locale),
             'title' => $english ? ['title_en', 'title'] : ['title'],
             'excerpt' => ['excerpt'],
             'content' => $english ? ['content_en', 'content'] : ['content'],
@@ -838,7 +838,7 @@ final class ThemeRouter
             foreach (['contact', 'kontakt'] as $slug) {
                 $pageManager = PageManager::instance();
                 $page = $pageManager->getPageBySlug($slug, $locale);
-                if ($page === null || ($page['status'] ?? '') !== 'published' || !$pageManager->pageMatchesLocaleAvailability($page, $locale)) {
+                if ($page === null || !Services\Content\Publication::isPublic($page) || !$pageManager->pageMatchesLocaleAvailability($page, $locale)) {
                     continue;
                 }
 
@@ -1751,6 +1751,11 @@ final class ThemeRouter
                     [$slug, $slug, $slug]
                 );
 
+                // 4.6.1 (B46-09): erst das Urteil, dann die Umleitung. Gäste erführen sonst die Adresse eines privaten Beitrags.
+                if ($englishRow && (string) ($englishRow->status ?? '') === 'private' && !\CMS\Auth::instance()->isLoggedIn()) {
+                    $this->router->redirect($this->buildLocalizedLoginRedirectPath(), 302);
+                    return;
+                }
                 if ($englishRow && ((string) ($englishRow->status ?? '') === 'private' || \cms_post_is_publicly_visible($englishRow))) {
                     $englishPost = Services\ContentLocalizationService::getInstance()->localizePost((array) $englishRow, 'en');
                     $this->router->redirect(Services\PermalinkService::getInstance()->buildPostPath($englishPost, 'en'), 301);
@@ -1949,7 +1954,9 @@ final class ThemeRouter
         $type = is_string($_GET['type'] ?? null) ? $_GET['type'] : '';
         $id = is_string($_GET['id'] ?? null) && ctype_digit($_GET['id']) ? (int) $_GET['id'] : 0;
         (new Services\Content\LivePreviewService())->respondStored(
-            static fn (): ?array => Services\Content\Approval\ContentReviews::previewRow($type, $id, $locale, Services\ContentEditPermission::currentUserId()),
+            // 4.6.1: Aus der Beitrags- oder Seitenliste öffnet hier auch, wer den Inhalt nur ansehen darf.
+            static fn (): ?array => Services\Content\Approval\ContentReviews::previewRow($type, $id, $locale, Services\ContentEditPermission::currentUserId())
+                ?? Services\Content\Access\EditorActions::viewableRow($type, $id),
             fn (string $type, array $row) => $this->renderPreviewRow($type, $id, $row, $locale)
         );
     }
@@ -2189,18 +2196,17 @@ final class ThemeRouter
         $locale = $this->router->getRequestLocale();
         $page = $pageManager->getPageBySlug($slug, $locale);
         if ($page !== null && $pageManager->pageMatchesLocaleAvailability($page, $locale)) {
-            $pageStatus = (string) ($page['status'] ?? '');
-            if ($pageStatus === 'private') {
-                if (!\CMS\Auth::instance()->isLoggedIn()) {
-                    $this->router->redirect($this->buildLocalizedLoginRedirectPath(), 302);
-                    return true;
-                }
-            } elseif ($pageStatus !== 'published') {
-                // Anonyme wie Unberechtigte: 404 über den Aufrufer statt Login-Redirect (kein Existenz-Orakel).
-                if (!$this->canCurrentViewerAccessUnpublishedContent($page, 'manage_pages')) {
-                    return false;
-                }
-
+            // Dieselbe Entscheidung wie in Router::dispatchDynamicPage(), samt Termin (4.6.1, B46-05).
+            $visibility = ContentVisibility::decide($page, 'manage_pages');
+            if ($visibility === ContentVisibility::LOGIN) {
+                $this->router->redirect($this->buildLocalizedLoginRedirectPath(), 302);
+                return true;
+            }
+            // Anonyme wie Unberechtigte: 404 über den Aufrufer statt Login-Redirect (kein Existenz-Orakel).
+            if ($visibility === ContentVisibility::DENY) {
+                return false;
+            }
+            if ($visibility === ContentVisibility::PREVIEW) {
                 $this->sendDraftPreviewHeaders();
             }
 

@@ -795,8 +795,8 @@ final class IndexingService
     }
 
     /**
-     * Merkt Beiträge vor, die seit dem letzten Lauf öffentlich geworden sind, ohne beim Speichern gemeldet worden
-     * zu sein – geplante Beiträge, deren Veröffentlichungszeitpunkt erreicht ist, und per Massenaktion
+     * Merkt Beiträge und Seiten vor, die seit dem letzten Lauf öffentlich geworden sind, ohne beim Speichern gemeldet worden
+     * zu sein – geplante Inhalte, deren Veröffentlichungszeitpunkt erreicht ist, und per Massenaktion
      * veröffentlichte Beiträge. Der erste Lauf setzt nur den Startzeitpunkt; das Zeitfenster ist auf
      * INDEXNOW_RECENT_SUBMISSIONS_RETENTION begrenzt.
      *
@@ -816,20 +816,22 @@ final class IndexingService
         $submitted = $this->getRecentIndexNowSubmissions(self::INDEXNOW_RECENT_SUBMISSIONS_RETENTION);
         $urls = [];
 
-        $rows = $this->db->get_results(
-            "SELECT id, published_at FROM {$this->prefix}posts
-             WHERE status = 'published' AND published_at > ? AND published_at <= ?
-             ORDER BY published_at ASC
-             LIMIT " . self::MAX_RECENT_CONTENT_URLS_PER_TYPE,
-            [$from, $until]
-        ) ?: [];
+        foreach (['post' => 'posts', 'page' => 'pages'] as $type => $table) {
+            $rows = $this->db->get_results(
+                "SELECT id, published_at FROM {$this->prefix}{$table}
+                 WHERE status = 'published' AND published_at > ? AND published_at <= ?
+                 ORDER BY published_at ASC
+                 LIMIT " . self::MAX_RECENT_CONTENT_URLS_PER_TYPE,
+                [$from, $until]
+            ) ?: [];
 
-        foreach ($rows as $row) {
-            $publishedAt = strtotime((string) ($row->published_at ?? '')) ?: 0;
-            foreach ($this->buildContentIndexNowUrls('post', (int) ($row->id ?? 0)) as $url) {
-                // Beim Speichern bereits nach der Veröffentlichung gemeldete URLs nicht doppelt senden.
-                if (($submitted[$url] ?? 0) < $publishedAt) {
-                    $urls[] = $url;
+            foreach ($rows as $row) {
+                $publishedAt = strtotime((string) ($row->published_at ?? '')) ?: 0;
+                foreach ($this->buildContentIndexNowUrls($type, (int) ($row->id ?? 0)) as $url) {
+                    // Beim Speichern bereits nach der Veröffentlichung gemeldete URLs nicht doppelt senden.
+                    if (($submitted[$url] ?? 0) < $publishedAt) {
+                        $urls[] = $url;
+                    }
                 }
             }
         }
@@ -852,7 +854,7 @@ final class IndexingService
                     [$contentId]
                 )
                 : $this->db->get_row(
-                    "SELECT id, slug, slug_en, status, " . $this->buildHasEnglishSql() . " AS has_en
+                    "SELECT id, slug, slug_en, status, published_at, " . $this->buildHasEnglishSql() . " AS has_en
                      FROM {$this->prefix}pages
                      WHERE id = ?
                      LIMIT 1",
@@ -892,11 +894,11 @@ final class IndexingService
         $hasEnglish = (int) ($row->has_en ?? 0) === 1;
         $urls = [];
 
-        if ($contentType === 'post') {
-            if (!\cms_post_is_publicly_visible($row)) {
-                return [];
-            }
+        if (!\cms_post_is_publicly_visible($row)) {
+            return [];
+        }
 
+        if ($contentType === 'post') {
             $permalinks = PermalinkService::getInstance();
             $publishedAt = (string) ($row->published_at ?? '');
             $createdAt = (string) ($row->created_at ?? '');
@@ -905,10 +907,6 @@ final class IndexingService
                 $urls[] = $permalinks->buildPostUrlFromValues($slugEn !== '' ? $slugEn : $slug, $publishedAt, $createdAt, 'en');
             }
         } else {
-            if ((string) ($row->status ?? '') !== 'published') {
-                return [];
-            }
-
             $urls[] = $this->buildPagePathUrl($slug);
             if ($hasEnglish) {
                 $urls[] = rtrim((string) SITE_URL, '/') . ContentLocalizationService::getInstance()->buildLocalizedPath(
@@ -1000,10 +998,10 @@ final class IndexingService
 
         try {
             $pageRows = $this->db->get_results(
-                "SELECT p.id, p.slug, p.slug_en, p.status, " . $this->buildHasEnglishSql('p') . " AS has_en
+                "SELECT p.id, p.slug, p.slug_en, p.status, p.published_at, " . $this->buildHasEnglishSql('p') . " AS has_en
                  FROM {$this->prefix}pages p
                  LEFT JOIN {$this->prefix}seo_meta sm ON sm.content_type = 'page' AND sm.content_id = p.id
-                 WHERE p.status = 'published' AND p.updated_at >= ? AND COALESCE(sm.robots_index, 1) = 1
+                 WHERE " . \cms_post_publication_where('p') . " AND GREATEST(p.updated_at, COALESCE(p.published_at, p.updated_at)) >= ? AND COALESCE(sm.robots_index, 1) = 1
                  ORDER BY p.updated_at DESC
                  LIMIT " . self::MAX_RECENT_CONTENT_URLS_PER_TYPE,
                 [$cutoff]

@@ -190,9 +190,10 @@ final class EditorJsUploadService
     /**
      * @param array<string,mixed> $post
      * @param array<string,mixed> $files
+     * @param string $accountFolder temporärer Ordner eines Kontos ohne Administratorrolle (4.6.1); dann ohne Suche nach gleichen Bildern
      * @return array{success:int,file?:array<string,mixed>,message?:string,temp_path?:string,target_folder?:string,is_temp?:bool,expected_folder?:string,reused_existing?:bool}
      */
-    public function uploadFeaturedImage(array $post = [], array $files = []): array
+    public function uploadFeaturedImage(array $post = [], array $files = [], string $accountFolder = ''): array
     {
         $file = $files['image'] ?? null;
         if (!is_array($file) || $file === []) {
@@ -212,9 +213,9 @@ final class EditorJsUploadService
         }
 
         $baseFolder = $contentType === 'page' ? 'pages' : 'articles';
-        $isNew = !empty($post['is_new']);
+        $isNew = $accountFolder !== '' || !empty($post['is_new']);
         $subFolder = $isNew ? 'temp' : $slug;
-        $targetPath = $baseFolder . '/' . $subFolder;
+        $targetPath = $accountFolder !== '' ? $accountFolder : $baseFolder . '/' . $subFolder;
 
         $file = $this->normalizeImageUploadFile($file);
         $extension = strtolower((string) pathinfo((string) ($file['name'] ?? ''), PATHINFO_EXTENSION));
@@ -228,7 +229,7 @@ final class EditorJsUploadService
         $file['name'] = self::FEATURED_IMAGE_FILENAME_PREFIX . $slug . ($extension !== '' ? '.' . $extension : '');
 
         $mediaService = MediaService::getInstance();
-        $existingDuplicate = $mediaService->findManagedDuplicateForUpload(
+        $existingDuplicate = $accountFolder !== '' ? null : $mediaService->findManagedDuplicateForUpload(
             $file,
             ['articles', 'pages'],
             ['articles/temp', 'pages/temp'],

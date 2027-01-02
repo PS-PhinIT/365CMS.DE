@@ -148,23 +148,34 @@ final class ContentNoteRepository
         ) ?: [];
     }
 
+    /** Alias der Inhaltstabelle in ofUser(). */
+    public static function alias(string $type): string
+    {
+        return ['post' => 'p', 'page' => 'g'][$type] ?? 'e';
+    }
+
     /**
      * Aufgaben oder Erwähnungen eines Kontos in allen Inhalten, die es öffnen darf.
      *
-     * @param array<string, array{main: int, other: int, scope: int}> $levels Typ => Umfang des Rechts für Deutsch/Englisch und für weitere Sprachen, ID des Inhaltstyps
+     * @param array<string, array{main: int, other: int, scope: int, area?: \CMS\Services\Content\Access\RightsScope}> $levels Typ => Umfang des Rechts für Deutsch/Englisch
+     *     und für weitere Sprachen, ID des Inhaltstyps, Bereich der Rolle mit dem Alias aus alias()
      * @return array{total: int, rows: list<object>}
      */
     public function ofUser(string $what, int $userId, array $levels, bool $withDone, int $offset, int $limit): array
     {
         $visible = $params = [];
         foreach ($levels as $type => $level) {
-            $alias = ['post' => 'p', 'page' => 'g'][$type] ?? 'e';
+            $alias = self::alias((string) $type);
             $condition = "(n.content_type = ? AND {$alias}.id IS NOT NULL AND {$alias}.status <> ?" . ($alias === 'e' ? ' AND e.content_type_id = ' . $level['scope'] : '');
             $params[] = $type;
             $params[] = ContentStatus::TRASH;
             if ($level['main'] === ContentNoteAccess::OWN) {
                 $condition .= " AND {$alias}.author_id = ?";
                 $params[] = $userId;
+            }
+            if (isset($level['area'])) {
+                $condition .= ' AND ' . $level['area']->sql;
+                array_push($params, ...$level['area']->params);
             }
             $locales = [...ContentNoteAccess::MAIN_LOCALES, ...($level['other'] === ContentNoteAccess::ALL ? LocaleRegistry::additional() : [])];
             $visible[] = $condition . ' AND n.locale IN (' . implode(', ', array_fill(0, count($locales), '?')) . '))';

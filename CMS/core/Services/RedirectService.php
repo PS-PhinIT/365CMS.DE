@@ -762,7 +762,7 @@ final class RedirectService
     /**
      * Lokaler Pfad eines Ziels (relativ oder auf dem Host der Installation), sonst '' (fremde Domain).
      */
-    private function internalTargetPath(string $target): string
+    public function internalTargetPath(string $target): string
     {
         $target = trim($target);
         if ($target === '') {
@@ -1738,7 +1738,7 @@ final class RedirectService
         $rows = $this->db->get_results(
             "SELECT id, title, slug
              FROM {$this->prefix}pages
-             WHERE status = 'published' AND slug IS NOT NULL AND slug != ''
+             WHERE " . \cms_post_publication_where() . " AND slug IS NOT NULL AND slug != ''
              ORDER BY title ASC
              LIMIT 500"
         ) ?: [];
@@ -1828,7 +1828,7 @@ final class RedirectService
         }
 
         $slug = (string)$this->db->get_var(
-            "SELECT slug FROM {$this->prefix}pages WHERE id = ? AND status = 'published' LIMIT 1",
+            "SELECT slug FROM {$this->prefix}pages WHERE id = ? AND " . \cms_post_publication_where() . ' LIMIT 1',
             [$id]
         );
 

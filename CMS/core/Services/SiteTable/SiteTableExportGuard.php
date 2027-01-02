@@ -141,8 +141,7 @@ final class SiteTableExportGuard
     /** Bedingung „öffentlich sichtbar“ je Inhaltsart für die Ausgangszeile. */
     private function publicWhere(string $type): string
     {
-        $now = date('Y-m-d H:i:s');
-        $published = "status = 'published' AND (published_at IS NULL OR published_at <= '{$now}') AND trashed_at IS NULL";
+        $published = \cms_post_publication_where() . ' AND trashed_at IS NULL';
         if ($type === 'content_entry') {
             $types = array_map(static fn ($definition): int => $definition->id, array_values(ContentTypeRepository::getInstance()->active()));
 
@@ -150,7 +149,6 @@ final class SiteTableExportGuard
         }
 
         return match ($type) {
-            'post' => (function_exists('cms_post_publication_where') ? cms_post_publication_where() . ' AND trashed_at IS NULL' : $published),
             'kb_entry' => 'is_active = 1 AND trashed_at IS NULL',
             default => $published,
         };

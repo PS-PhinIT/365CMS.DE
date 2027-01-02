@@ -73,7 +73,7 @@ final class ReleasableEntity extends AbstractReleasable
         $workflow = ContentWorkflow::instance();
         $id = $this->key->id;
         $pending = $row['status'] === ContentStatus::PENDING;
-        $right = $this->provider->canEdit($row, $userId, $can) && (PublishGate::instance()->hasStages($this->type)
+        $right = $this->provider->canEdit($row, $userId, $can) && $this->withinArea($row, $userId) && (PublishGate::instance()->hasStages($this->type)
             ? $this->mayChange($row, $userId, $can)
             : $workflow->canPublish($this->type, $userId, (int) ($row['author_id'] ?? 0), $can, $pending ? $workflow->lastSubmitterId($this->type, $id) : 0));
         $reasons = $right ? [] : [self::reason(ReleasePreflight::RIGHT, ReleaseService::text($workflow->isSecondPersonRequired() ? 'second_person' : 'no_right'))];
@@ -136,7 +136,7 @@ final class ReleasableEntity extends AbstractReleasable
     /** @param array<string, mixed> $row */
     private function mayChange(array $row, int $userId, ?\Closure $can): bool
     {
-        return $this->provider->canEdit($row, $userId, $can)
+        return $this->provider->canEdit($row, $userId, $can) && $this->withinArea($row, $userId)
             && ContentWorkflow::canChangePublished($this->type, $userId, (int) ($row['author_id'] ?? 0), $can ?? static fn (string $right): bool => Auth::instance()->hasCapability($right));
     }
 

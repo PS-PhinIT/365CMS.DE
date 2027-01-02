@@ -34,11 +34,19 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsScope;
+use CMS\Services\Content\Access\RightsSubject;
+use CMS\Services\Content\Access\RightsText;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\Approval\ApprovalInbox;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\Approval\ContentReviews;
 use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\Content\Approval\ReviewScope;
 use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
@@ -308,16 +316,18 @@ final class ContentWorkflow
      *
      * @param list<object> $users aktive Konten mit id und role
      * @param callable(string, string): bool $roleCan
+     * @param ReviewScope|null $scope Bereich des Inhalts (4.6.1): Mit Bereichsregeln erhält eine Bitte um Prüfung nur, wer hier entscheiden darf
      * @return list<int>
      */
-    public static function recipientIds(string $action, string $type, array $users, callable $roleCan, int $actorId, int $authorId, int $submitterId): array
+    public static function recipientIds(string $action, string $type, array $users, callable $roleCan, int $actorId, int $authorId, int $submitterId, ?ReviewScope $scope = null): array
     {
         $ids = [];
         if ($action === self::ACTION_SUBMITTED || $action === self::ACTION_WITHDRAWN) {
             $capability = self::capabilityFor($type);
             foreach ($users as $user) {
                 $id = (int) ($user->id ?? 0);
-                if ($id > 0 && $id !== $actorId && $id !== $authorId && $roleCan((string) ($user->role ?? ''), $capability)) {
+                if ($id > 0 && $id !== $actorId && $id !== $authorId && $roleCan((string) ($user->role ?? ''), $capability)
+                    && ($scope === null || $scope->allows(RightsActor::forRole((string) ($user->role ?? ''), $id)))) {
                     $ids[$id] = true;
                 }
             }
@@ -384,7 +394,15 @@ final class ContentWorkflow
             return false;
         }
 
-        return $this->canPublish($type, $userId, (int) ($row->author_id ?? 0), $can, $this->lastSubmitterId($type, $id));
+        return $this->canPublish($type, $userId, (int) ($row->author_id ?? 0), $can, $this->lastSubmitterId($type, $id)) && self::withinArea($type, $row, $userId);
+    }
+
+    /** Bereichsregeln (4.6.1): Darf das Konto diesen Inhalt freigeben? Ohne Regeln keine Abfrage. */
+    private static function withinArea(string $type, object $row, int $userId): bool
+    {
+        $actor = FieldGuard::restrictedActor($userId, $type);
+
+        return $actor === null || ReviewScope::content(RightsSubject::ofRow($type, $row))->allows($actor);
     }
 
     /**
@@ -400,12 +418,14 @@ final class ContentWorkflow
     {
         $allowed = [];
         $submit = [];
-        foreach ($this->loadContentRows($type, $ids) as $row) {
+        $actor = FieldGuard::restrictedActor($userId, $type);
+        foreach ($this->loadContentRows($type, $ids, $actor !== null && RightsSubject::hasCategories($type) ? ', category_id' : '') as $row) {
             $id = (int) $row->id;
             $status = (string) ($row->status ?? '');
             $submitter = $status === ContentStatus::PENDING ? $this->lastSubmitterId($type, $id) : 0;
             // SEC-410-13: „Veröffentlichen“ eines privaten Inhalts ist eine neue Freigabe.
-            if ($status === ContentStatus::PUBLISHED || $this->canPublish($type, $userId, (int) ($row->author_id ?? 0), $can, $submitter)) {
+            $within = $actor === null || ReviewScope::content(RightsSubject::ofRow($type, $row))->allows($actor);
+            if ($within && ($status === ContentStatus::PUBLISHED || $this->canPublish($type, $userId, (int) ($row->author_id ?? 0), $can, $submitter))) {
                 $allowed[] = $id;
             } elseif ($status === ContentStatus::DRAFT) {
                 $submit[] = $id;
@@ -630,6 +650,9 @@ final class ContentWorkflow
                 ? 'Eigene oder selbst eingereichte Inhalte muss eine zweite Person freigeben.'
                 : 'Ihnen fehlt das Recht zum Veröffentlichen.'];
         }
+        if (!self::withinArea($type, $row, $userId)) {
+            return ['success' => false, 'error' => RightsText::get('review.outside')];
+        }
 
         $held = ReleaseService::isUsed() ? ReleaseService::getInstance()->refusal($type, $id) : null;
         if ($held !== null) {
@@ -727,6 +750,9 @@ final class ContentWorkflow
         if (!$this->canPublish($type, $userId, (int) ($row->author_id ?? 0), $can, $this->lastSubmitterId($type, $id))) {
             return ['success' => false, 'error' => 'Zurückgeben darf nur, wer den Inhalt auch freigeben dürfte.'];
         }
+        if (!self::withinArea($type, $row, $userId)) {
+            return ['success' => false, 'error' => RightsText::get('review.outside')];
+        }
 
         return $this->endReview($type, $id, $userId, $comment);
     }
@@ -810,7 +836,7 @@ final class ContentWorkflow
      * Schritt einer Arbeitsfassung (4.5.0) im Verlauf festhalten; der Status des Inhalts bleibt gleich, deshalb ohne die Hooks oben.
      *
      * @param string $locale Sprachfassung; leer für Deutsch, Englisch und gemeinsame Angaben
-     * @param array{title: string, edit_url: string, submitter_id: int, editors: list<int>, deciders?: list<int>}|null $notice Angaben für die Mitteilung an die Beteiligten; null: keine
+     * @param array{title: string, edit_url: string, submitter_id: int, editors: list<int>, scope?: ReviewScope|null, deciders?: list<int>}|null $notice Angaben für die Mitteilung an die Beteiligten; null: keine
      */
     public function recordDraftEvent(string $type, int $id, string $action, int $userId, string $comment = '', string $locale = '', ?array $notice = null): void
     {
@@ -895,6 +921,7 @@ final class ContentWorkflow
     public function pendingItems(int $limit = 10, int $reviewerId = 0, ?callable $can = null, string $onlyType = ''): array
     {
         $items = [];
+        $actor = self::reviewActor($reviewerId, $can);
         foreach (array_keys(self::types()) as $type) {
             if ($onlyType !== '' && $onlyType !== $type) {
                 continue;
@@ -903,13 +930,13 @@ final class ContentWorkflow
                 array_push($items, ...$this->stagedItems($type, $reviewerId));
                 continue;
             }
-            foreach ($this->pendingRows($type)['rows'] as $item) {
+            foreach ($this->pendingRows($type, $actor)['rows'] as $item) {
                 if ($reviewerId > 0 && !$this->canPublish($type, $reviewerId, $item['author_id'], $can, $item['submitted_by'])) {
                     continue;
                 }
                 $items[] = $item + ['draft' => false, 'locale' => ''];
             }
-            array_push($items, ...$this->pendingDraftsOf($type, $reviewerId, $can));
+            array_push($items, ...$this->pendingDraftsOf($type, $reviewerId, $can, $actor));
         }
         usort($items, static fn (array $a, array $b): int => strcmp($a['submitted_at'], $b['submitted_at']));
 
@@ -931,6 +958,7 @@ final class ContentWorkflow
             $can = static fn (string $capability): bool => $auth->hasCapability($capability);
         }
         $total = 0;
+        $actor = self::reviewActor($reviewerId, $can);
         foreach (self::types() as $type => ['table' => $table]) {
             if ($onlyType !== '' && $onlyType !== $type) {
                 continue;
@@ -943,8 +971,9 @@ final class ContentWorkflow
             if ($reviewerId > 0 && !self::canPublishWith($type, $reviewerId, 0, $can, false)) {
                 continue;
             }
-            $total += $this->pendingDraftCounts($reviewerId)[$type] ?? 0;
-            $pending = $this->pendingRows($type);
+            $restricted = $actor !== null && ContentRights::restricts($actor, $type);
+            $total += $restricted ? count($this->pendingDraftsOf($type, $reviewerId, $can, $actor)) : $this->pendingDraftCounts($reviewerId)[$type] ?? 0;
+            $pending = $this->pendingRows($type, $actor);
             if ($pending['complete']) {
                 foreach ($pending['rows'] as $item) {
                     if ($reviewerId <= 0 || $this->canPublish($type, $reviewerId, $item['author_id'], $can, $item['submitted_by'])) {
@@ -953,10 +982,34 @@ final class ContentWorkflow
                 }
                 continue;
             }
-            $total += $this->countPendingInDatabase($type, $table, $reviewerId > 0 && $this->isSecondPersonRequired() ? $reviewerId : 0);
+            $total += $this->countPendingInDatabase($type, $table, $reviewerId > 0 && $this->isSecondPersonRequired() ? $reviewerId : 0, $restricted ? self::reviewCondition($actor, $type) : null);
         }
 
         return $total;
+    }
+
+    /**
+     * Das prüfende Konto, wenn es auf der Website Bereichsregeln gibt (4.6.1).
+     *
+     * @param callable(string): bool|null $can
+     */
+    private static function reviewActor(int $reviewerId, ?callable $can): ?RightsActor
+    {
+        return $reviewerId > 0 && RuleFlags::hasAreaRules()
+            ? RightsActor::forUser($reviewerId, $can !== null ? $can(...) : static fn (string $right): bool => Auth::instance()->hasCapability($right)) : null;
+    }
+
+    /**
+     * Inhalte, die das Konto nach seinen Bereichsregeln freigeben dürfte; dieselbe Frage wie ReviewScope, als SQL.
+     *
+     * @return array{string, list<int>}
+     */
+    private static function reviewCondition(RightsActor $actor, string $type): array
+    {
+        $publish = RightsScope::forType($actor, ContentRights::PUBLISH, $type, 'c', ContentRights::MAIN_LOCALE);
+        $edit = RightsScope::forType($actor, ContentRights::EDIT, $type, 'c');
+
+        return ["{$publish->sql} AND {$edit->sql}", [...$publish->params, ...$edit->params]];
     }
 
     /**
@@ -992,13 +1045,19 @@ final class ContentWorkflow
      * Eingereichte Arbeitsfassungen eines Typs, die $reviewerId freigeben dürfte (0 = alle).
      *
      * @param callable(string): bool|null $can
+     * @param RightsActor|null $actor aus `reviewActor()`
      * @return list<array<string, mixed>>
      */
-    private function pendingDraftsOf(string $type, int $reviewerId, ?callable $can): array
+    private function pendingDraftsOf(string $type, int $reviewerId, ?callable $can, ?RightsActor $actor = null): array
     {
         $items = array_filter($this->pendingDrafts(), static fn (array $item): bool => $item['type'] === $type && !in_array($reviewerId, $item['involved'], true));
         if ($items === [] || ($reviewerId > 0 && !self::canPublishWith($type, $reviewerId, 0, $can ?? static fn (string $capability): bool => Auth::instance()->hasCapability($capability), false))) {
             return [];
+        }
+        if ($actor !== null && ContentRights::restricts($actor, $type)) {
+            $scopes = ReviewScope::many($items);
+            $items = array_filter($items, static fn (array $item, int $name): bool => ($item['locale'] === '' || $actor->can('manage_translations'))
+                && ContentRights::decide($actor, ContentRights::EDIT, ReviewScope::subject($item))->allowed && $scopes[$name]->allows($actor), ARRAY_FILTER_USE_BOTH);
         }
 
         return array_map(static fn (array $item): array => array_diff_key($item, ['involved' => 1]), array_values($items));
@@ -1066,6 +1125,7 @@ final class ContentWorkflow
                     'id' => $row['entity_id'],
                     'title' => $row['title'],
                     'author_id' => $row['author_id'],
+                    'category_id' => $row['category_id'],
                     'author_name' => $row['author_name'],
                     'submitted_at' => $row['submitted_at'],
                     'submitted_by' => $row['submitted_by'],
@@ -1087,36 +1147,47 @@ final class ContentWorkflow
     /**
      * Wartende Zeilen eines Typs, älteste Änderung zuerst (höchstens PENDING_ROW_LIMIT), mit letzter Einreichung.
      *
-     * @return array{rows: list<array{type: string, id: int, title: string, author_id: int, author_name: string, submitted_at: string, submitted_by: int, edit_url: string}>, complete: bool, at: int}
+     * @param RightsActor|null $actor aus `reviewActor()`: nur, was es nach seinen Bereichsregeln freigeben dürfte
+     * @return array{rows: list<array{type: string, id: int, title: string, author_id: int, category_id: int, author_name: string, submitted_at: string, submitted_by: int, edit_url: string}>, complete: bool, at: int}
      */
-    private function pendingRows(string $type): array
+    private function pendingRows(string $type, ?RightsActor $actor = null): array
     {
         $now = time();
-        $memo = $this->pendingMemo[$type] ?? null;
+        // Je Konto getrennt gemerkt, wenn es für einen der gemeinsam gelesenen Typen Regeln gibt.
+        $types = isset(self::CORE_TYPES[$type]) ? array_keys(self::CORE_TYPES) : [$type];
+        $actor = $actor !== null && array_any($types, static fn (string $name): bool => ContentRights::restricts($actor, $name)) ? $actor : null;
+        $suffix = $actor !== null ? '|' . $actor->userId : '';
+        $memo = $this->pendingMemo[$type . $suffix] ?? null;
         if ($memo !== null && $now - $memo['at'] <= self::PENDING_MEMO_SECONDS) {
             return $memo;
         }
         // Beiträge und Seiten zählt das Menü auf jeder Seite der Verwaltung, deshalb beide in einer Abfrage (4.5.0).
-        $types = isset(self::CORE_TYPES[$type]) ? array_keys(self::CORE_TYPES) : [$type];
+        $params = [];
+        $parts = [];
+        foreach ($types as $name) {
+            [$area, $values] = $actor !== null && ContentRights::restricts($actor, $name) ? self::reviewCondition($actor, $name) : ['', []];
+            $parts[$name] = $area !== '' ? ' AND ' . $area : '';
+            array_push($params, ContentStatus::PENDING, ...$values);
+        }
         try {
             $found = $this->db->get_results(implode(' UNION ALL ', array_map(fn (string $name): string => "SELECT * FROM (
-                 SELECT '{$name}' AS content_type, c.id, c.title, c.author_id, c.updated_at,
+                 SELECT '{$name}' AS content_type, c.id, c.title, c.author_id, " . (RuleFlags::hasAreaRules() && RightsSubject::hasCategories($name) ? 'c.category_id' : '0 AS category_id') . ", c.updated_at,
                         COALESCE(NULLIF(u.display_name, ''), u.username, '') AS author_name
                  FROM {$this->prefix}" . self::types()[$name]['table'] . " c
                  LEFT JOIN {$this->prefix}users u ON u.id = c.author_id
-                 WHERE c.status = ?" . self::scope($name) . "
+                 WHERE c.status = ?" . $parts[$name] . self::scope($name) . "
                  ORDER BY c.updated_at ASC
-                 LIMIT " . self::PENDING_ROW_LIMIT . ") pending", $types)), array_fill(0, count($types), ContentStatus::PENDING)) ?: [];
+                 LIMIT " . self::PENDING_ROW_LIMIT . ") pending", $types)), $params) ?: [];
         } catch (\Throwable $e) {
             $this->logWarning('Wartende Inhalte konnten nicht gelesen werden.', $e);
 
             return ['rows' => [], 'complete' => true, 'at' => $now];
         }
         foreach ($types as $name) {
-            $this->pendingMemo[$name] = $this->pendingMemoOf($name, array_values(array_filter($found, static fn (object $row): bool => $row->content_type === $name)), $now);
+            $this->pendingMemo[$name . $suffix] = $this->pendingMemoOf($name, array_values(array_filter($found, static fn (object $row): bool => $row->content_type === $name)), $now);
         }
 
-        return $this->pendingMemo[$type];
+        return $this->pendingMemo[$type . $suffix];
     }
 
     /**
@@ -1137,6 +1208,7 @@ final class ContentWorkflow
                 'id' => $id,
                 'title' => (string) ($row->title ?? ''),
                 'author_id' => (int) ($row->author_id ?? 0),
+                'category_id' => (int) ($row->category_id ?? 0),
                 'author_name' => (string) ($row->author_name ?? ''),
                 'submitted_at' => $submission['created_at'] !== '' ? $submission['created_at'] : (string) ($row->updated_at ?? ''),
                 'submitted_by' => $submission['user_id'],
@@ -1150,14 +1222,17 @@ final class ContentWorkflow
     /**
      * Wartende Inhalte eines Typs in der Datenbank zählen; mit $excludeReviewerId (Einstellung „zweite Person“) ohne eigene
      * und ohne zuletzt selbst eingereichte Inhalte (dieselbe Regel wie canPublishWith()).
+     *
+     * @param array{string, list<int>}|null $area aus `reviewCondition()`
      */
-    private function countPendingInDatabase(string $type, string $table, int $excludeReviewerId): int
+    private function countPendingInDatabase(string $type, string $table, int $excludeReviewerId, ?array $area = null): int
     {
+        [$condition, $values] = $area !== null ? [' AND ' . $area[0], $area[1]] : ['', []];
         try {
             if ($excludeReviewerId <= 0) {
                 return (int) ($this->db->get_var(
-                    "SELECT COUNT(*) FROM {$this->prefix}{$table} WHERE status = ?" . self::scope($type),
-                    [ContentStatus::PENDING]
+                    "SELECT COUNT(*) FROM {$this->prefix}{$table} c WHERE c.status = ?{$condition}" . self::scope($type),
+                    [ContentStatus::PENDING, ...$values]
                 ) ?? 0);
             }
 
@@ -1169,8 +1244,8 @@ final class ContentWorkflow
                  WHERE c.status = ? AND COALESCE(c.author_id, 0) <> {$reviewer}
                    AND COALESCE((SELECT e.user_id FROM {$this->prefix}content_workflow_events e
                                  WHERE e.content_type = ? AND e.action = ? AND e.content_id = c.id AND e.locale = ''
-                                 ORDER BY e.created_at DESC, e.id DESC LIMIT 1), 0) <> {$reviewer}" . self::scope($type),
-                [ContentStatus::PENDING, $type, self::ACTION_SUBMITTED]
+                                 ORDER BY e.created_at DESC, e.id DESC LIMIT 1), 0) <> {$reviewer}{$condition}" . self::scope($type),
+                [ContentStatus::PENDING, $type, self::ACTION_SUBMITTED, ...$values]
             ) ?? 0);
         } catch (\Throwable $e) {
             $this->logWarning('Wartende Inhalte konnten nicht gezählt werden.', $e);
@@ -1513,7 +1588,7 @@ final class ContentWorkflow
     }
 
     /**
-     * @param array{locale: string, edit_url: string, editors: list<int>}|null $draft Angaben zur Arbeitsfassung, wenn der Schritt ihr gilt
+     * @param array{locale: string, edit_url: string, editors: list<int>, scope?: ReviewScope|null}|null $draft Angaben zur Arbeitsfassung, wenn der Schritt ihr gilt
      * @param list<int>|null $deciders Empfänger statt aller mit Freigaberecht, bei Freigabestufen die der laufenden (4.5.1)
      */
     private function notify(string $action, string $type, int $id, string $title, int $actorId, int $authorId, int $submitterId, string $comment, ?array $draft = null, ?array $deciders = null): void
@@ -1526,13 +1601,18 @@ final class ContentWorkflow
             $users = $this->db->get_results(
                 "SELECT id, role, email, display_name, username FROM {$this->prefix}users WHERE status = 'active'"
             ) ?: [];
-            $ids = self::recipientIds($action, $type, $users, $this->roleCan, $actorId, $authorId, $submitterId);
+            $scope = $draft['scope'] ?? null;
+            if ($scope === null && RuleFlags::hasAreaRules() && in_array($action, [self::ACTION_SUBMITTED, self::ACTION_WITHDRAWN], true)) {
+                $subject = RightsSubject::load($type, $id);
+                $scope = $subject !== null ? ReviewScope::content($subject, $draft['locale'] ?? '') : null;
+            }
+            $ids = self::recipientIds($action, $type, $users, $this->roleCan, $actorId, $authorId, $submitterId, $scope);
             // Mitbearbeiter dürfen die Fassung nicht freigeben; eine Bitte um Prüfung ginge ins Leere.
             $review = $draft !== null && in_array($action, [self::ACTION_SUBMITTED, self::ACTION_WITHDRAWN], true);
             $ids = $review ? array_values(array_diff($ids, $draft['editors'])) : $ids;
             if ($review && $ids === []) {
                 // Freigeben könnten nur Beteiligte: Wer das Recht hat, veröffentlicht die Änderung dann selbst und muss davon wissen.
-                $ids = array_values(array_diff(self::recipientIds($action, $type, $users, $this->roleCan, $actorId, 0, 0), [$actorId]));
+                $ids = array_values(array_diff(self::recipientIds($action, $type, $users, $this->roleCan, $actorId, 0, 0, $scope), [$actorId]));
             }
             $ids = $deciders !== null ? array_values(array_diff($deciders, [$actorId])) : $ids;
             if ($ids === []) {
@@ -1595,12 +1675,13 @@ final class ContentWorkflow
      * Gibt es ein aktives Konto mit Freigaberecht außer den genannten?
      *
      * @param list<int> $involved
+     * @param ReviewScope|null $scope Bereich des Inhalts (4.6.1)
      */
-    public function hasReviewer(string $type, array $involved): bool
+    public function hasReviewer(string $type, array $involved, ?ReviewScope $scope = null): bool
     {
         $users = $this->db->get_results("SELECT id, role FROM {$this->prefix}users WHERE status = 'active'") ?: [];
 
-        return array_diff(self::recipientIds(self::ACTION_SUBMITTED, $type, $users, $this->roleCan, 0, 0, 0), $involved) !== [];
+        return array_diff(self::recipientIds(self::ACTION_SUBMITTED, $type, $users, $this->roleCan, 0, 0, 0, $scope), $involved) !== [];
     }
 
     /**

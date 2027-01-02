@@ -1,7 +1,8 @@
 <?php
 /**
  * Verweise auf Rollen außerhalb von `users` und `role_permissions` (4.4.6): MFA-Zwang, SSO-Zuordnung und -Standardrolle,
- * Registrierungsrolle, KI-Kontingente, Downloads, Feldgruppen, Freigabestufen (4.5.1) und Upload-Seite (4.5.2) speichern den Rollen-Slug selbst.
+ * Registrierungsrolle, KI-Kontingente, Downloads, Feldgruppen, Freigabestufen (4.5.1),
+ * Upload-Seite (4.5.2), Bereichs- und Zugriffsregeln (4.6.1) speichern den Rollen-Slug selbst.
  *
  * Beim Umbenennen und Löschen einer Rolle ziehen sie in derselben Transaktion mit (`RolesModule`). Vorher blieb der alte Slug stehen:
  * Der MFA-Zwang galt für die umbenannte Rolle nicht mehr, und eine später neu angelegte Rolle mit dem alten Slug erbte Freigaben.
@@ -16,7 +17,10 @@ namespace CMS\Services;
 
 use CMS\Auth\SSO\EntraSettings;
 use CMS\Database;
+use CMS\Services\Access\AccessRuleRepository;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\AI\AiSettingsService;
+use CMS\Services\Content\Access\ContentRuleRepository;
 use CMS\Services\PublicUpload\PublicUploadSettings;
 use CMS\Services\Security\MfaEnforcementService;
 
@@ -30,7 +34,7 @@ final class RoleReferences
      * Einmal je Vorgang aufrufen, innerhalb der Transaktion; Fehler werfen, damit der Aufrufer alles zurücknimmt.
      *
      * @param string $to neuer Slug oder '' beim Löschen (Einträge entfallen; die Rolle neuer Konten wird `member`)
-     * @return list<string> geänderte Bereiche: mfa, sso, registration, ai_quota, downloads, custom_fields, approval_stages, public_uploads
+     * @return list<string> geänderte Bereiche: mfa, sso, registration, ai_quota, downloads, custom_fields, approval_stages, public_uploads, content_rules, access_rules
      */
     public static function replace(string $from, string $to): array
     {
@@ -122,6 +126,16 @@ final class RoleReferences
             $changed[] = 'public_uploads';
         }
 
+        $rules = ContentRuleRepository::getInstance();
+        if (($to !== '' ? $rules->renameRole($from, $to) : $rules->deleteRole($from)) > 0) {
+            $changed[] = 'content_rules';
+        }
+
+        $access = AccessRuleRepository::getInstance();
+        if (($to !== '' ? $access->renameRole($from, $to) : $access->deleteRole($from)) > 0) {
+            $changed[] = 'access_rules';
+        }
+
         return $changed;
     }
 
@@ -130,6 +144,9 @@ final class RoleReferences
     {
         SettingsService::flushGroupCache();
         OptionStore::getInstance()->flush();
+        ContentRuleRepository::flush();
+        AccessRuleRepository::flush();
+        ContentAccess::flush();
     }
 
     /** Eine leere Liste sperrt den Download weiter (`access_level` bleibt `roles`). */

@@ -13,6 +13,9 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Releases;
 
 use CMS\Database;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsScope;
 use CMS\Services\Content\CollaborationData;
 use CMS\Services\Content\ContentWorkflow;
 
@@ -213,7 +216,13 @@ final class ReleaseRepository
     /** @return list<ReleaseItem> in der Reihenfolge, in der sie geschrieben werden */
     public function items(int $releaseId): array
     {
-        return array_map(static function (array $row): array {
+        return $this->itemsOf([$releaseId]);
+    }
+
+    /** Einträge mehrerer Pakete in einer Abfrage. @param list<int> $releaseIds @return list<ReleaseItem> */
+    public function itemsOf(array $releaseIds): array
+    {
+        return $releaseIds === [] ? [] : array_map(static function (array $row): array {
             $before = json_decode((string) ($row['before_json'] ?? ''), true);
 
             return [
@@ -221,7 +230,7 @@ final class ReleaseRepository
                 'locale' => (string) $row['locale'], 'action' => (string) $row['action'], 'planned_version' => (string) $row['planned_version'],
                 'before' => is_array($before) ? $before : [], 'after_version' => (string) $row['after_version'], 'announced_at' => (string) $row['announced_at'],
             ];
-        }, $this->db->execute("SELECT * FROM {$this->items} WHERE release_id = ? ORDER BY sort_order, id", [$releaseId])->fetchAll(\PDO::FETCH_ASSOC));
+        }, $this->db->execute("SELECT * FROM {$this->items} WHERE release_id IN (" . self::marks($releaseIds) . ") ORDER BY sort_order, id", $releaseIds)->fetchAll(\PDO::FETCH_ASSOC));
     }
 
     public function count(int $releaseId): int
@@ -356,8 +365,14 @@ final class ReleaseRepository
         return $found;
     }
 
-    /** Titel der Inhalte für die Ansicht, je Typ eine Abfrage. @param list<ReleaseItem> $items @return array<int, string> Eintrag => Titel */
-    public function titles(array $items): array
+    /**
+     * Titel der Inhalte für die Ansicht, je Typ eine Abfrage.
+     *
+     * @param list<ReleaseItem> $items
+     * @param RightsActor|null $viewer Was dieses Konto nicht ansehen darf, fehlt (4.6.1)
+     * @return array<int, string> Eintrag => Titel
+     */
+    public function titles(array $items, ?RightsActor $viewer = null): array
     {
         $byType = $titles = [];
         foreach ($items as $item) {
@@ -368,7 +383,8 @@ final class ReleaseRepository
                 continue;
             }
             [$table, $scope] = ContentWorkflow::source((string) $type);
-            foreach ($this->db->execute("SELECT id, title FROM {$this->db->getPrefix()}{$table} WHERE id IN (" . self::marks($contents) . "){$scope}", array_keys($contents))->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $area = $viewer !== null ? RightsScope::forType($viewer, ContentRights::VIEW, (string) $type) : null;
+            foreach ($this->db->execute("SELECT id, title FROM {$this->db->getPrefix()}{$table} WHERE id IN (" . self::marks($contents) . "){$scope}" . ($area !== null ? ' AND ' . $area->sql : ''), [...array_keys($contents), ...($area->params ?? [])])->fetchAll(\PDO::FETCH_ASSOC) as $row) {
                 $titles += array_fill_keys($contents[(int) $row['id']], (string) $row['title']);
             }
         }

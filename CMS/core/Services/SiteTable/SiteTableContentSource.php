@@ -322,6 +322,7 @@ final class SiteTableContentSource
     /** @return list<array{key:string,label:string,meta:string}> */
     private static function loadAdminPages(Database $db, string $prefix): array
     {
+        // Auswahl der Verwaltung, samt geplanten Seiten: Ihre Zuordnung ginge sonst beim Speichern verloren. Die Ausgabe zeigt sie erst zum Termin.
         $items = $db->get_results(
             "SELECT p.id, p.title, p.slug, c.name AS category
              FROM {$prefix}pages p
@@ -347,11 +348,12 @@ final class SiteTableContentSource
     /** @return list<array{key:string,label:string,meta:string}> */
     private static function loadAdminPosts(Database $db, string $prefix): array
     {
+        $published = \cms_post_publication_where('p');
         $items = $db->get_results(
             "SELECT p.id, p.title, p.slug, c.name AS category
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-             WHERE p.status = 'published' AND (p.published_at IS NULL OR p.published_at <= NOW())
+             WHERE {$published}
              ORDER BY p.title ASC, p.slug ASC, p.id ASC"
         ) ?: [];
 
@@ -448,6 +450,7 @@ final class SiteTableContentSource
         $localizedWhere = self::buildLocalizedWhereClause('p', $locale, ['title', 'content', 'slug']);
         $localizedSelect = self::buildPageLocalizedSelect($locale);
 
+        $published = \cms_post_publication_where('p');
         $items = $db->get_results(
             "SELECT p.id, 'page' AS source_type, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at,
                     u.display_name AS author, c.name AS category
@@ -455,7 +458,7 @@ final class SiteTableContentSource
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
              WHERE p.id IN ({$placeholders})
-               AND p.status = 'published'
+               AND {$published}
                {$localizedWhere}
              ORDER BY p.title ASC, p.slug ASC, p.id ASC",
             $ids
@@ -478,6 +481,7 @@ final class SiteTableContentSource
         $localizedWhere = self::buildLocalizedWhereClause('p', $locale, ['title', 'content', 'excerpt', 'slug']);
         $localizedSelect = self::buildPostLocalizedSelect($locale);
 
+        $published = \cms_post_publication_where('p');
         $items = $db->get_results(
             "SELECT p.id, 'post' AS source_type, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at,
                     u.display_name AS author, c.name AS category
@@ -485,8 +489,7 @@ final class SiteTableContentSource
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
              WHERE p.id IN ({$placeholders})
-               AND p.status = 'published'
-               AND (p.published_at IS NULL OR p.published_at <= NOW())
+               AND {$published}
                {$localizedWhere}
              ORDER BY p.title ASC, p.slug ASC, p.id ASC",
             $ids
@@ -501,13 +504,14 @@ final class SiteTableContentSource
         $localizedWhere = self::buildLocalizedWhereClause('p', $locale, ['title', 'content', 'slug']);
         $localizedSelect = self::buildPageLocalizedSelect($locale);
 
+        $published = \cms_post_publication_where('p');
         $items = $db->get_results(
             "SELECT p.id, 'page' AS source_type, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at,
                     u.display_name AS author, c.name AS category
              FROM {$prefix}pages p
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-             WHERE p.status = 'published'
+             WHERE {$published}
                AND p.category_id = ?
                {$localizedWhere}
              ORDER BY p.title ASC, p.slug ASC, p.id ASC",
@@ -523,6 +527,7 @@ final class SiteTableContentSource
         $localizedWhere = self::buildLocalizedWhereClause('p', $locale, ['title', 'content', 'excerpt', 'slug']);
         $localizedSelect = self::buildPostLocalizedSelect($locale);
 
+        $published = \cms_post_publication_where('p');
         $items = $db->get_results(
             "SELECT DISTINCT p.id, 'post' AS source_type, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at,
                     u.display_name AS author, c.name AS category
@@ -530,8 +535,7 @@ final class SiteTableContentSource
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
              LEFT JOIN {$prefix}post_category_rel pcr ON pcr.post_id = p.id
-             WHERE p.status = 'published'
-               AND (p.published_at IS NULL OR p.published_at <= NOW())
+             WHERE {$published}
                AND (p.category_id = ? OR pcr.category_id = ?)
                {$localizedWhere}
              ORDER BY p.title ASC, p.slug ASC, p.id ASC",
@@ -705,13 +709,14 @@ final class SiteTableContentSource
             ? "p.title_{$locale}, p.slug_{$locale}, p.content_{$locale}"
             : "p.title AS title_de, p.slug AS slug_de, p.content AS content_de";
 
+        $published = \cms_post_publication_where('p');
         $items = $db->get_results(
             "SELECT p.id, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at,
                     u.display_name AS author, c.name AS category
              FROM {$prefix}pages p
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-             WHERE p.status = 'published'
+             WHERE {$published}
              {$localizedWhere}
              ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC
              LIMIT ?",
@@ -731,13 +736,14 @@ final class SiteTableContentSource
             ? "p.title_{$locale}, p.slug_{$locale}, p.excerpt_{$locale}, p.content_{$locale}"
             : "p.title AS title_de, p.slug AS slug_de, p.excerpt AS excerpt_de, p.content AS content_de";
 
+        $published = \cms_post_publication_where('p');
         $items = $db->get_results(
             "SELECT p.id, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at,
                     u.display_name AS author, c.name AS category
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-             WHERE p.status = 'published' AND (p.published_at IS NULL OR p.published_at <= NOW())
+             WHERE {$published}
              {$localizedWhere}
              ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC
              LIMIT ?",

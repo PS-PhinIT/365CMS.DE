@@ -67,7 +67,7 @@ $userId = (int) ($user->id ?? 0);
 $role = (string) ($user->role ?? '');
 $service = ContentNoteService::getInstance();
 $content = $service->available() ? $service->access->content($text('content_type'), $number('content_id'), $text('locale')) : null;
-if ($content === null || !$service->access->canOpen($role, $userId, $content['type'], $content['locale'], $content['author_id'])) {
+if ($content === null || !$service->access->canOpen($role, $userId, $content['type'], $content['locale'], $content['author_id'], $content['subject'])) {
     $refuse(404, 'error_not_found');
 }
 $pageOf = static fn (int $note = 0): string => $text('return') === 'reviews' && ContentReviews::canAccess()

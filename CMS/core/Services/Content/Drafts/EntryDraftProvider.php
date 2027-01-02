@@ -9,6 +9,9 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Drafts;
 
 use CMS\Auth;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RightsSubject;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
@@ -41,6 +44,15 @@ final class EntryDraftProvider extends AbstractDraftProvider
     {
         $provider = clone $this;
         $provider->definition = ContentEntryRepository::getInstance()->knownTypeOf($key->id);
+
+        return $provider;
+    }
+
+    /** Für einen neuen Eintrag, den es noch nicht gibt (4.6.1). */
+    public function forType(ContentTypeDefinition $type): self
+    {
+        $provider = clone $this;
+        $provider->definition = $type;
 
         return $provider;
     }
@@ -142,10 +154,12 @@ final class EntryDraftProvider extends AbstractDraftProvider
     }
 
     /**
+     * Feldwerte, die allein aus der Zeile feststehen; für eine leere Zeile die eines neuen Eintrags.
+     *
      * @param array<string, mixed> $row
      * @return array<string, mixed>
      */
-    private function columnFields(array $row): array
+    public function columnFields(array $row): array
     {
         $fields = [];
         foreach ($this->fields()['shared'] as $field) {
@@ -250,12 +264,13 @@ final class EntryDraftProvider extends AbstractDraftProvider
         $can ??= static fn (string $right): bool => Auth::instance()->hasCapability($right);
 
         return $this->definition !== null && $userId > 0
-            && ($can($this->definition->manageCapability()) || ((int) ($row['author_id'] ?? 0) === $userId && $can($this->definition->editCapability())));
+            && ($can($this->definition->manageCapability()) || ((int) ($row['author_id'] ?? 0) === $userId && $can($this->definition->editCapability())))
+            && FieldGuard::allows($userId, ContentRights::EDIT, RightsSubject::ofRow($this->definition->key, $row));
     }
 
     public function canPublish(array $row, int $userId, ?\Closure $can = null): bool
     {
-        if (!$this->canEdit($row, $userId, $can)) {
+        if (!$this->canEdit($row, $userId, $can) || !FieldGuard::allows($userId, ContentRights::PUBLISH, RightsSubject::ofRow((string) $this->definition?->key, $row))) {
             return false;
         }
         $author = (int) ($row['author_id'] ?? 0);

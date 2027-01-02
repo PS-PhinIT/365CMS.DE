@@ -20,6 +20,7 @@ use CMS\Services\Content\Translation\XliffExchangeService;
 
 $txTerms = (int) $data['glossary_terms'];
 ?>
+<?php if (!empty($data['is_admin'])): ?>
 <div class="card mt-4" id="translationGlossary">
     <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
         <div>
@@ -29,6 +30,7 @@ $txTerms = (int) $data['glossary_terms'];
         <a class="btn btn-outline-primary" href="<?= $trsEsc(TranslationsModule::glossaryUrl()) ?>">Glossar öffnen</a>
     </div>
 </div>
+<?php endif; ?>
 <?php if ($data['types'] !== []): ?>
 <details class="card cms-collapsible-card mt-4" id="translationXliff">
     <summary class="card-header cms-collapsible-card__summary"><span class="card-title">Übersetzungsbüros (XLIFF)</span><span class="cms-collapsible-card__chevron" aria-hidden="true"></span></summary>

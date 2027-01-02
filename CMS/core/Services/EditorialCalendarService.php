@@ -26,6 +26,11 @@ use CMS\CacheManager;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsScope;
+use CMS\Services\Content\Access\RightsSubject;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -345,13 +350,16 @@ final class EditorialCalendarService
         $categories = [];
 
         try {
+            // 4.6.1: nur Personen, deren Inhalte das Konto auch sieht
+            [$posts, $pages] = [RightsScope::visible('post', 'p'), RightsScope::visible('page', 'pg')];
             $rows = $this->db->get_results(
                 "SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.username) AS name
                  FROM {$this->prefix}users u
-                 WHERE u.id IN (SELECT p.author_id FROM {$this->prefix}posts p WHERE p.author_id IS NOT NULL)
-                    OR u.id IN (SELECT pg.author_id FROM {$this->prefix}pages pg WHERE pg.author_id IS NOT NULL)
+                 WHERE u.id IN (SELECT p.author_id FROM {$this->prefix}posts p WHERE p.author_id IS NOT NULL AND {$posts->sql})
+                    OR u.id IN (SELECT pg.author_id FROM {$this->prefix}pages pg WHERE pg.author_id IS NOT NULL AND {$pages->sql})
                  ORDER BY name ASC
-                 LIMIT 200"
+                 LIMIT 200",
+                [...$posts->params, ...$pages->params]
             );
             foreach ($rows as $row) {
                 $authors[] = ['id' => (int) $row->id, 'name' => (string) $row->name];
@@ -405,6 +413,12 @@ final class EditorialCalendarService
                     continue;
                 }
 
+                // 4.6.1: dieselbe Menge wie die Liste der Beiträge und Seiten
+                $scope = RightsScope::visible($type, $type === 'post' ? 'p' : 'pg');
+                if ($scope->isEmpty()) {
+                    continue;
+                }
+
                 // Änderungen, die auf eine Freigabe warten (4.5.0)
                 $inReview = array_fill_keys($drafts->pendingIds($type), true);
                 $kinds = $type === 'post' ? [self::KIND_SCHEDULED, self::KIND_PLANNED, self::KIND_REVIEW] : [self::KIND_PLANNED, self::KIND_REVIEW];
@@ -413,7 +427,7 @@ final class EditorialCalendarService
                 }
 
                 foreach ($kinds as $kind) {
-                    $rows = $this->queryEvents($type, $kind, $from, $until, $now, $filters);
+                    $rows = $this->queryEvents($type, $kind, $from, $until, $now, $filters, $scope);
                     if (count($rows) >= self::EVENT_LIMIT) {
                         $truncated = true;
                     }
@@ -468,7 +482,7 @@ final class EditorialCalendarService
      * @param array{author:int,type:string,category:int,lang:string,published:bool} $filters
      * @return list<object>
      */
-    private function queryEvents(string $type, string $kind, string $from, string $until, string $now, array $filters): array
+    private function queryEvents(string $type, string $kind, string $from, string $until, string $now, array $filters, RightsScope $scope): array
     {
         $isPost = $type === 'post';
         $alias = $isPost ? 'p' : 'pg';
@@ -504,6 +518,10 @@ final class EditorialCalendarService
         }
 
         $where[] = "{$alias}.trashed_at IS NULL";
+        if (!$scope->isUnrestricted()) {
+            $where[] = $scope->sql;
+            array_push($params, ...$scope->params);
+        }
         $where[] = "{$dateExpr} >= ?";
         $where[] = "{$dateExpr} < ?";
         $params[] = $from;
@@ -534,7 +552,7 @@ final class EditorialCalendarService
         $params[] = self::EVENT_LIMIT;
 
         return $this->db->get_results(
-            "SELECT {$alias}.id, {$alias}.title, {$alias}.title_en, {$alias}.status, {$alias}.author_id,
+            "SELECT {$alias}.id, {$alias}.title, {$alias}.title_en, {$alias}.status, {$alias}.author_id, {$alias}.category_id,
                     {$dateExpr} AS event_at,
                     COALESCE(NULLIF(u.display_name, ''), u.username) AS author_name,
                     c.name AS category_name
@@ -560,7 +578,8 @@ final class EditorialCalendarService
 
         $id = (int) $row->id;
         $authorId = (int) ($row->author_id ?? 0);
-        $movable = !in_array($kind, [self::KIND_PUBLISHED, self::KIND_REVIEW], true) && ContentEditPermission::currentUserCanEdit($type, $authorId);
+        $movable = !in_array($kind, [self::KIND_PUBLISHED, self::KIND_REVIEW], true) && ContentEditPermission::currentUserCanEdit($type, $authorId, RightsSubject::ofRow($type, $row))
+            && self::mayReschedule($type, $row, $kind, ContentEditPermission::currentUserId());
 
         return [
             'uid' => $type . '-' . $id,
@@ -579,6 +598,19 @@ final class EditorialCalendarService
             'edit_url' => self::editUrl($type, $id),
             'movable' => $movable,
         ];
+    }
+
+    /** Bereichsregeln am Termin (4.6.1): Ein geplanter Beitrag braucht „veröffentlichen“, das redaktionelle Datum Schreibrecht für Termine. */
+    private static function mayReschedule(string $type, object $row, string $kind, int $userId): bool
+    {
+        $actor = FieldGuard::restrictedActor($userId, $type);
+        if ($actor === null) {
+            return true;
+        }
+
+        return ContentRights::withinRules($actor, ...($kind === self::KIND_SCHEDULED
+            ? [ContentRights::PUBLISH, RightsSubject::ofRow($type, $row), ContentRights::MAIN_LOCALE]
+            : [ContentRights::EDIT, RightsSubject::ofRow($type, $row), ContentRights::MAIN_LOCALE, 'dates']))->allowed;
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -611,7 +643,13 @@ final class EditorialCalendarService
         $auth = Auth::instance();
         $userId = ContentEditPermission::currentUserId();
         $can = static fn (string $capability): bool => $auth->hasCapability($capability);
-        if (!ContentEditPermission::canEdit($type, (int) ($row->author_id ?? 0), $userId, $can)) {
+        $subject = RightsSubject::ofRow($type, $row);
+        // 4.6.1: Was die Liste nicht zeigt, gibt es auch hier nicht.
+        $viewer = RightsActor::forUser($userId, $can);
+        if (ContentRights::restricts($viewer, $type) && !ContentRights::decide($viewer, ContentRights::VIEW, $subject)->allowed) {
+            return $this->moveResult(404, false, 'not_found', self::t('calendar.move.error_not_found'));
+        }
+        if (!ContentEditPermission::canEdit($type, (int) ($row->author_id ?? 0), $userId, $can, $subject)) {
             return $this->moveResult(403, false, 'forbidden', self::t('calendar.move.error_forbidden'));
         }
 
@@ -619,6 +657,9 @@ final class EditorialCalendarService
         $kind = self::classify($type, (string) $row->status, $row->published_at ?? null, $row->planned_at ?? null, $now);
         if ($kind === null || $kind === self::KIND_PUBLISHED) {
             return $this->moveResult(422, false, 'not_movable', self::t('calendar.move.error_not_movable'));
+        }
+        if (!self::mayReschedule($type, $row, $kind, $userId)) {
+            return $this->moveResult(403, false, 'forbidden', self::t('calendar.move.error_forbidden'));
         }
 
         $site = $this->getSiteTimezone();
@@ -745,7 +786,7 @@ final class EditorialCalendarService
         }
 
         return $this->db->get_row(
-            "SELECT pg.id, pg.title, pg.title_en, pg.status, pg.author_id, pg.published_at, pg.planned_at,
+            "SELECT pg.id, pg.title, pg.title_en, pg.status, pg.author_id, pg.category_id, pg.published_at, pg.planned_at,
                     COALESCE(NULLIF(u.display_name, ''), u.username) AS author_name, c.name AS category_name
              FROM {$this->prefix}pages pg
              LEFT JOIN {$this->prefix}users u ON u.id = pg.author_id
@@ -872,19 +913,20 @@ final class EditorialCalendarService
         }
 
         $limit = max(1, min(20, $limit));
+        [$posts, $pages] = [RightsScope::visible('post', 'p'), RightsScope::visible('page', 'pg')];
         $rows = $this->db->get_results(
             "(SELECT 'post' AS content_type, p.id, p.title, p.title_en, p.updated_at, p.planned_at
               FROM {$this->prefix}posts p
-              WHERE p.author_id = ? AND p.status = ? AND p.trashed_at IS NULL
+              WHERE p.author_id = ? AND p.status = ? AND p.trashed_at IS NULL AND {$posts->sql}
               ORDER BY p.updated_at DESC LIMIT ?)
              UNION ALL
              (SELECT 'page' AS content_type, pg.id, pg.title, pg.title_en, pg.updated_at, pg.planned_at
               FROM {$this->prefix}pages pg
-              WHERE pg.author_id = ? AND pg.status = ? AND pg.trashed_at IS NULL
+              WHERE pg.author_id = ? AND pg.status = ? AND pg.trashed_at IS NULL AND {$pages->sql}
               ORDER BY pg.updated_at DESC LIMIT ?)
              ORDER BY updated_at DESC
              LIMIT ?",
-            [$userId, 'draft', $limit, $userId, 'draft', $limit, $limit]
+            [$userId, 'draft', ...$posts->params, $limit, $userId, 'draft', ...$pages->params, $limit, $limit]
         );
 
         $site = $this->getSiteTimezone();
@@ -944,11 +986,14 @@ final class EditorialCalendarService
 
         $sql = [];
         $params = [];
-        foreach ($queries as [$query, $queryParams]) {
-            $sql[] = '(' . $query . ' ORDER BY event_at ASC LIMIT ?)';
+        $scopes = ['posts' => RightsScope::visible('post', 'x'), 'pages' => RightsScope::visible('page', 'x')];
+        foreach ($queries as $index => [$query, $queryParams]) {
+            $scope = $scopes[$index === 2 ? 'pages' : 'posts'];
+            $sql[] = '(' . $query . ($scope->isUnrestricted() ? '' : ' AND ' . $scope->sql) . ' ORDER BY event_at ASC LIMIT ?)';
             if (!$allContent) {
                 $queryParams[] = $userId;
             }
+            array_push($queryParams, ...$scope->params);
             $queryParams[] = $limit;
             array_push($params, ...$queryParams);
         }

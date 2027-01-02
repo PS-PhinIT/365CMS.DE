@@ -9,6 +9,9 @@ declare(strict_types=1);
 
 namespace CMS\Services\EditorJs;
 
+use CMS\Services\AdminMenu\DelegatedAdminAccess;
+use CMS\Services\Content\Access\EditorActions;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -97,13 +100,19 @@ final class EditorJsAssetService
         $acceptedTypesJs = json_encode(empty($settings['keep_unknown_blocks']) ? [] : EditorJsSanitizer::allowedTypes(), $jsonFlags) ?: '[]';
 
         // Core-Blöcke der EditorJsBlockRegistry (Download, Formular) in der Schnellleiste – nur mit geladenem
-        // Tool-Skript und nur für Admins, weil die Tools /admin/post-editor-api nutzen (nicht im Mitgliederprofil).
+        // Tool-Skript und nur, wo /admin/post-editor-api offensteht, weil die Tools sie nutzen (nicht im Mitgliederprofil). Seit 4.6.1
+        // auch mit „content.editors“; der Download-Block braucht dort zusätzlich ein Recht an Downloads, wie an der Schnittstelle.
         $registryBlocks = [];
-        if (class_exists(\CMS\Auth::class) && \CMS\Auth::instance()->isAdmin()) {
+        $isAdmin = class_exists(\CMS\Auth::class) && \CMS\Auth::instance()->isAdmin();
+        $isEditor = !$isAdmin && class_exists(\CMS\Auth::class) && !str_starts_with($contextClass, 'member_') && DelegatedAdminAccess::isEditor();
+        if ($isAdmin || ($isEditor && DelegatedAdminAccess::opensEditor(DelegatedAdminAccess::EDITOR_API_PAGE))) {
             foreach (EditorJsBlockRegistry::types() as $registryType) {
                 // Release-Prüfung 4.1.0 (FUN-410-07): Die Wissensdatenbank wird nicht im Nutzungsindex der Block-Vorlagen
                 // geführt (keine Löschwarnung, kein Neuindizieren); dort gibt es keine Schnellwahl „Vorlagen“.
                 if ($registryType === 'reusableBlock' && $contextClass === 'cms-knowledgebase') {
+                    continue;
+                }
+                if ($isEditor && $registryType === 'download' && !EditorActions::mayUseDownloads()) {
                     continue;
                 }
                 if (EditorJsBlockRegistry::script($registryType) !== '') {
@@ -127,7 +136,7 @@ final class EditorJsAssetService
              id="<?php echo htmlspecialchars($holderId, ENT_QUOTES); ?>_wrap"
              data-editorjs-content-width="<?php echo $contentWidth; ?>"
              data-editorjs-content-width-expanded="<?php echo $expandedContentWidth; ?>"
-             data-editorjs-content-padding-x="<?php echo $contentPaddingX; ?>"<?php echo EditorDefaults::clientAttribute(); ?>>
+             data-editorjs-content-padding-x="<?php echo $contentPaddingX; ?>"<?php echo EditorDefaults::clientAttribute() . ($isEditor ? EditorActions::editorAttributes() : ''); ?>>
             <div class="editorjs-toolbar" id="<?php echo htmlspecialchars($holderId, ENT_QUOTES); ?>_toolbar" role="toolbar" aria-label="EditorJS Schnellwerkzeuge">
                 <button type="button" data-block="header" data-level="<?php echo $headingLevel; ?>" title="Überschrift H<?php echo $headingLevel; ?>" aria-label="Überschrift H<?php echo $headingLevel; ?> einfügen">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 4v16"/><path d="M7 12h10"/><path d="M17 4v16"/></svg>

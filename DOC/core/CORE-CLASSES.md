@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Klassenübersicht
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Schema:** v36 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Schema:** v37 | **Status:** Stable
 
 ## English (summary)
 
@@ -101,6 +101,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `PaymentRouter` | `POST /payments/webhook/{stripe\|mollie}` (ohne Sitzung und CSRF, Signatur bzw. Abruf), `GET /payments/return/{Bestellnummer}?sig=…` (signierter Rücksprung) |
 | `ThemeRouter` | `/`, `/blog`, Beitrags-Permalinks, Archive, `/search`, `/sitemap`, `/sitemap.xml`, `/robots.txt`, `/feed`, `/contact`, Autoren, `/security.txt`, IndexNow-Key, Tabellen-Export |
 | `ThemeArchiveRepository` | Datenabfragen für Kategorie-/Tag-/Autoren-Archive; Übersichten und Gesamtzahlen der Listen im Cache (ungültig bei jedem Schreibzugriff auf Beiträge, nach 10 Minuten oder zur nächsten geplanten Veröffentlichung); `postSortKey()` liefert den Sortierschlüssel der öffentlichen Listen |
+| `RedirectGate` | seit 4.6.1: prüft vor einer gespeicherten Weiterleitung, ob ihr Ziel öffentlich ist; private Ziele führen zur Anmeldung, geplante und Entwürfe antworten mit 404 |
 | `ContentVisibility` | eine Entscheidung für Beiträge und Seiten (öffentlich, privat für Angemeldete, Login-Weiterleitung, Vorschau für Autor und Berechtigte, sonst 404), dazu die Vorschau-Header; genutzt von `ThemeRouter` und der Seitenauflösung im `Router` |
 
 ### HTTP & Verträge

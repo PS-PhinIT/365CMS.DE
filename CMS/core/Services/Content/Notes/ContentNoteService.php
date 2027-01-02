@@ -21,6 +21,9 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Security;
 use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsScope;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
@@ -176,6 +179,11 @@ final class ContentNoteService
             $main = $this->access->level((string) $role, (string) $type, 'de');
             if ($main !== ContentNoteAccess::NONE) {
                 $levels[(string) $type] = ['main' => $main, 'other' => $this->access->level((string) $role, (string) $type, 'fr'), 'scope' => (int) $scope];
+                // 4.6.1: nur Inhalte aus dem Bereich der Rolle.
+                $actor = RightsActor::forRole((string) $role, $userId);
+                if (ContentRights::restricts($actor, (string) $type)) {
+                    $levels[(string) $type]['area'] = RightsScope::forType($actor, ContentRights::EDIT, (string) $type, ContentNoteRepository::alias((string) $type));
+                }
             }
         }
         $found = $this->notes->ofUser($what, $userId, $levels, $withDone, ($page - 1) * $perPage, $perPage);

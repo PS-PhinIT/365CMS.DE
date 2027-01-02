@@ -1,13 +1,13 @@
 # 365CMS Projektdokumentation | Admin: Rollen & Rechte (RBAC)
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0, Schema v32 | **Rolle:** `moderator` (Community-Systemrolle) | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.0, Schema v37 | **Rolle:** `moderator` (Community-Systemrolle) | **Status:** Stable
 > **Route:** `/admin/roles` (Alt-Route `/admin/rbac` leitet um) | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_roles`
 
 ## English (summary)
 
 Roles and capabilities are managed at `/admin/roles` (`CMS/admin/roles.php` → `CMS/admin/modules/users/RolesModule.php` → `CMS/admin/views/users/roles.php`). Default role definitions live in `CMS/includes/functions/roles.php` (`cms_get_default_role_definitions()`); overrides are stored in `cms_role_permissions`. `Auth::hasCapability()` grants every capability to role `admin`; other roles are resolved via `cms_load_role_capabilities()`.
 
-**Important:** the admin area itself requires role `admin` (`Auth::isAdmin()` in `AdminRouter`). Capabilities of other roles therefore apply to the member area, the API, plugins and frontend features, not to `/admin`; the only exception are the few pages listed in `DelegatedAdminAccess::PAGES` (payments, invoices, reusable blocks, webhooks, API integrations, since 4.5.1 approvals and tasks and release packages), which the role `moderator` cannot open. Since 4.3.6 `invoices.view` is read-only; creating, cancelling and re-sending invoices needs `invoices.manage`, the invoice settings need `manage_settings`.
+**Important:** the admin area itself requires role `admin` (`Auth::isAdmin()` in `AdminRouter`). Capabilities of other roles therefore apply to the member area, the API, plugins and frontend features, not to `/admin`; the only exception are the few pages listed in `DelegatedAdminAccess::PAGES` (payments, invoices, reusable blocks, webhooks, API integrations, since 4.5.1 approvals and tasks and release packages), which the role `moderator` cannot open. Since 4.6.1 `content.editors` additionally opens posts, pages, calendar, translations and trash to roles that hold the matching content right ([details](#redaktion-ohne-administratorrolle-seit-461)). Since 4.3.6 `invoices.view` is read-only; creating, cancelling and re-sending invoices needs `invoices.manage`, the invoice settings need `manage_settings`.
 
 The AI capabilities `use_ai_translation`, `use_ai_rewrite` and `use_ai_summary` take effect for non-admin roles once an administrator sets a daily quota for the role under *AI settings* (since 4.4.3); `use_ai_seo_meta` still takes effect for admins only.
 
@@ -48,6 +48,8 @@ Alle Rollen besitzen `read`, `edit_profile` und `view_content`. Der Alias `admin
 | Freigaben und Pakete (seit 4.5.1) | `content.review`: Arbeitsseite „Freigaben und Aufgaben“ öffnen, sichtbar sind nur Inhalte, die das Konto bearbeiten oder freigeben darf; `content.releases`: Release-Pakete anlegen, planen, veröffentlichen und zurücknehmen, das Recht am einzelnen Inhalt gilt zusätzlich; `content.approve_emergency`: offene Freigabestufen mit Begründung überspringen. Standard: Admin alle drei, Editor ohne Notfallfreigabe |
 | Upload-Seite (seit 4.5.2) | `uploads.inbox`: eingegangene Dateien ansehen, herunterladen und ablehnen, zum Übernehmen gilt das Recht für Medien oder Downloads zusätzlich; `uploads.invite`: Einladungslinks anlegen, erneut senden und widerrufen; `uploads.settings`: Seite einschalten, Zugänge, Dateiarten und Grenzen festlegen. Standard: nur Admin |
 | Listen und fremde Ansicht (seit 4.5.4) | `lists.share`: gespeicherte Listenansichten für andere freigeben, eine geteilte Ansicht gibt niemandem mehr Rechte; `users.view_as`: die Website als ein Mitglied ansehen, ohne etwas ändern zu können, verlangt zusätzlich die Rolle `admin` ([VIEW-AS.md](VIEW-AS.md)). Standard: nur Admin |
+| Redaktion (seit 4.6.1) | `content.editors`: Beiträge und Seiten, Kalender, Übersetzungen und Papierkorb in der Verwaltung öffnen; das Recht am Inhalt (`edit_own_posts`, `edit_all_posts`, `manage_pages`, …) gilt zusätzlich. Eine Rolle mit diesem Recht ist nicht als Registrierungsrolle wählbar. Standard: nur Admin |
+| Zugriffsregeln (seit 4.6.1) | `content_access.manage`: Zugriffsregeln für Inhalte anlegen, ändern und löschen, dazu die Vorgaben für Kategorien und Inhaltstypen. Eine Rolle mit diesem Recht ist nicht als Registrierungsrolle wählbar. Standard: nur Admin |
 | Bausteine | `blocks.reusable`: *EditorJS Block Vorlagen* verwalten (`/admin/reusable-blocks`) und im Editor einfügen; Standard: Editor (Admin immer) |
 | Identität | `security.sso`: Tab *Einstellungen → SSO* (Microsoft Entra ID, [../security/SSO-ENTRA.md](../security/SSO-ENTRA.md)); Admin über die Rolle, weitere Rollen nur per Matrix |
 | Backups | `backups.offsite`: *Backup-Einstellungen* mit S3-Offsite-Ziel ([../system-settings/BACKUP.md](../system-settings/BACKUP.md)) |
@@ -67,7 +69,7 @@ Capability-Namen werden normalisiert (Kleinschreibung, `/`, `\` und `:` werden z
 |---|---|
 | `save_permissions` | geänderte Rechte speichern → `cms_role_permissions (role, capability, granted)`. Seit 4.4.6 sendet die Seite nur die Änderungen; Rechte anderer, inzwischen angelegter Rollen bleiben unberührt. Ohne JavaScript kommt die ganze Matrix; kürzt PHP sie (`max_input_vars`), wird sie abgelehnt statt lückenhaft gespeichert |
 | `reset_permissions` | schreibt die Standardrechte der Rollen (`getDefaultPermissions()`) als ausdrückliche Zeilen (`granted` 0/1) neu; weicht in Einzelfällen von den Code-Standards in `roles.php` ab |
-| `add_role` / `update_role` / `delete_role` | Eigene Rollen verwalten (Standardrollen sind geschützt). Umbenennen und Löschen lösen `cms_role_renamed` bzw. `cms_role_deleted` aus; seit 4.2.2 läuft jeder Verbraucher einzeln abgesichert, ein fehlerhaftes Plugin lässt keine Forenrechte am alten Rollen-Slug stehen. Seit 4.4.6 ziehen MFA-Pflicht, SSO-Zuordnung und -Standardrolle, Registrierungsrolle, KI-Kontingente, Downloads, Feldgruppen und seit 4.5.1 Freigabestufen samt laufender Durchläufe mit (`RoleReferences`); beim Löschen entfallen die Einträge, eine Standardrolle wird `member`, Downloads bleiben gesperrt. `LDAP_DEFAULT_ROLE` steht in der Konfigurationsdatei und muss dort angepasst werden |
+| `add_role` / `update_role` / `delete_role` | Eigene Rollen verwalten (Standardrollen sind geschützt). Umbenennen und Löschen lösen `cms_role_renamed` bzw. `cms_role_deleted` aus; seit 4.2.2 läuft jeder Verbraucher einzeln abgesichert, ein fehlerhaftes Plugin lässt keine Forenrechte am alten Rollen-Slug stehen. Seit 4.4.6 ziehen MFA-Pflicht, SSO-Zuordnung und -Standardrolle, Registrierungsrolle, KI-Kontingente, Downloads, Feldgruppen und seit 4.5.1 Freigabestufen samt laufender Durchläufe mit (`RoleReferences`); seit 4.6.1 auch Zugriffsregeln; beim Löschen entfallen die Einträge (eine Zugriffsregel ohne weitere Bedingung sperrt dann, die Meldung nennt sie), eine Standardrolle wird `member`, Downloads bleiben gesperrt. `LDAP_DEFAULT_ROLE` steht in der Konfigurationsdatei und muss dort angepasst werden |
 | `add_capability` / `update_capability` / `delete_capability` | Eigene Capabilities (z. B. für Plugins) verwalten |
 
 ### Veröffentlichungsrechte
@@ -105,6 +107,46 @@ Der Schritt überschreibt nie eine vorhandene Zeile: Ein ausdrücklich entzogene
 
 Das Recht allein genügt nicht. Unter *KI-Einstellungen → Quotas & technische Limits → KI für weitere Rollen* braucht die Rolle ein Tageskontingent (`Services\AI\AiRoleAccess`). Ohne Eintrag bleibt die KI für sie zu, auch für die Standardrolle Redakteur, die diese Rechte schon lange besitzt: Ein Update schaltet also nichts von selbst frei. Die Funktionen erscheinen im Editor [eigener Inhaltstypen](../pages-posts/CONTENT-TYPES.md), dem einzigen Editor, den andere Rollen öffnen. Einzelheiten: [AI-SERVICES.md](../ai/AI-SERVICES.md#ki-für-weitere-rollen-seit-443).
 
+### Bereichsregeln (seit 4.6.1)
+
+Das Recht sagt, was eine Rolle darf. Eine Bereichsregel sagt, an welchen Inhalten: Inhaltstyp, Kategorien, nur eigene Inhalte, Aktionen, Sprachen und Feldgruppen. Regeln geben nie ein Recht, das die Rolle nicht hat.
+
+- Ohne Regel für einen Inhaltstyp gilt das Recht allein, wie in 4.6.0. `admin` braucht keine Regel, und eine Regel für `admin` hat keine Wirkung.
+- Mit Regeln ist erlaubt, was mindestens eine von ihnen abdeckt. „Ansehen“ gehört zu jeder Regel dazu.
+- Bei Beiträgen und Seiten zählt die Hauptkategorie. Unterkategorien gehören dazu, wenn die Regel sie einschließt. Inhalte ohne Kategorie deckt eine Regel mit ausgewählten Kategorien nur ab, wenn sie es ausdrücklich sagt. Eigene Inhaltstypen haben keine Kategorien.
+- Verliert eine Regel ihre letzte Kategorie, deckt sie nichts mehr ab.
+- Lässt sich eine Regel nicht lesen oder ist sie beschädigt, wird gesperrt.
+- Grenzen: 50 Regeln je Rolle, 200 Kategorien je Regel.
+
+#### Feldschutz beim Speichern
+
+- Beschränkt eine Regel die Felder oder Sprachen, bleibt alles andere beim Speichern, wie es ist. Das gilt auch, wenn das Formular etwas anderes schickt oder ein Feld fehlt. Die übrigen Eingaben werden gespeichert, und die Meldung nennt, was nicht geändert wurde: „Nicht geändert, weil deine Rolle sie nur lesen darf: SEO, Kategorie.“
+- Derselbe Schutz gilt für das automatische Speichern, Arbeitsfassungen und das Wiederherstellen früherer Versionen. Bei einem Widerspruch in einem gesperrten Feld zählt der veröffentlichte Wert.
+- Gemeinsame Angaben wie Kategorie, SEO und Beitragsbild gehören zu Deutsch. „Deutsch nach Englisch kopieren“ braucht das Schreibrecht für die englischen Felder.
+- Status, Veröffentlichungsdatum und „Als neu behandeln“ verlangen die Aktion „Veröffentlichen“. Ohne sie wird ein Entwurf eingereicht; Änderungen an veröffentlichten Inhalten kommen in die Arbeitsfassung.
+- Die Hauptkategorie lässt sich nur in eine Kategorie wechseln, in der die Rolle „Anlegen“ darf. Weitere Kategorien setzt und entfernt sie nur im eigenen Bereich.
+- Einen neuen Inhalt legt nur an, wer den Titel schreiben darf.
+- Eine Arbeitsfassung veröffentlicht, wer den Inhalt in den geänderten Sprachen veröffentlichen darf, auch wenn andere darin Felder geändert haben, die ihm gesperrt sind. Verwerfen darf sie nur, wer alle geänderten Felder schreiben darf.
+- Formularfelder eines Plugins ordnet der Filter `cms_content_field_groups` einer Feldgruppe zu. Ohne Zuordnung sind sie für Rollen mit Feldregeln gesperrt.
+
+#### Bereich außerhalb des Editors
+
+- **Listen und Zahlen.** Listen, Statuszähler, Papierkorb, Kalender, Dashboard, Übersetzungen, Befehlspalette, Freigaben und der Bericht zur Barrierefreiheit zeigen dieselbe Menge. Fremde Titel erscheinen nirgends.
+- **Sammelaktionen.** Erlaubte Inhalte werden geändert, die übrigen nur gezählt: „15 Inhalte übersprungen“. „Papierkorb leeren“ löscht nur, was die Rolle endgültig löschen darf.
+- **Papierkorb.** Wiederherstellen geht nur im eigenen Bereich. Ohne die Aktion „Veröffentlichen“ kommt ein Inhalt als Entwurf zurück.
+- **Freigaben.** Den Eingang, die Mitteilungen und die Entscheidung bekommt nur, wer den Inhalt in seinem Bereich veröffentlichen darf. Für eine Stufe vor der letzten genügt „Bearbeiten“.
+- **Release-Pakete.** Beim Einplanen und noch einmal beim Veröffentlichen prüft das CMS jeden Inhalt. Ist eine Regel inzwischen enger, hält das ganze Paket an und nennt den Grund.
+- **Übersetzungen und XLIFF.** Es gelten die Sprachen und Feldgruppen der Regel. Der Bericht eines Imports nennt, wie viele Texte übersprungen wurden. Löschen darf eine Übersetzung nur, wer alle Felder schreiben darf.
+- **Notizen.** Eine Erwähnung erreicht nur Konten, die den Inhalt öffnen dürfen.
+- **Werkzeuge für die ganze Website.** Import, Export, SEO-Import, SEO-Audit und „Links ersetzen“ lehnen Rollen mit Bereichsregeln ab.
+- **API.** `/api/v1/pages/<slug>` liefert einen Entwurf nur im eigenen Bereich, sonst 404.
+
+Wird eine Rolle umbenannt, ziehen ihre Regeln mit; beim Löschen entfallen sie, und eine neue Rolle übernimmt die Regeln ihrer Vorlage. „Standardrechte wiederherstellen“ ändert sie nicht. Wird ein Inhaltstyp gelöscht, entfallen seine Regeln. Beim Löschen und Verschieben einer Kategorie nennt die Rückfrage die betroffenen Rollen.
+
+Oberfläche, Vorlagen und die Prüfseite beschreibt [CONTENT-RULES.md](CONTENT-RULES.md).
+
+Dienste: `Services\Content\Access\ContentRights` entscheidet über einen Inhalt, `RightsScope` liefert dieselbe Entscheidung als SQL-Bedingung für Listen, `ContentRuleRepository` speichert die Regeln ([../../core/SERVICES.md](../../core/SERVICES.md)).
+
 ### Auflösung zur Laufzeit
 
 1. `Auth::hasCapability($cap)` → nicht angemeldet: `false`.
@@ -121,6 +163,24 @@ Das Recht allein genügt nicht. Unter *KI-Einstellungen → Quotas & technische 
 - Plugin-Funktionen, die `current_user_can()` (`CMS/includes/functions/redirects-auth.php`) verwenden.
 
 Für Benutzer mit der Rolle `admin` kann kein Recht entzogen werden, `hasCapability()` liefert für `admin` immer `true`. Die Capability-Prüfungen in den Admin-Einstiegen (z. B. `manage_pages`, `edit_own_posts`) sind damit eine zusätzliche Absicherung für künftige oder angepasste Rollenmodelle.
+
+### Redaktion ohne Administratorrolle (seit 4.6.1)
+
+`content.editors` öffnet einer Rolle die Seiten der Redaktion. Ab Werk hat es nur `admin`. Das Recht allein genügt nicht, dazu braucht die Rolle das Recht am Inhalt:
+
+| Seite | Zusätzlich nötig |
+|---|---|
+| Beiträge, mit Link-Vorschlägen, Live-Vorschau, Notizen und Barrierefreiheit | `edit_own_posts` oder `edit_all_posts` (`posts.view` genügt nicht) |
+| Seiten, ebenso | `manage_pages` |
+| Redaktionskalender | `view_editorial_calendar` |
+| Übersetzungen | `manage_translations` und das Recht an wenigstens einer Art |
+| Papierkorb | `manage_trash` und das Recht an wenigstens einer Art |
+
+- **Anzeige.** `/admin` zeigt statt des Dashboards die Ziele der Rolle. Menü, Befehlspalette, Knöpfe und Sammelaktionen nennen nur, was die Rolle darf. Im Mitgliederbereich führt „Verwaltung“ dorthin. Inhalte ohne Bearbeitungsrecht, aber mit Leserecht öffnet „Ansehen“ (`/preview/review`).
+- **Bereichsregeln.** Ein Beitrag oder eine Seite außerhalb des Bereichs verhält sich im Editor wie eine Nummer, die es nicht gibt. Vorschau, Notizen und Bearbeitungssperre antworten mit 404.
+- **Hochladen.** Dateien aus dem Editor liegen bis zum Speichern unter `articles/temp/user-<id>/` oder `pages/temp/user-<id>/`. Nötig ist „bearbeiten“ oder „anlegen“ mit der Feldgruppe Text oder Bild. Eine temporäre Datei eines anderen Kontos lässt sich nicht übernehmen, außer sie steht schon im gespeicherten Inhalt. Die Mediathek im Auswahldialog braucht zusätzlich `manage_media`, der Download-Block `upload_downloads` oder `manage_downloads`.
+- **Nur für Administratoren.** Kategorien und Schlagwörter verwalten, Frist des Papierkorbs, Sprachen, Begriffe, Glossar und Übersetzungsdienst, KI-Funktionen in diesen Editoren, Angaben zu Medien ändern, Einstellungen, Designs und alle übrigen Seiten der Verwaltung. Der direkte Aufruf wird abgelehnt.
+- **Als Benutzer ansehen.** Konten mit `content.editors` lassen sich nicht ansehen ([VIEW-AS.md](VIEW-AS.md)).
 
 ### Verwandte Dokumente
 

@@ -13,6 +13,7 @@ use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Http\BulkAction;
 use CMS\Logger;
+use CMS\Services\Access\AccessRuleRepository;
 
 class PackagesModule
 {
@@ -281,6 +282,12 @@ class PackagesModule
             $orders = (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}orders WHERE plan_id = ?", [$id]);
             if ($orders > 0) {
                 return ['success' => false, 'error' => 'Zu diesem Paket gibt es ' . $orders . ' Bestellung(en). Bitte das Paket deaktivieren statt löschen, damit die Bestellungen ihren Paketnamen behalten.'];
+            }
+
+            // 4.6.1 (B46-08): Downloads und Zugriffsregeln, die das Paket verlangen, blieben sonst für alle gesperrt.
+            $refusal = AccessRuleRepository::getInstance()->planRefusal($id);
+            if ($refusal !== null) {
+                return ['success' => false, 'error' => $refusal];
             }
 
             $statement = $this->db->execute(

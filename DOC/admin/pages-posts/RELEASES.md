@@ -10,6 +10,8 @@ Die Seite steht unter *Inhalte → Release-Pakete* (Menü „Strukturiert“: *R
 
 Das Recht am einzelnen Inhalt gilt zusätzlich: Aufnehmen kann ein Konto nur, was es bearbeiten darf, und veröffentlichen nur, was es auch einzeln veröffentlichen dürfte. Wer Pakete verwaltet, sieht die Titel aller Inhalte eines Pakets.
 
+Mit Bereichsregeln oder dem Recht `content.editors` zeigt die Seite nur Inhalte, die das Konto ansehen darf. Enthält ein Paket weitere, sagt sie das ohne Titel, Nummer und Anzahl. Umbenennen, planen, veröffentlichen, zurücknehmen und löschen kann ein solches Paket nur, wer alle Inhalte sieht; eigene Inhalte lassen sich herausnehmen.
+
 ## Paket anlegen und füllen
 
 1. Lege unter *Release-Pakete* ein Paket mit Namen an.

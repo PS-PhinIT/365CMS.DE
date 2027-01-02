@@ -22,6 +22,9 @@ use CMS\Services\AdminMenu\DelegatedAdminAccess;
 use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentStatus;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RightsActor;
 use CMS\Services\Content\Approval\ContentReviews;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Drafts\ContentDraftService;
@@ -147,17 +150,50 @@ final class ReleaseService
         return $id > 0 ? $this->releases->find($id) : null;
     }
 
-    /** @return list<array<string, mixed>> Einträge mit Titel, Bezeichnung und Verweis auf den Editor */
+    /** @return list<array<string, mixed>> Einträge mit Titel, Bezeichnung und Verweis auf den Editor; was das angemeldete Konto nach seinen Bereichsregeln nicht ansehen darf, fehlt (4.6.1), siehe `hidesItems()` */
     public function items(int $releaseId): array
     {
         $items = $this->releases->items($releaseId);
-        $titles = $this->releases->titles($items);
+        $viewer = self::viewer();
+        $titles = $this->releases->titles($items, $viewer);
 
         return array_map(static fn (array $item): array => $item + [
             'title' => $titles[$item['id']] ?? '',
             'label' => self::label($item['type'], $item['locale']),
             'edit_url' => self::editUrl($item['type'], $item['content_id'], $item['locale']),
-        ], $items);
+        ], $viewer === null ? $items : array_values(array_filter($items, static fn (array $item): bool => isset($titles[$item['id']]))));
+    }
+
+    /** Das angemeldete Konto, wenn es nicht alle Inhalte sehen darf: mit Bereichsregeln oder `content.editors`. Ohne Konto handelt das CMS selbst. */
+    private static function viewer(): ?RightsActor
+    {
+        $actor = RightsActor::current();
+
+        return $actor->userId > 0 && (ContentRights::restrictsAny($actor) || DelegatedAdminAccess::isEditor()) ? $actor : null;
+    }
+
+    /**
+     * Enthält das Paket Inhalte, die das angemeldete Konto nicht ansehen darf? Gelöschte zählen mit, sonst verriete die Antwort den
+     * Unterschied. Ändern und veröffentlichen kann das Paket dann nur, wer alle sieht (4.6.1).
+     */
+    public function hidesItems(int $releaseId): bool
+    {
+        $viewer = self::viewer();
+        $items = $viewer !== null ? $this->releases->items($releaseId) : [];
+
+        return $items !== [] && count($this->releases->titles($items, $viewer)) < count($items);
+    }
+
+    /** @return array{success: false, code: string, error: string}|null */
+    private function areaRefusal(int $releaseId): ?array
+    {
+        return $this->hidesItems($releaseId) ? self::failure('area_refused') : null;
+    }
+
+    /** Grund eines fehlgeschlagenen Pakets. Er kann Titel nennen, deshalb fehlt er Konten mit Bereichsregeln (4.6.1). @param array<string, mixed> $release */
+    public static function lastError(array $release): string
+    {
+        return (string) ($release['last_error'] ?? '') === '' || ContentRights::restrictsAny(RightsActor::current()) ? '' : (string) $release['last_error'];
     }
 
     /**
@@ -180,10 +216,24 @@ final class ReleaseService
         return $described;
     }
 
-    /** @return array{items: list<array<string, mixed>>, total: int, page: int, pages: int} */
+    /**
+     * Seite der Übersicht. `items` zählt nur Inhalte, die das angemeldete Konto ansehen darf; `hidden` sagt, ob es weitere gibt (4.6.1).
+     *
+     * @return array{items: list<array<string, mixed>>, total: int, page: int, pages: int}
+     */
     public function page(string $status, int $page): array
     {
-        return $this->releases->page(in_array($status, ReleaseRepository::STATUSES, true) ? $status : '', $page);
+        $result = $this->releases->page(in_array($status, ReleaseRepository::STATUSES, true) ? $status : '', $page);
+        $viewer = self::viewer();
+        if ($viewer === null) {
+            return $result;
+        }
+        $items = $this->releases->itemsOf(array_column($result['items'], 'id'));
+        $titles = $this->releases->titles($items, $viewer);
+        $visible = array_count_values(array_column(array_filter($items, static fn (array $item): bool => isset($titles[$item['id']])), 'release_id'));
+        $result['items'] = array_map(static fn (array $release): array => ['items' => $visible[$release['id']] ?? 0, 'hidden' => $release['items'] > ($visible[$release['id']] ?? 0)] + $release, $result['items']);
+
+        return $result;
     }
 
     /** @return array<string, int> */
@@ -224,6 +274,10 @@ final class ReleaseService
         if ($this->find($id) === null) {
             return self::failure('release_missing');
         }
+        $refused = $this->areaRefusal($id);
+        if ($refused !== null) {
+            return $refused;
+        }
         $this->releases->update($id, ['title' => $title, 'description' => $description !== '' ? $description : null]);
 
         return ['success' => true, 'message' => self::text('saved')];
@@ -236,6 +290,10 @@ final class ReleaseService
      */
     public function delete(int $id, int $userId): array
     {
+        $refused = $this->areaRefusal($id);
+        if ($refused !== null) {
+            return $refused;
+        }
         $deleted = Transaction::run($this->db, function () use ($id): bool {
             $release = $this->releases->find($id, true);
             if ($release === null || in_array($release['status'], [ReleaseRepository::PUBLISHED, ReleaseRepository::REVERTED], true)) {
@@ -261,6 +319,10 @@ final class ReleaseService
      */
     public function reopen(int $id, int $userId): array
     {
+        $refused = $this->areaRefusal($id);
+        if ($refused !== null) {
+            return $refused;
+        }
         try {
             $reopened = Transaction::run($this->db, function () use ($id): bool {
                 if (($this->releases->find($id, true)['status'] ?? '') !== ReleaseRepository::FAILED) {
@@ -278,7 +340,8 @@ final class ReleaseService
             foreach ($this->items($id) as $item) {
                 $other = $this->holding($item['type'], $item['content_id'], $item['locale']);
                 if ($other !== null) {
-                    return self::failure('reopen_taken', $item['title'], $other['title']);
+                    // Außerhalb des eigenen Bereichs steht hier kein Titel (4.6.1).
+                    return self::failure('reopen_taken', (string) $item['title'] !== '' ? $item['title'] : '#' . $item['content_id'], $other['title']);
                 }
             }
 
@@ -377,12 +440,18 @@ final class ReleaseService
             return self::text('missing_named', $name);
         }
 
-        return $item->canEdit($row, $userId, $can) ? null : self::text('no_edit_right', $name);
+        if ($item->canEdit($row, $userId, $can)) {
+            return null;
+        }
+
+        // Ob es einen Inhalt außerhalb des eigenen Bereichs gibt, sagt die Meldung nicht.
+        return self::text(FieldGuard::restrictedActor($userId, $content['type']) === null ? 'no_edit_right' : 'missing_named', $name);
     }
 
-    /** @param list<int> $itemIds @return array{success: bool, message?: string, error?: string} */
+    /** @param list<int> $itemIds Einträge; was das angemeldete Konto nicht ansehen darf, bleibt im Paket @return array{success: bool, message?: string, error?: string} */
     public function remove(int $releaseId, array $itemIds): array
     {
+        $itemIds = self::viewer() === null ? $itemIds : array_values(array_intersect($itemIds, array_column($this->items($releaseId), 'id')));
         $removed = Transaction::run($this->db, function () use ($releaseId, $itemIds): int|string {
             $status = $this->releases->find($releaseId, true)['status'] ?? null;
             if ($status !== ReleaseRepository::DRAFT) {
@@ -478,7 +547,7 @@ final class ReleaseService
     public function publish(int $releaseId, int $userId, ?\Closure $can = null): array
     {
         // KI, API und Import veröffentlichen nie, auch nicht mit Rechten eines Admins.
-        return PublishGate::instance()->sourceMayPublish() ? (new ReleaseRunner($this->db))->run($releaseId, $userId, $can) : self::failure('source_forbidden');
+        return $this->areaRefusal($releaseId) ?? (PublishGate::instance()->sourceMayPublish() ? (new ReleaseRunner($this->db))->run($releaseId, $userId, $can) : self::failure('source_forbidden'));
     }
 
     // ── Zeitplan ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -515,6 +584,10 @@ final class ReleaseService
         if (!PublishGate::instance()->sourceMayPublish()) {
             return self::failure('source_forbidden');
         }
+        $refused = $this->areaRefusal($id);
+        if ($refused !== null) {
+            return $refused;
+        }
         $at = self::moment($date, $time);
         if (is_string($at) || $at <= time()) {
             return self::failure(is_string($at) ? $at : 'schedule_past');
@@ -527,7 +600,7 @@ final class ReleaseService
         $items = $this->releases->items($id);
         $report = (new ReleasePreflight($this->db))->check($release, $items, $userId, $can, $at);
         if (!$report['ok']) {
-            return ['error' => self::text('schedule_blocked'), 'details' => ReleasePreflight::sentences($report, $this->releases->titles($items))] + self::failure('blocked');
+            return ['error' => self::text('schedule_blocked'), 'details' => ReleasePreflight::sentences($report, $this->releases->titles($items, RightsActor::forUser($userId, $can)))] + self::failure('blocked');
         }
         $versions = [];
         foreach ($items as $item) {
@@ -575,6 +648,10 @@ final class ReleaseService
     /** Termin aufheben; das Paket ist wieder ein Entwurf. @return array{success: bool, message?: string, error?: string} */
     public function unschedule(int $id, int $userId): array
     {
+        $refused = $this->areaRefusal($id);
+        if ($refused !== null) {
+            return $refused;
+        }
         $done = Transaction::run($this->db, function () use ($id): bool {
             if (($this->releases->find($id, true)['status'] ?? '') !== ReleaseRepository::SCHEDULED) {
                 return false;
@@ -626,12 +703,16 @@ final class ReleaseService
      */
     public function revert(int $id, int $userId, ?\Closure $can = null): array
     {
-        return PublishGate::instance()->sourceMayPublish() ? (new ReleaseRunner($this->db))->revert($id, $userId, $can) : self::failure('source_forbidden');
+        return $this->areaRefusal($id) ?? (PublishGate::instance()->sourceMayPublish() ? (new ReleaseRunner($this->db))->revert($id, $userId, $can) : self::failure('source_forbidden'));
     }
 
     /** Offene Folgeaktionen noch einmal anstoßen. @return array<string, mixed> */
     public function retrySteps(int $id): array
     {
+        $refused = $this->areaRefusal($id);
+        if ($refused !== null) {
+            return $refused;
+        }
         $release = $this->find($id);
 
         return in_array($release['status'] ?? '', [ReleaseRepository::PUBLISHED, ReleaseRepository::REVERTED], true) ? (new ReleaseRunner($this->db))->retry($id) : self::failure('release_missing');

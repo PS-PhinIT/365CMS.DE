@@ -42,7 +42,8 @@ $auth = Auth::instance();
 $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $action = strtolower(trim((string) ($method === 'POST' ? ($_POST['action'] ?? '') : ($_GET['action'] ?? ''))));
 
-if (!$auth->isLoggedIn() || !$auth->isAdmin() || !$auth->hasCapability(CMS_ADMIN_EDITORIAL_CALENDAR_API_CAPABILITY)) {
+if (!$auth->isLoggedIn() || !$auth->hasCapability(CMS_ADMIN_EDITORIAL_CALENDAR_API_CAPABILITY)
+    || (!$auth->isAdmin() && !\CMS\Services\AdminMenu\DelegatedAdminAccess::opensEditor('editorial-calendar-api'))) {
     $cmsEditorialCalendarApiRespond(403, ['success' => false, 'code' => 'forbidden', 'error' => __('calendar.error.forbidden')]);
 }
 

@@ -196,6 +196,7 @@
 
             var poster = el('div', 'cms-video-block__row');
             var library = button('Mediathek');
+            library.classList.add('cms-editorjs-library-button');
             library.setAttribute('aria-label', 'Vorschaubild aus der Mediathek wählen');
             library.addEventListener('click', function () {
                 if (typeof self.config.openImageLibrary !== 'function') {
@@ -336,6 +337,7 @@
         pick(text, type, use) {
             var self = this;
             var trigger = button(text);
+            trigger.classList.add('cms-editorjs-library-button');
             trigger.setAttribute('aria-label', type === 'video' ? 'Video aus der Mediathek wählen' : 'Untertitel aus der Mediathek wählen');
             trigger.addEventListener('click', function () {
                 self.openPicker(type, trigger, function (url) {

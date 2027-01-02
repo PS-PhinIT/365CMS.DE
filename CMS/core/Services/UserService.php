@@ -91,6 +91,10 @@ class UserService {
         'uploads.settings',
         // 4.5.4: Listenansichten teilen (`users.view_as` sperrt schon der Anfang `users.`).
         'lists.share',
+        // 4.6.1: Beiträge und Seiten in der Verwaltung öffnen.
+        'content.editors',
+        // 4.6.1: Zugriffsregeln für Inhalte.
+        'content_access.manage',
         // 4.2.0: Community-Moderation darf nie über die Registrierung vergeben werden (CommunityCapabilities::ELEVATED).
         'community.moderate',
         'community.ban',

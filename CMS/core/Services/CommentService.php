@@ -783,7 +783,7 @@ class CommentService
         }
 
         $row = $this->db->get_row(
-            "SELECT id, status, allow_comments
+            "SELECT id, status, published_at, allow_comments
              FROM {$this->prefix}posts
              WHERE id = ?
              LIMIT 1",
@@ -794,7 +794,8 @@ class CommentService
             return false;
         }
 
-        return (string) ($row->status ?? '') === 'published'
+        // 4.6.1 (B46-06): Vor dem Termin ist der Beitrag nicht öffentlich und nimmt keine Kommentare an.
+        return Content\Publication::isPublic($row)
             && (int) ($row->allow_comments ?? 0) === 1;
     }
 

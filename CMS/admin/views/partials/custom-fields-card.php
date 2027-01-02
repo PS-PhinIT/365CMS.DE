@@ -65,6 +65,7 @@ foreach ($cfConditions as $cfSet) {
         }
     }
 }
+$cfLibrary = \CMS\Services\Media\TemporaryUploads::opensLibrary();
 $cfConfig = [
     'conditions' => (object) $cfConditions,
     'fixed' => (object) $cfFixed,
@@ -73,8 +74,8 @@ $cfConfig = [
     'template' => $cfContext['template'] ?? 'default',
     'referencesUrl' => '/api/v1/admin/field-references',
     'referencesToken' => Security::instance()->generateToken(CustomFieldReferences::TOKEN_ACTION),
-    'mediaUrl' => Auth::instance()->isAdmin() ? '/api/media' : '',
-    'mediaToken' => Auth::instance()->isAdmin() ? Security::instance()->generateToken('editorjs_media') : '',
+    'mediaUrl' => $cfLibrary ? '/api/media' : '',
+    'mediaToken' => $cfLibrary ? Security::instance()->generateToken('editorjs_media') : '',
 ];
 ?>
 <details class="card cms-edit-card cms-collapsible-card cms-custom-fields-card" id="customFieldsCard">

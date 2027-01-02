@@ -64,6 +64,8 @@ $capLabels = [
     'uploads.invite' => 'Einladungen verwalten',
     'uploads.settings' => 'Upload-Seite einstellen',
     'lists.share' => 'Listenansichten teilen',
+    'content.editors' => 'Beiträge und Seiten in der Verwaltung öffnen',
+    'content_access.manage' => 'Zugriffsregeln verwalten',
     'users.view_as' => 'Als Benutzer ansehen',
 ];
 // 4.5.1: Erläuterung unter dem Recht.
@@ -75,7 +77,12 @@ $capHints = [
     'uploads.invite' => 'Einladungslinks anlegen, erneut senden und widerrufen.',
     'uploads.settings' => 'Seite einschalten, Zugänge, Dateiarten und Grenzen festlegen.',
     'lists.share' => 'Gespeicherte Ansichten für andere freigeben. Eine geteilte Ansicht gibt niemandem mehr Rechte an den Einträgen.',
+    'content.editors' => 'Öffnet die Verwaltung von Beiträgen, Seiten, Kalender, Übersetzungen und Papierkorb für Rollen, die das jeweilige Recht schon haben.',
+    'content_access.manage' => 'Zugriffsregeln anlegen, ändern und löschen, dazu die Vorgaben für Kategorien und Inhaltstypen. Mit Freigabestufen lockert nur dieses Recht den Zugriff auf einen Inhalt.',
     'users.view_as' => 'Website so sehen wie ein Mitglied, ohne etwas ändern zu können. Wirkt nur bei der Rolle Administrator.',
+    // 4.6.1: Löschen regeln die Bereiche der Rolle.
+    'posts.delete' => (string) __('content_rights.ui.capability_no_effect'),
+    'delete_all_posts' => (string) __('content_rights.ui.capability_no_effect'),
 ];
 foreach (\CMS\Services\Content\Types\ContentTypeRepository::getInstance()->all() as $contentType) {
     $capLabels[$contentType->editCapability()] = $contentType->label . ': eigene Einträge bearbeiten';
@@ -141,6 +148,8 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
         <?php if (!empty($alert)): ?>
             <?php $alertData = $alert; $alertMarginClass = 'mb-4'; require __DIR__ . '/../partials/flash-alert.php'; ?>
         <?php endif; ?>
+
+        <?php require __DIR__ . '/role-tabs.php'; ?>
 
         <div class="cms-admin-info-box mb-4" role="note">
             <div class="cms-admin-info-box__head">
@@ -318,6 +327,27 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
                             </div>
                         </div>
                     </div>
+                    <h3 class="h4 mt-4 mb-2"><?php echo htmlspecialchars(__('content_rights.ui.compare_title')); ?></h3>
+                    <div class="table-responsive" tabindex="0" role="region" aria-label="<?php echo htmlspecialchars(__('content_rights.ui.compare_title')); ?>">
+                        <table class="table table-vcenter mb-0" id="roleAreaComparison">
+                            <thead>
+                                <tr>
+                                    <th scope="col"><?php echo htmlspecialchars(__('content_rights.ui.type')); ?></th>
+                                    <th scope="col"><?php echo htmlspecialchars($comparisonFromLabel); ?></th>
+                                    <th scope="col"><?php echo htmlspecialchars($comparisonToLabel); ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ((array) ($data['areaComparison'] ?? []) as $areaType => $areaSentences): ?>
+                                    <tr<?php echo $areaSentences[0] !== $areaSentences[1] ? ' class="fw-medium"' : ''; ?>>
+                                        <th scope="row"><?php echo htmlspecialchars((string) $areaType); ?></th>
+                                        <td><?php echo htmlspecialchars($areaSentences[0]); ?></td>
+                                        <td><?php echo htmlspecialchars($areaSentences[1]); ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         <?php endif; ?>
@@ -375,7 +405,7 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
                                     $capParts = explode('.', $cap);
                                     $shortCap = end($capParts);
                                 ?>
-                                    <tr>
+                                    <tr id="<?php echo htmlspecialchars('recht-' . str_replace('.', '-', $cap), ENT_QUOTES); ?>">
                                         <td>
                                             <span class="text-muted me-1"><?php echo htmlspecialchars($groupLabels[$group] ?? $formatLabel($group)); ?> →</span>
                                             <?php echo htmlspecialchars($capLabels[$cap] ?? $capLabels[$shortCap] ?? $formatLabel($shortCap)); ?>
@@ -452,13 +482,14 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
                     </div>
                     <div>
                         <label class="form-label" for="copy_role">Rechte übernehmen von</label>
-                        <select class="form-select" id="copy_role" name="copy_role">
+                        <select class="form-select" id="copy_role" name="copy_role" aria-describedby="copy_role_hint">
                             <?php foreach ($roles as $role): ?>
                                 <option value="<?php echo htmlspecialchars($role); ?>" <?php echo $role === 'member' ? 'selected' : ''; ?>>
                                     <?php echo htmlspecialchars($roleLabels[$role] ?? $formatLabel($role)); ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
+                        <div class="form-hint" id="copy_role_hint"><?php echo htmlspecialchars(__('content_rights.ui.copy_hint')); ?></div>
                     </div>
                 </div>
                 <div class="modal-footer">

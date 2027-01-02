@@ -77,7 +77,7 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
                 <h1 class="page-title mb-0"><?= $trE($trEntity['title'] !== '' ? $trEntity['title'] : '#' . $trId) ?></h1>
             </div>
             <div class="d-flex flex-wrap gap-2">
-                <a class="btn btn-outline-secondary" href="<?= $trE($trSourceUrl) ?>">Deutsche Fassung bearbeiten</a>
+                <?php if (TranslationsModule::opensSource($trType)): ?><a class="btn btn-outline-secondary" href="<?= $trE($trSourceUrl) ?>">Deutsche Fassung bearbeiten</a><?php endif; ?>
                 <a class="btn btn-outline-secondary" href="<?= $trE($trRoute . '?' . http_build_query(['action' => 'xliff', 'type' => $trType, 'id' => $trId, 'locale' => $trLocale])) ?>">Als XLIFF laden</a>
                 <?php if ($data['public_url'] !== '' && !$hasDraft): ?><a class="btn btn-outline-secondary" href="<?= $trE($data['public_url']) ?>" target="_blank" rel="noopener">Ansehen</a><?php endif; ?>
             </div>
@@ -115,6 +115,11 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
             </details>
         <?php endif; ?>
 
+        <?php
+        // Gesperrte Felder der Rolle (4.6.1); ohne Bereichsregel und bei Typen ohne Regeln null.
+        $fieldLocks = \CMS\Services\Content\Access\FieldLocks::forEditor($trType, $trId, 0, $trLocale);
+        $fieldLocks?->begin();
+        ?>
         <form method="post" action="<?= $trE($trRoute) ?>" id="translationForm">
             <?= $trHidden('save') ?>
             <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState, $draftState['can_publish'] ?? true) ?>
@@ -142,7 +147,7 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
                         <div class="card mb-4">
                             <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                                 <h2 class="card-title"><?= $trE($trLabel) ?></h2>
-                                <?php if (!$trLocked && ($trService = TranslationsModule::serviceLabel()) !== ''): ?>
+                                <?php if (!$trLocked && \CMS\Auth::instance()->isAdmin() && ($trService = TranslationsModule::serviceLabel()) !== ''): ?>
                                     <button type="submit" name="action" value="suggest" class="btn btn-sm btn-outline-primary" formnovalidate>Aus dem Deutschen mit <?= $trE($trService) ?> übersetzen</button>
                                 <?php endif; ?>
                             </div>
@@ -165,7 +170,7 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
                                     <?php if (trim((string) ($trEntity['excerpt'] ?? '')) !== ''): ?><div class="form-hint" id="trExcerptSource">Deutsch: <?= $trE($trEntity['excerpt']) ?></div><?php endif; ?>
                                 </div>
                                 <?php
-                                $trEditor = static function (string $name, string $value, string $label, int $height) use ($trE, $data): string {
+                                $trEditor = static function (string $name, string $value, string $label, int $height) use ($trE, $data, $fieldLocks): string {
                                     $content = trim($value);
                                     try {
                                         if ($content !== '') {
@@ -176,6 +181,7 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
                                             'keep_unknown_blocks' => true,
                                             'known_texts' => [$data['stored_content']],
                                             'height' => $height, 'context' => 'cms-translation', 'aria_label' => $label, 'content_width' => 920, 'content_padding_x' => 28,
+                                            'read_only' => $fieldLocks?->locks($name) ?? false,
                                         ]);
                                     } catch (\Throwable) {
                                         return '<textarea class="form-control" name="' . $trE($name) . '" rows="10" aria-label="' . $trE($label) . '">' . $trE($value) . '</textarea>';
@@ -281,6 +287,7 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
                 </div>
             </div>
         </form>
+        <?php $fieldLocks?->end(); ?>
         <?php require __DIR__ . '/../partials/content-draft-preview-form.php'; ?>
         <?php if (($data['approval']['state'] ?? null) !== null): ?>
             <section class="card mb-4" aria-labelledby="translationApprovalTitle">

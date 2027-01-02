@@ -26,9 +26,13 @@ $cnService = ContentNoteService::getInstance();
 $cnUser = \CMS\Auth::instance()->currentUser();
 $cnUserId = (int) ($cnUser->id ?? 0);
 $cnRole = (string) ($cnUser->role ?? '');
+// Bereichsregeln entscheiden am Inhalt selbst; ein neuer zählt als eigener Entwurf (4.6.1). Ohne Regel wird nichts geladen.
+$cnSubject = !\CMS\Services\Content\Access\ContentRights::restricts(\CMS\Services\Content\Access\RightsActor::current(), $contentNotes['type']) ? null : ($contentNotes['id'] > 0
+    ? \CMS\Services\Content\Access\RightsSubject::load($contentNotes['type'], $contentNotes['id'])
+    : \CMS\Services\Content\Access\RightsSubject::draft($contentNotes['type'], $cnUserId));
 $cnLocales = array_filter(
     $contentNotes['locales'],
-    static fn (string $locale): bool => $cnService->access->canOpen($cnRole, $cnUserId, $contentNotes['type'], $locale, $contentNotes['id'] > 0 ? $contentNotes['author_id'] : $cnUserId),
+    static fn (string $locale): bool => $cnService->access->canOpen($cnRole, $cnUserId, $contentNotes['type'], $locale, $contentNotes['id'] > 0 ? $contentNotes['author_id'] : $cnUserId, $cnSubject),
     ARRAY_FILTER_USE_KEY
 );
 if ($cnLocales === [] || !$cnService->available()) {

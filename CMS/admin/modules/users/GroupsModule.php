@@ -14,6 +14,7 @@ if (!defined('ABSPATH')) {
 use CMS\Database;
 use CMS\AuditLogger;
 use CMS\Logger;
+use CMS\Services\Access\AccessRuleRepository;
 
 class GroupsModule
 {
@@ -706,6 +707,12 @@ class GroupsModule
         }
 
         try {
+            // 4.6.1 (B46-08): Ohne die Gruppe sperrte jede Zugriffsregel, die sie nennt, ihre Inhalte auch für die bisherigen Mitglieder.
+            $refusal = AccessRuleRepository::getInstance()->groupRefusal($id);
+            if ($refusal !== null) {
+                return ['success' => false, 'error' => $refusal];
+            }
+
             $pdo = $this->db->getPdo();
             $startedTransaction = !$pdo->inTransaction();
             if ($startedTransaction) {
@@ -844,6 +851,16 @@ class GroupsModule
                     return ['success' => true, 'message' => $processedCount . ' Gruppe(n) vom Paket gelöst.'];
 
                 case 'delete':
+                    // 4.6.1 (B46-08): wie beim einzelnen Löschen; eine verwendete Gruppe hält die ganze Auswahl an.
+                    foreach ($existingIds as $groupId) {
+                        $refusal = AccessRuleRepository::getInstance()->groupRefusal($groupId);
+                        if ($refusal !== null) {
+                            $name = (string) $this->db->get_var("SELECT name FROM {$this->prefix}user_groups WHERE id = ?", [$groupId]);
+
+                            return ['success' => false, 'error' => 'Nichts gelöscht. ' . $name . ': ' . $refusal];
+                        }
+                    }
+
                     $pdo = $this->db->getPdo();
                     $startedTransaction = !$pdo->inTransaction();
                     if ($startedTransaction) {

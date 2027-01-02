@@ -26,6 +26,7 @@ use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Access\Membership;
 use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Translation\FeatureTranslation;
@@ -65,9 +66,6 @@ final class DownloadService
 
     /** @var array<int, array{action: string, user: int, audit: list<array{0: string, 1: int}>}>|null Nacharbeit laufender Transaktionen, null = keine */
     private ?array $pending = null;
-
-    /** @var array<int,list<int>> */
-    private array $planCache = [];
 
     public static function getInstance(): self
     {
@@ -972,60 +970,20 @@ final class DownloadService
     }
 
     /**
-     * Aktive Mitgliedschaft (Abo „active“/„trial“, nicht abgelaufen, oder aktive Gruppe mit Plan).
+     * Aktive Mitgliedschaft: Abo mit Zugang, auch in der Karenz (4.6.1), oder aktive Gruppe mit Plan, siehe {@see Membership}.
      * Ohne Planliste genügt jede solche Mitgliedschaft, sonst muss der Plan enthalten sein.
      *
      * @param list<int|string> $requiredPlans
      */
     public function hasMembership(int $userId, array $requiredPlans): bool
     {
-        $plans = $this->activePlanIds($userId);
+        $plans = Membership::plans($userId);
         if ($plans === []) {
             return false;
         }
         $required = DownloadRepository::intList($requiredPlans);
 
         return $required === [] || array_intersect($plans, $required) !== [];
-    }
-
-    /**
-     * @return list<int>
-     */
-    private function activePlanIds(int $userId): array
-    {
-        if ($userId <= 0) {
-            return [];
-        }
-        if (isset($this->planCache[$userId])) {
-            return $this->planCache[$userId];
-        }
-
-        $plans = [];
-        $db = $this->repo->db();
-        $p = $db->getPrefix();
-        try {
-            if ($db->tableExists($p . 'user_subscriptions')) {
-                foreach ($db->get_col(
-                    "SELECT plan_id FROM {$p}user_subscriptions WHERE user_id = ? AND status IN ('active', 'trial') AND (end_date IS NULL OR end_date > NOW())",
-                    [$userId]
-                ) as $planId) {
-                    $plans[] = (int) $planId;
-                }
-            }
-            if ($db->tableExists($p . 'user_group_members') && $db->tableExists($p . 'user_groups')) {
-                foreach ($db->get_col(
-                    "SELECT ug.plan_id FROM {$p}user_group_members ugm JOIN {$p}user_groups ug ON ug.id = ugm.group_id
-                     WHERE ugm.user_id = ? AND ug.is_active = 1 AND ug.plan_id IS NOT NULL",
-                    [$userId]
-                ) as $planId) {
-                    $plans[] = (int) $planId;
-                }
-            }
-        } catch (\Throwable $e) {
-            Logger::instance()->withChannel('downloads')->warning('Mitgliedschaft konnte nicht geprüft werden.', ['exception' => $e::class]);
-        }
-
-        return $this->planCache[$userId] = array_values(array_unique(array_filter($plans, static fn (int $id): bool => $id > 0)));
     }
 
     /**

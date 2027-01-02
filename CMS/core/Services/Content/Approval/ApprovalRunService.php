@@ -30,6 +30,7 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\CollaborationData;
 use CMS\Services\Content\ContentLock;
 use CMS\Services\Content\ContentStatus;
@@ -147,7 +148,8 @@ final class ApprovalRunService
             $draft->submittedBy,
             $draft->submittedAt,
             self::ids([$draft->createdBy, ...$draft->editors]),
-            $provider->editUrl($key)
+            $provider->editUrl($key),
+            scope: RuleFlags::hasAreaRules() ? ContentDraftService::getInstance()->reviewScope($provider, $row, $draft) : null
         );
     }
 
@@ -169,7 +171,8 @@ final class ApprovalRunService
             $submission['created_at'],
             $this->editors($type, $key->id, ''),
             ContentWorkflow::editUrl($type, $key->id),
-            $publishAt
+            $publishAt,
+            RuleFlags::hasAreaRules() ? ReviewScope::content(ContentDraftService::subject($key, $row)) : null
         );
     }
 
@@ -193,7 +196,8 @@ final class ApprovalRunService
             $open['submitted_by'] ?? 0,
             $open['submitted_at'] ?? '',
             self::ids([(int) ($row['updated_by'] ?? 0), ...$this->editors($type, $key->id, $key->locale)]),
-            $provider->editUrl($key)
+            $provider->editUrl($key),
+            scope: RuleFlags::hasAreaRules() ? ReviewScope::content(ContentDraftService::subject($key, $row), $key->locale) : null
         );
     }
 
@@ -397,7 +401,7 @@ final class ApprovalRunService
 
         return match (true) {
             in_array($userId, $this->involved($run, $subject), true) => 'refused_involved',
-            !ApprovalStages::roleDecides($run['type'], $role, $stage['roles'], $stage['position'] === count($run['stages']), $run['locale']) => 'refused_role',
+            !ApprovalStages::roleDecides($run['type'], $role, $stage['roles'], $stage['position'] === count($run['stages']), $run['locale'], null, $userId, $subject->scope) => 'refused_role',
             $run['status'] === self::PENDING && in_array($userId, array_column($given, 'user_id'), true) => 'refused_twice',
             default => null,
         };
@@ -412,7 +416,7 @@ final class ApprovalRunService
     {
         return match (true) {
             in_array($userId, $this->involved($run, $subject), true) => 'refused_involved',
-            !ApprovalStages::roleDecides($run['type'], $role, array_merge(...array_column($run['stages'], 'roles')), false, $run['locale']) => 'refused_role',
+            !ApprovalStages::roleDecides($run['type'], $role, array_merge(...array_column($run['stages'], 'roles')), false, $run['locale'], null, $userId, $subject->scope) => 'refused_role',
             default => null,
         };
     }
@@ -436,8 +440,10 @@ final class ApprovalRunService
         foreach ($this->db->get_results("SELECT id, role FROM {$this->db->getPrefix()}users WHERE status = 'active'") ?: [] as $user) {
             $role = (string) $user->role;
             $stage = $run['stages'][min($run['position'], count($run['stages'])) - 1];
-            $roles[$role] ??= ApprovalStages::roleDecides($run['type'], $role, $stage['roles'], $stage['position'] === count($run['stages']), $run['locale']);
-            if ($roles[$role]) {
+            // Mit Bereichsregeln zählt auch das Konto: Eine Regel kann auf eigene Inhalte beschränken.
+            $name = $subject->scope !== null && $role !== ApprovalStages::ROLE_ADMIN ? $role . ':' . $user->id : $role;
+            $roles[$name] ??= ApprovalStages::roleDecides($run['type'], $role, $stage['roles'], $stage['position'] === count($run['stages']), $run['locale'], null, (int) $user->id, $subject->scope);
+            if ($roles[$name]) {
                 $ids[] = (int) $user->id;
             }
         }

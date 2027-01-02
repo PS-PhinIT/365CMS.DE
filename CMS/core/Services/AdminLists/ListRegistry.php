@@ -62,11 +62,11 @@ final class ListRegistry
             case 'posts':
                 return $content($key, '/admin/posts', [
                     'status' => $status('published', 'scheduled', 'pending', 'draft', 'private', 'trash'), 'category' => $category, 'sponsored' => $status('1'), 'q' => ['search' => 120],
-                ], static fn (): bool => $admin('edit_all_posts', 'edit_own_posts', 'posts.view'));
+                ], static fn (): bool => $admin('edit_all_posts', 'edit_own_posts', 'posts.view') || DelegatedAdminAccess::opensEditor('posts'));
             case 'pages':
                 return $content($key, '/admin/pages', [
                     'status' => $status('published', 'pending', 'draft', 'private', 'trash'), 'category' => $category, 'q' => ['search' => 120],
-                ], static fn (): bool => $admin('manage_pages'));
+                ], static fn (): bool => $admin('manage_pages') || DelegatedAdminAccess::opensEditor('pages'));
             case 'users':
                 return new ListDefinition(
                     $key, '/admin/users', [],

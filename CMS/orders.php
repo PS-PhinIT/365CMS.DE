@@ -396,7 +396,7 @@ function cms_checkout_resolve_page_link(Database $db, int $pageId, string $fallb
 
     try {
         $page = $db->get_row(
-            "SELECT slug, title FROM {$db->getPrefix()}pages WHERE id = ? AND status = 'published' LIMIT 1",
+            "SELECT slug, title FROM {$db->getPrefix()}pages WHERE id = ? AND " . \CMS\Services\Content\Publication::sql() . ' LIMIT 1',
             [$pageId]
         );
     } catch (\Throwable) {

@@ -24,6 +24,7 @@ final class SiteTimeZone
 
     /** DATETIME-Spalten in Ortszeit. Neue Spalten gehören hierher oder nach OTHER_COLUMNS (Test `site-timezone`). */
     public const LOCAL_COLUMNS = [
+        'access_rules' => ['created_at', 'updated_at'],
         'accessibility_checks' => ['checked_at', 'seen_at'],
         'accessibility_findings' => ['first_seen_at', 'ignored_at'],
         'admin_list_views' => ['created_at', 'updated_at'],
@@ -81,6 +82,7 @@ final class SiteTimeZone
         'redirect_rules' => ['last_hit_at'],
         'reusable_block_revisions' => ['created_at'],
         'reusable_blocks' => ['created_at', 'updated_at'],
+        'role_content_rules' => ['created_at', 'updated_at'],
         'search_queries' => ['created_at'],
         'site_tables' => ['trashed_at'],
         'translation_sync' => ['synced_at'],

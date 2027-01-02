@@ -111,10 +111,6 @@ final class ContentEntryController
         $slug = rawurldecode($slug);
         $row = preg_match('/^[a-z0-9-]{1,190}$/', $slug) === 1 ? ContentEntryRepository::getInstance()->findBySlug($type, $slug, $locale) : null;
         $visibility = $row !== null ? ContentVisibility::decide($row, $type->manageCapability()) : ContentVisibility::DENY;
-        // Geplante Einträge haben den Status „veröffentlicht“, sind bis zum Termin aber nur als Vorschau sichtbar.
-        if ($row !== null && $visibility === ContentVisibility::PUBLIC && !\cms_post_is_publicly_visible($row)) {
-            $visibility = ContentVisibility::canViewUnpublished($row, $type->manageCapability()) ? ContentVisibility::PREVIEW : ContentVisibility::DENY;
-        }
         if ($visibility === ContentVisibility::LOGIN) {
             $router->redirect(ContentVisibility::loginRedirectPath($locale), 302);
             return;

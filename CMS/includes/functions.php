@@ -31,6 +31,7 @@ $cmsFunctionFiles = [
     __DIR__ . '/functions/plugin-public-i18n.php',
     __DIR__ . '/functions/sponsored-content.php',
     __DIR__ . '/functions/custom-fields.php',
+    __DIR__ . '/functions/content-access.php',
 ];
 
 foreach ($cmsFunctionFiles as $cmsFunctionFile) {

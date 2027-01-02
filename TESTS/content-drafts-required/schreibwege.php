@@ -7,6 +7,9 @@
  * Neue Funktion in der Meldung? Entscheide, was bei Freigabepflicht ohne Freigaberecht geschieht, ergänze die Tabelle „Schreibwege“ in
  * DOC_PLAN/v4/4.5-ARCHITECTURE.md und trage sie hier ein. Für einen Weg, der veröffentlichte Texte ändert, gehört auch ein Fall in
  * `dienst.php`.
+ *
+ * Seit 4.6.1 nennt `WEGE` zusätzlich den Schreibweg W1 bis W23 und die Stelle, an der die Bereichsregeln der Rolle gelten (T461-42). Eine
+ * neue Funktion braucht beides.
  */
 
 declare(strict_types=1);
@@ -227,6 +230,9 @@ const BEHANDLUNG = [
         // Durchläufe, Entscheidungen und Stufen (4.5.1); den Inhalt selbst schreiben ContentWorkflow, die Arbeitsfassung und der Übersetzungseditor.
         'core/Services/Content/Approval/ApprovalRunService.php' => ['approve', 'begin', 'closeType', 'decide', 'emergency', 'finish', 'keep'],
         'core/Services/Content/Approval/ApprovalStages.php' => ['save', 'writeTypes'],
+        // Regeln für Inhalte (4.6.1): Zugriff von Besuchern und Bereiche der Rollen.
+        'core/Services/Access/AccessRuleRepository.php' => ['assign', 'replace'],
+        'admin/modules/users/RoleAreasModule.php' => ['deleteRule'],
         'admin/admin-ui.php' => ['-'],
         'admin/modules/translations/TranslationsModule.php' => ['restore', 'deleteGlossaryTerm'],
         'core/Services/BackupService.php' => ['foreignTablesOfStatement', 'logBackup', 'probeBackupTables', 'writeDatabaseDumpBody'],
@@ -238,6 +244,66 @@ const BEHANDLUNG = [
         'core/Services/Media/MediaRepository.php' => ['updateMeta'],
         'core/Services/PublicApi/ApiClientService.php' => ['consume', 'countUsage', 'create', 'delete', 'failed', 'forgetUser', 'purgeUsage', 'revoke', 'rotate', 'update'],
     ],
+];
+
+/**
+ * Schreibweg W1 bis W23 aus der Architektur von 4.6.1 => Datei => Funktionen, `*` für alle der Datei, die kein anderer Weg nennt.
+ * Was `BEHANDLUNG` unter „System“ oder „andere Tabelle“ führt, schreibt ohne Konto oder keinen Inhalt und steht hier nicht.
+ */
+const WEGE = [
+    'W1' => ['admin/modules/posts/PostsModule.php' => ['persist', 'applySave', 'insertRow', 'updateRow', 'syncPostCategories', 'syncPostTags']],
+    'W2' => ['admin/modules/pages/PagesModule.php' => ['persist', 'applySave', 'insertRow'], 'core/PageManager.php' => ['*'], 'core/Services/Content/Translation/EnglishTextWriter.php' => ['*']],
+    'W3' => ['core/Services/Content/Types/ContentEntryService.php' => ['apply']],
+    'W5' => ['core/Services/Content/Drafts/ContentDraftService.php' => ['*'], 'core/Services/Content/Drafts/ContentDraftRepository.php' => ['*'], 'core/Services/Content/Drafts/EditorDraftProvider.php' => ['*'],
+        'core/Services/Content/Drafts/PageDraftProvider.php' => ['*'], 'core/Services/Content/Drafts/EnglishSeo.php' => ['*']],
+    'W6' => ['admin/modules/posts/PostsModule.php' => ['writeRevision'], 'core/Services/Content/Types/ContentEntryService.php' => ['writeRevision'], 'core/Services/Content/Types/ContentEntryRevisions.php' => ['*']],
+    'W7' => ['admin/modules/posts/PostsModule.php' => ['writeEnglish'], 'admin/modules/pages/PagesModule.php' => ['writeEnglish']],
+    'W8' => ['admin/modules/posts/PostsModule.php' => ['runBulkAction'], 'admin/modules/pages/PagesModule.php' => ['runBulkAction']],
+    'W9' => ['admin/modules/posts/PostsModule.php' => ['deletePermanently'], 'admin/modules/pages/PagesModule.php' => ['deletePermanently'], 'core/Services/Trash/AbstractContentTrashProvider.php' => ['*'],
+        'core/Services/Trash/HubSiteTrashProvider.php' => ['*'], 'core/Services/Content/CollaborationData.php' => ['*']],
+    'W10' => ['core/Services/Content/ContentWorkflow.php' => ['*']],
+    'W11' => ['core/Services/Content/Releases/ReleasableEntity.php' => ['*'], 'core/Services/Content/Releases/ReleasableTranslation.php' => ['*']],
+    'W12' => ['core/Services/EditorialCalendarService.php' => ['*']],
+    'W13' => ['core/Services/Content/Translation/TranslationEditorService.php' => ['*'], 'core/Services/Content/Translation/TranslationMirror.php' => ['*'], 'core/Services/Content/Translation/TranslationRepository.php' => ['*']],
+    'W15' => ['core/Services/Exchange/ContentRowExchangeProvider.php' => ['*'], 'core/Services/Exchange/ContentEntryExchangeProvider.php' => ['*'], 'core/Services/Exchange/TranslationExchange.php' => ['*']],
+    'W16' => ['plugins/cms-importer/includes/class-importer.php' => ['*'], 'plugins/cms-importer/includes/trait-admin-cleanup.php' => ['*']],
+    'W17' => ['admin/modules/seo/SeoSuiteModule.php' => ['*'], 'admin/modules/seo/SeoDashboardModule.php' => ['*'], 'core/Services/SEO/PostSeoMetaCsvService.php' => ['*'], 'core/Services/SEOService.php' => ['*'],
+        'core/Services/SEO/SeoMetaRepository.php' => ['*'], 'core/Services/SEO/SeoMetaService.php' => ['*']],
+    'W18' => ['core/Services/Links/LinkReplacer.php' => ['*']],
+    'W19' => ['admin/modules/posts/PostsModule.php' => ['deleteCategoryResolved', 'reassignPostsFromDeletedCategory', 'deleteTagInternal', 'reassignPostsFromDeletedTag']],
+    'W22' => ['core/Services/Content/ContentExpiryService.php' => ['*'], 'core/Services/Media/MediaReferenceRewriter.php' => ['*'], 'admin/modules/legal/LegalSitesModule.php' => ['*'], 'core/Services/UserDataEraser.php' => ['*']],
+    'W23' => ['admin/modules/settings/SettingsModule.php' => ['*'], 'core/Services/Content/Types/ContentTypeRepository.php' => ['*'], 'core/Services/Content/CustomFields/CustomFieldDefinitionRepository.php' => ['*']],
+];
+
+/**
+ * Wo der Weg nach dem Bereich fragt: Datei => Funktion => was dort stehen muss. `nur Verwaltung` nennt Wege, deren Seiten keine Rolle mit
+ * Bereichsregeln öffnet (Gruppe content-editors, `grenzen.php`); W22 läuft ohne Konto.
+ */
+const PRUEFSTELLEN = [
+    'W1' => ['admin/modules/posts/PostsModule.php' => ['checkInput' => 'FieldGuard|areaRefusal|targetRefusal']],
+    'W2' => ['admin/modules/pages/PagesModule.php' => ['areaRefusal' => 'Rights|FieldGuard']],
+    'W3' => ['core/Services/Content/Types/ContentEntryService.php' => ['canEdit' => 'withinRules|RightsSubject|FieldGuard']],
+    'W4' => ['admin/modules/posts/PostsModule.php' => ['autosave' => 'canAccessPost|fieldGuard']],
+    'W5' => ['core/Services/Content/Drafts/ContentDraftService.php' => ['save' => '->guard\\(', 'guard' => 'FieldGuard::of']],
+    'W6' => ['admin/modules/posts/PostsModule.php' => ['canAccessPost' => 'RightsSubject|withinRules']],
+    'W7' => ['admin/modules/posts/PostsModule.php' => ['copyGermanToEnglish' => 'copyRefusal', 'writeEnglish' => 'keepLockedFields'], 'admin/modules/pages/PagesModule.php' => ['copyGermanToEnglish' => 'copyRefusal', 'writeEnglish' => 'keepLockedFields']],
+    'W8' => ['admin/modules/posts/PostsModule.php' => ['bulkAction' => 'BulkRights::allowed'], 'admin/modules/pages/PagesModule.php' => ['bulkAction' => 'BulkRights::allowed']],
+    'W9' => ['core/Services/Trash/AbstractContentTrashProvider.php' => ['trash' => '->allows\\(', 'restore' => '->allows\\(', 'deletePermanently' => '->allows\\(', 'deletableIds' => 'RightsScope']],
+    'W10' => ['core/Services/Content/ContentWorkflow.php' => ['approve' => 'ReviewScope|withinReview|mayReview|canPublish']],
+    'W11' => ['core/Services/Content/Releases/AbstractReleasable.php' => ['withinArea' => 'ContentRights|FieldGuard']],
+    'W12' => ['core/Services/EditorialCalendarService.php' => ['mayReschedule' => 'ContentRights|RightsActor', 'move' => 'mayReschedule']],
+    'W13' => ['core/Services/Content/Translation/TranslationEditorService.php' => ['write' => '->protect\\(', 'canEdit' => 'withinRules', 'canPublish' => 'FieldGuard::allows']],
+    'W14' => ['core/Services/Content/Translation/XliffExchangeService.php' => ['export' => 'writesGroup', 'importContent' => 'writesGroup']],
+    'W15' => ['core/Services/Exchange/ContentRowExchangeProvider.php' => ['write' => 'siteWideRefusal'], 'core/Services/Exchange/ContentEntryExchangeProvider.php' => ['write' => 'siteWideRefusal'],
+        'core/Services/Exchange/ContentExchangeService.php' => ['startExport' => 'siteWideRefusal', 'startImport' => 'siteWideRefusal']],
+    'W16' => ['plugins/cms-importer/includes/class-importer.php' => ['start' => 'siteWideRefusal']],
+    'W17' => ['admin/modules/seo/SeoSuiteModule.php' => ['saveAuditItem' => 'siteWideRefusal'], 'admin/modules/seo/SeoDashboardModule.php' => ['saveAuditItem' => 'siteWideRefusal'], 'core/Services/SEO/PostSeoMetaCsvService.php' => ['importRecords' => 'siteWideRefusal']],
+    'W18' => ['core/Services/Links/LinkReplacer.php' => ['apply' => 'siteWideRefusal']],
+    'W19' => 'nur Verwaltung',
+    'W20' => ['admin/modules/reusable-blocks/ReusableBlocksModule.php' => ['visibleUsages' => 'RightsSubject']],
+    'W21' => ['admin/modules/posts/PostsModule.php' => ['saveMemberDraft' => '->save\\(']],
+    'W22' => 'ohne Konto',
+    'W23' => 'nur Verwaltung',
 ];
 
 T::run('T450-50 Die Suche findet neue Schreibwege', static function (): void {
@@ -271,4 +337,37 @@ T::run('T450-50 Jeder Schreibweg im Quelltext hat eine Behandlung', static funct
     T::check(count($gefunden) > 100, 'Suche liest den Quelltext', (string) count($gefunden));
     T::same([], array_values(array_diff($gefunden, array_keys($bekannt))), 'kein Schreibweg ohne Behandlung');
     T::same([], array_values(array_diff(array_keys($bekannt), $gefunden)), 'keine Zuordnung ohne Fundstelle');
+});
+
+T::run('T461-42 Jeder Schreibweg nennt W1 bis W23, und dort steht die Prüfung des Bereichs', static function (): void {
+    $wurzel = (string) realpath(dirname(__DIR__, 2) . '/CMS');
+    $noetig = [];
+    foreach (array_diff_key(BEHANDLUNG, ['System' => 1, 'andere Tabelle' => 1]) as $dateien) {
+        foreach ($dateien as $datei => $funktionen) {
+            foreach ($funktionen as $funktion) {
+                $noetig[] = "{$datei}::{$funktion}";
+            }
+        }
+    }
+    $genannt = [];
+    foreach (WEGE as $weg => $dateien) {
+        foreach ($dateien as $datei => $funktionen) {
+            foreach ($funktionen as $funktion) {
+                T::check(!isset($genannt["{$datei}::{$funktion}"]), "nur ein Weg: {$datei}::{$funktion}");
+                $genannt["{$datei}::{$funktion}"] = $weg;
+            }
+        }
+    }
+    T::same([], array_values(array_filter($noetig, static fn (string $stelle): bool => !isset($genannt[$stelle]) && !isset($genannt[explode('::', $stelle)[0] . '::*']))), 'kein Schreibweg ohne Nummer');
+    T::same([], array_values(array_filter(array_keys($genannt), static fn (string $stelle): bool => !in_array($stelle, $noetig, true) && !(str_ends_with($stelle, '::*') && array_any($noetig, static fn (string $weg): bool => str_starts_with($weg, substr($stelle, 0, -1)))))), 'keine Nummer ohne Fundstelle');
+    T::same(array_map(static fn (int $nummer): string => 'W' . $nummer, range(1, 23)), array_keys(PRUEFSTELLEN), 'W1 bis W23 vollständig');
+    foreach (array_filter(PRUEFSTELLEN, is_array(...)) as $weg => $dateien) {
+        foreach ($dateien as $datei => $stellen) {
+            $quelltext = (string) file_get_contents($wurzel . '/' . $datei);
+            foreach ($stellen as $funktion => $muster) {
+                $rumpf = preg_match('/^(?: {4}|\t)[a-z ]*function ' . $funktion . '\(.*?^(?: {4}|\t)\}/ms', $quelltext, $treffer) === 1 ? $treffer[0] : '';
+                T::check(preg_match('/' . $muster . '/', $rumpf) === 1, "{$weg} fragt nach dem Bereich: {$datei}::{$funktion}", $rumpf === '' ? 'Funktion fehlt' : $muster);
+            }
+        }
+    }
 });

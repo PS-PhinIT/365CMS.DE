@@ -10,6 +10,7 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Security;
+use CMS\Services\AdminMenu\DelegatedAdminAccess;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\ChangeSource;
@@ -70,6 +71,17 @@ final class TranslationsModule
         return self::ROUTE . '?' . http_build_query(['action' => 'edit', 'type' => $type, 'id' => $id, 'locale' => $locale]);
     }
 
+    /** Öffnet das Konto den Editor des Ausgangstexts? Ohne Administratorrolle fehlen sonst die Links dorthin (4.6.1). */
+    public static function opensSource(string $type): bool
+    {
+        return Auth::instance()->isAdmin() || match ($type) {
+            'post' => DelegatedAdminAccess::opensEditor('posts'),
+            'page' => DelegatedAdminAccess::opensEditor('pages'),
+            'content_entry' => DelegatedAdminAccess::routerAllows(DelegatedAdminAccess::CONTENT_ENTRIES_PAGE),
+            default => false,
+        };
+    }
+
     public static function canManageLocales(): bool
     {
         return Auth::instance()->hasCapability(self::LOCALE_CAPABILITY);
@@ -83,7 +95,7 @@ final class TranslationsModule
      */
     public function editContext(string $type, int $id, string $locale, ?array $form = null, array $posted = [], ?array $result = null): ?array
     {
-        if (!isset(TranslationRepository::TYPES[$type]) || !TranslationEditorService::canEdit($type, $id)
+        if (!isset(TranslationRepository::TYPES[$type]) || !TranslationEditorService::canEdit($type, $id, locale: $locale)
             || ($locale !== 'en' && !TranslationRepository::storesLocale($type, $locale))) {
             return null;
         }
@@ -142,7 +154,7 @@ final class TranslationsModule
                 'values' => $values,
                 'outdated' => $row !== null && !$seoOnly && !TranslationStatusService::matchesSource((string) ($row['source_version'] ?? ''), $entity),
                 'updated_at' => (string) ($row['updated_at'] ?? ''),
-                'can_publish' => $this->editor->canPublish($type, $entity, $this->userId),
+                'can_publish' => $this->editor->canPublish($type, $entity, $this->userId, locale: $locale),
                 'approval' => $seoOnly || $row === null ? null : $this->approvalState($type, $id, $locale, (string) $row['status']),
                 'glossary' => !$seoOnly ? $this->glossaryMatches($entity, $locale) : [],
                 'revisions' => !$seoOnly ? $this->repository->revisions($type, $id, $locale) : [],
@@ -197,7 +209,7 @@ final class TranslationsModule
     {
         return match (true) {
             !TranslationRepository::storesLocale($type, $locale) => ContentDraftService::text('locale_off'),
-            !TranslationEditorService::canEdit($type, $id) => 'Dafür fehlt die Berechtigung.',
+            !TranslationEditorService::canEdit($type, $id, locale: $locale) => 'Dafür fehlt die Berechtigung.',
             default => '',
         };
     }
@@ -208,7 +220,7 @@ final class TranslationsModule
      */
     public function save(string $type, int $id, string $locale, array $post): array
     {
-        if (!TranslationEditorService::canEdit($type, $id)) {
+        if (!TranslationEditorService::canEdit($type, $id, locale: $locale)) {
             return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
         }
         if (self::seoOnly($type, $locale)) {
@@ -370,7 +382,7 @@ final class TranslationsModule
     /** @return array<string, mixed> */
     public function createFromSource(string $type, int $id, string $locale): array
     {
-        if (!TranslationEditorService::canEdit($type, $id)) {
+        if (!TranslationEditorService::canEdit($type, $id, locale: $locale)) {
             return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
         }
         $result = $this->editor->createFromSource($type, $id, $locale, $this->userId);
@@ -465,7 +477,7 @@ final class TranslationsModule
      */
     public function delete(string $type, int $id, string $locale, array $post = []): array
     {
-        if (!TranslationEditorService::canEdit($type, $id)) {
+        if (!TranslationEditorService::canEdit($type, $id, locale: $locale)) {
             return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
         }
         $delete = fn (): array => $this->editor->delete($type, $id, $locale, $this->userId);
@@ -774,7 +786,7 @@ final class TranslationsModule
             if ($done >= self::BATCH_ITEMS || microtime(true) - $started > self::BATCH_SECONDS) {
                 break;
             }
-            if (!TranslationEditorService::canEdit($type, (int) $item['id'])) {
+            if (!TranslationEditorService::canEdit($type, (int) $item['id'], locale: $locale)) {
                 continue;
             }
             try {
@@ -1032,7 +1044,7 @@ final class TranslationsModule
         }
         $export = (new XliffExchangeService())->export($contents, $locale);
         if ($export['count'] === 0) {
-            return 'Dazu gibt es keine Texte.';
+            return $export['locked'] > 0 ? \CMS\Services\Content\Access\RightsText::get('xliff.export_locked') : 'Dazu gibt es keine Texte.';
         }
         AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'translations.xliff.export', 'XLIFF-Datei ausgegeben.', 'content_translations', null, ['type' => $type, 'locale' => $locale, 'contents' => $export['count'], 'user_id' => $this->userId]);
         while (ob_get_level() > 0) {

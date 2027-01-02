@@ -193,11 +193,8 @@ class SubscriptionManager
         // Release-Prüfung 4.1.0 (FUN-410-28): Ein Abo mit wiederkehrender Zahlung beim Anbieter (nicht gekündigt) behält
         // den Zugang bis zu `grace_period_days` über das Laufzeitende hinaus, bis die Verlängerung eintrifft.
         // Gekündigte, erstattete und manuell bzw. per Rechnung bezahlte Abos enden mit `end_date`.
-        $graceDays = $this->getIntSetting('grace_period_days', 3, 0, 365);
-        $graceClause = $graceDays > 0
-            ? "OR (us.provider_subscription_id IS NOT NULL AND us.provider_subscription_id <> '' AND us.cancelled_at IS NULL
-                   AND us.end_date > DATE_SUB(NOW(), INTERVAL {$graceDays} DAY))"
-            : '';
+        // 4.6.1: Dieselbe Bedingung lesen Downloads und Zugriffsregeln (B46-07).
+        $running = Services\Access\Membership::runningSql('us', $this->getIntSetting('grace_period_days', 3, 0, 365));
         $stmt = $this->db->prepare("
             SELECT us.*, sp.*,
                    us.id as subscription_id,
@@ -206,7 +203,7 @@ class SubscriptionManager
             JOIN {$this->db->prefix()}subscription_plans sp ON us.plan_id = sp.id
             WHERE us.user_id = ?
               AND us.status = 'active'
-              AND (us.end_date IS NULL OR us.end_date > NOW() {$graceClause})
+              AND {$running}
             ORDER BY us.created_at DESC
             LIMIT 1
         ");

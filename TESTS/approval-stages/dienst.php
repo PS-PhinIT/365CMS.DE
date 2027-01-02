@@ -153,14 +153,15 @@ Fassung::teil('T451-29 Admin: nur eine Stufe, Rückgabe, Notfall', static functi
     Stufen::richteEin(Stufen::DREI, 'post');
 });
 
-// Jede Spalte steht in einer der beiden Listen: Eine neue verlangt eine Entscheidung.
+// Jede Spalte steht in einer der beiden Listen: Eine neue verlangt eine Entscheidung. `access_rule_id` (v37, 4.6.1) hat ein eigenes Recht zum
+// Lockern und gehört deshalb nicht zum freigegebenen Stand.
 $zaehlt = [
     'post' => ['posts', 'title title_en slug slug_en content content_en excerpt excerpt_en featured_image author_display_name author_display_url post_meta_json category_id meta_title meta_description published_at content_updated_at expires_at',
-        'author_id views allow_comments created_at updated_at planned_at review_due_at expiry_notified_at review_notified_at previous_status trash_slug trash_slug_en trashed_at trashed_by', 'post_template tags custom_fields_json'],
+        'author_id views allow_comments created_at updated_at planned_at review_due_at expiry_notified_at review_notified_at previous_status trash_slug trash_slug_en trashed_at trashed_by access_rule_id', 'post_template tags custom_fields_json'],
     'page' => ['pages', 'title title_en slug slug_en content content_en hide_title show_title_toc featured_image page_meta_json category_id meta_title meta_description published_at content_updated_at expires_at',
-        'author_id excerpt created_at updated_at planned_at review_due_at expiry_notified_at review_notified_at previous_status trash_slug trash_slug_en trashed_at trashed_by', 'page_template custom_fields_json'],
+        'author_id excerpt created_at updated_at planned_at review_due_at expiry_notified_at review_notified_at previous_status trash_slug trash_slug_en trashed_at trashed_by access_rule_id', 'page_template custom_fields_json'],
     'content_entry' => ['content_entries', 'title title_en slug slug_en content content_en excerpt excerpt_en featured_image published_at',
-        'author_id content_type_id created_at updated_at previous_status trash_slug trash_slug_en trashed_at trashed_by', 'custom_fields_json'],
+        'author_id content_type_id created_at updated_at previous_status trash_slug trash_slug_en trashed_at trashed_by access_rule_id', 'custom_fields_json'],
 ];
 foreach ($zaehlt as $art => [$tabelle, $ja, $nein, $formular]) {
     Fassung::teil('T451-30 Was die Freigabe neu beginnt: ' . $art, static function () use ($art, $tabelle, $ja, $nein, $formular, $db, $runs): void {

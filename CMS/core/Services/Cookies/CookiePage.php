@@ -228,7 +228,7 @@ final class CookiePage
         $pages = PageManager::instance();
         foreach ($locales as $locale) {
             $page = $pages->getPageBySlug($slug, $locale);
-            if ($page !== null && in_array((string) ($page['status'] ?? ''), ['published', 'private'], true) && $pages->pageMatchesLocaleAvailability($page, $locale)) {
+            if ($page !== null && ((string) ($page['status'] ?? '') === 'private' || \cms_post_is_publicly_visible($page)) && $pages->pageMatchesLocaleAvailability($page, $locale)) {
                 return self::row('page', (string) ($page['title'] ?? ''), '/admin/pages?action=edit&id=' . (int) $page['id']);
             }
         }

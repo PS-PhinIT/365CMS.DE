@@ -10,6 +10,9 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Releases;
 
 use CMS\Database;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\Approval\ApprovalFingerprint;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\PublishGate;
@@ -59,6 +62,13 @@ abstract class AbstractReleasable implements ReleasableContent
     public function canEdit(array $row, int $userId, ?\Closure $can = null): bool
     {
         return $this->provider->canEdit($row, $userId, $can);
+    }
+
+    /** Bereichsregeln (4.6.1): Darf das Konto den Inhalt oder die Sprachfassung veröffentlichen? Gefragt ist die Rolle von heute. @param array<string, mixed> $row */
+    protected function withinArea(array $row, int $userId): bool
+    {
+        return !RuleFlags::hasAreaRules()
+            || FieldGuard::allows($userId, ContentRights::PUBLISH, ContentDraftService::subject($this->key, $row), $this->key->locale !== '' ? $this->key->locale : ContentRights::MAIN_LOCALE);
     }
 
     public function documents(): array

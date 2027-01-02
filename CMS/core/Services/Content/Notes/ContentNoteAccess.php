@@ -19,6 +19,10 @@ use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Content\Types\ContentTypeRepository;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsSubject;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\ContentEditPermission;
 
 if (!defined('ABSPATH')) {
@@ -49,12 +53,15 @@ final class ContentNoteAccess
         return in_array($type, [ContentWorkflow::TYPE_POST, ContentWorkflow::TYPE_PAGE], true) || ContentTypeRepository::getInstance()->byKey($type) !== null;
     }
 
-    /** Was darf eine Rolle an Inhalten dieses Typs und dieser Sprache? */
-    public function level(string $role, string $type, string $locale): int
+    /**
+     * Was darf eine Rolle an Inhalten dieses Typs und dieser Sprache? Mit Bereichsregeln (4.6.1) und einem Inhalt: ob er für alle Konten der
+     * Rolle, nur für seinen Autor oder für niemanden im Bereich liegt. Ohne Inhalt: was die Rolle irgendwo darf.
+     */
+    public function level(string $role, string $type, string $locale, ?RightsSubject $subject = null): int
     {
         $can = fn (string $capability): bool => ($this->roleCan)($role, $capability);
         if ($type === ContentWorkflow::TYPE_POST || $type === ContentWorkflow::TYPE_PAGE) {
-            $level = ContentEditPermission::canEdit($type, 0, 0, $can) ? self::ALL : (ContentEditPermission::canEditAnyOfType($type, $can) ? self::OWN : self::NONE);
+            $level = $can($type === ContentWorkflow::TYPE_POST ? 'edit_all_posts' : 'manage_pages') ? self::ALL : (ContentEditPermission::canEditAnyOfType($type, $can) ? self::OWN : self::NONE);
         } else {
             $definition = ContentTypeRepository::getInstance()->byKey($type);
             $level = match (true) {
@@ -65,12 +72,41 @@ final class ContentNoteAccess
             };
         }
 
-        return in_array($locale, self::MAIN_LOCALES, true) || ($level === self::ALL && $can('manage_translations')) ? $level : self::NONE;
+        $level = in_array($locale, self::MAIN_LOCALES, true) || ($level === self::ALL && $can('manage_translations')) ? $level : self::NONE;
+
+        return $level === self::NONE ? $level : min($level, $this->areaLevel($role, $type, $subject, $can));
     }
 
-    public function canOpen(string $role, int $userId, string $type, string $locale, int $contentAuthorId): bool
+    /** Umfang nach den Bereichsregeln der Rolle. Notizen gehören zum Bearbeiten; die Sprache der Regel begrenzt nur das Schreiben am Inhalt. */
+    private function areaLevel(string $role, string $type, ?RightsSubject $subject, \Closure $can): int
     {
-        $level = $this->level($role, $type, $locale);
+        $actor = RightsActor::forRole($role, 0, $can);
+        if (!ContentRights::restricts($actor, $type)) {
+            return self::ALL;
+        }
+        if ($subject === null) {
+            return match (true) {
+                ContentRights::allowsAny($actor, ContentRights::EDIT, $type) => self::ALL,
+                // Ein angenommenes Konto: Erlaubt eine Regel eigene Inhalte?
+                ContentRights::allowsAny(RightsActor::forRole($role, PHP_INT_MAX, $can), ContentRights::EDIT, $type) => self::OWN,
+                default => self::NONE,
+            };
+        }
+
+        return match (true) {
+            ContentRights::withinRules($actor, ContentRights::EDIT, $subject)->allowed => self::ALL,
+            $subject->authorId > 0 && ContentRights::withinRules(RightsActor::forRole($role, $subject->authorId, $can), ContentRights::EDIT, $subject)->allowed => self::OWN,
+            default => self::NONE,
+        };
+    }
+
+    /** @param RightsSubject|null $subject der Inhalt (seit 4.6.1); ohne ihn öffnet eine Rolle mit Bereichsregeln nichts */
+    public function canOpen(string $role, int $userId, string $type, string $locale, int $contentAuthorId, ?RightsSubject $subject = null): bool
+    {
+        if ($subject === null && ContentRights::restricts(RightsActor::forRole($role, $userId), $type)) {
+            return false;
+        }
+        $level = $this->level($role, $type, $locale, $subject);
 
         return $userId > 0 && ($level === self::ALL || ($level === self::OWN && $contentAuthorId === $userId));
     }
@@ -78,7 +114,7 @@ final class ContentNoteAccess
     /**
      * Inhalt, zu dem Notizen gehören können; null, wenn es ihn oder die Sprachfassung nicht gibt oder er im Papierkorb liegt.
      *
-     * @return array{type: string, id: int, locale: string, title: string, author_id: int, status: string}|null
+     * @return array{type: string, id: int, locale: string, title: string, author_id: int, status: string, subject: RightsSubject}|null
      */
     public function content(string $type, int $id, string $locale): ?array
     {
@@ -88,7 +124,7 @@ final class ContentNoteAccess
         $definition = ContentTypeRepository::getInstance()->byKey($type);
         $table = ContentWorkflow::TYPE_POST === $type ? 'posts' : (ContentWorkflow::TYPE_PAGE === $type ? 'pages' : 'content_entries');
         $row = $this->db->get_row(
-            "SELECT title, author_id, status FROM {$this->db->getPrefix()}{$table} WHERE id = ?" . ($table === 'content_entries' ? ' AND content_type_id = ' . (int) $definition?->id : ''),
+            'SELECT id, title, author_id, status, ' . ($table === 'content_entries' ? 'content_type_id' : 'category_id') . " FROM {$this->db->getPrefix()}{$table} WHERE id = ?" . ($table === 'content_entries' ? ' AND content_type_id = ' . (int) $definition?->id : ''),
             [$id]
         );
         if ($row === null || $row === false || (string) $row->status === ContentStatus::TRASH) {
@@ -103,7 +139,8 @@ final class ContentNoteAccess
             $title = trim((string) ($translation['title'] ?? '')) ?: $title;
         }
 
-        return ['type' => $type, 'id' => $id, 'locale' => $locale, 'title' => $title, 'author_id' => (int) $row->author_id, 'status' => (string) $row->status];
+        return ['type' => $type, 'id' => $id, 'locale' => $locale, 'title' => $title, 'author_id' => (int) $row->author_id, 'status' => (string) $row->status,
+            'subject' => RightsSubject::ofRow($type, $row)];
     }
 
     /**
@@ -119,12 +156,13 @@ final class ContentNoteAccess
         if ($userIds === []) {
             return [];
         }
+        $subject = self::subject($content);
         $readers = [];
         foreach ($this->db->get_results(
             "SELECT id, username, display_name, email, role FROM {$this->db->getPrefix()}users WHERE status = 'active' AND id IN (" . implode(', ', array_fill(0, count($userIds), '?')) . ')',
             $userIds
         ) ?: [] as $user) {
-            if ($this->canOpen((string) $user->role, (int) $user->id, $content['type'], $content['locale'], $content['author_id'])) {
+            if ($this->canOpen((string) $user->role, (int) $user->id, $content['type'], $content['locale'], $content['author_id'], $subject)) {
                 $readers[(int) $user->id] = ['id' => (int) $user->id, 'name' => self::name((string) $user->display_name, (string) $user->username, (int) $user->id), 'email' => (string) $user->email, 'role' => (string) $user->role];
             }
         }
@@ -145,9 +183,10 @@ final class ContentNoteAccess
             return [];
         }
         $prefix = $this->db->getPrefix();
+        $subject = self::subject($content);
         $all = $own = [];
         foreach ($this->db->get_col("SELECT DISTINCT role FROM {$prefix}users WHERE status = 'active'") ?: [] as $role) {
-            match ($this->level((string) $role, $content['type'], $content['locale'])) {
+            match ($this->level((string) $role, $content['type'], $content['locale'], $subject)) {
                 self::ALL => $all[] = (string) $role,
                 self::OWN => $own[] = (string) $role,
                 default => null,
@@ -178,6 +217,16 @@ final class ContentNoteAccess
         }
 
         return $people;
+    }
+
+    /**
+     * Inhalt für die Bereichsregeln, aus content() oder nachgelesen.
+     *
+     * @param array<string, mixed> $content
+     */
+    private static function subject(array $content): ?RightsSubject
+    {
+        return $content['subject'] ?? (RuleFlags::hasAreaRules() ? RightsSubject::load((string) $content['type'], (int) ($content['id'] ?? 0)) : null);
     }
 
     /** Anzeigename ohne Mailadresse; gelöschte und namenlose Konten heißen neutral. */

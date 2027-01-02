@@ -10,6 +10,10 @@ declare(strict_types=1);
 namespace CMS\Services\Accessibility;
 
 use CMS\Database;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsScope;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\ContentEditPermission;
 
@@ -48,21 +52,35 @@ final readonly class AccessibilityScope
         $prefix = $db->getPrefix();
         $parts = [];
         $params = [];
-        if (ContentEditPermission::canEdit(ContentEditPermission::TYPE_POST, 0, $userId, $can)) {
+        // 4.6.1: Hat die Rolle Bereichsregeln, gehören nur die Inhalte ihres Bereichs dazu.
+        $actor = RuleFlags::hasAreaRules() ? RightsActor::forUser($userId, $can(...)) : null;
+        $add = static function (string $source, string $table, RightsScope $scope) use (&$parts, &$params, $prefix): void {
+            if (!$scope->isEmpty()) {
+                $parts[] = "(c.source_type = '{$source}' AND EXISTS (SELECT 1 FROM {$prefix}{$table} a WHERE a.id = c.source_id AND {$scope->sql}))";
+                array_push($params, ...$scope->params);
+            }
+        };
+        if ($actor !== null && ContentRights::restricts($actor, ContentEditPermission::TYPE_POST)) {
+            $add('post', 'posts', RightsScope::forType($actor, ContentRights::EDIT, ContentEditPermission::TYPE_POST, 'a'));
+        } elseif ($can('edit_all_posts')) {
             $parts[] = "c.source_type = 'post'";
         } elseif (ContentEditPermission::canEditAnyOfType(ContentEditPermission::TYPE_POST, $can) && $userId > 0) {
             $parts[] = "(c.source_type = 'post' AND EXISTS (SELECT 1 FROM {$prefix}posts p WHERE p.id = c.source_id AND p.author_id = ?))";
             $params[] = $userId;
         }
         foreach (self::CAPABILITIES as $type => $capability) {
-            if ($can($capability)) {
+            if ($type === ContentEditPermission::TYPE_PAGE && $actor !== null && ContentRights::restricts($actor, $type)) {
+                $add('page', 'pages', RightsScope::forType($actor, ContentRights::EDIT, $type, 'a'));
+            } elseif ($can($capability)) {
                 $parts[] = "c.source_type = '{$type}'";
             }
         }
         $all = [];
         $own = [];
         foreach ((new ContentTypeRepository($db))->all() as $type) {
-            if ($can($type->manageCapability())) {
+            if ($actor !== null && ContentRights::restricts($actor, $type->key)) {
+                $add('content_entry', 'content_entries', RightsScope::forType($actor, ContentRights::EDIT, $type->key, 'a'));
+            } elseif ($can($type->manageCapability())) {
                 $all[] = $type->id;
             } elseif ($userId > 0 && $can($type->editCapability())) {
                 $own[] = $type->id;

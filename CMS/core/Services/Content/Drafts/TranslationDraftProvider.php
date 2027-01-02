@@ -14,6 +14,8 @@ namespace CMS\Services\Content\Drafts;
 use CMS\Database;
 use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGuard;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\TranslationEditorService;
@@ -303,13 +305,15 @@ final class TranslationDraftProvider extends AbstractDraftProvider
 
     public function canEdit(array $row, int $userId, ?\Closure $can = null): bool
     {
-        return $userId > 0 && TranslationEditorService::canEdit($this->key->type, $this->key->id, $can);
+        return $userId > 0 && TranslationEditorService::canEdit($this->key->type, $this->key->id, $can)
+            && FieldGuard::allows($userId, ContentRights::EDIT, ContentDraftService::subject($this->key, $row), $this->key->locale);
     }
 
     public function canPublish(array $row, int $userId, ?\Closure $can = null): bool
     {
         // Wie beim direkten Speichern: Eine öffentliche Fassung ändert nur, wer veröffentlichen darf.
         return $this->canEdit($row, $userId, $can)
+            && FieldGuard::allows($userId, ContentRights::PUBLISH, ContentDraftService::subject($this->key, $row), $this->key->locale)
             && (($row['status'] ?? '') !== TranslationRepository::PUBLISHED || $this->editor->canPublish($this->key->type, (array) ($row['entity'] ?? []), $userId, $can));
     }
 
@@ -348,7 +352,7 @@ final class TranslationDraftProvider extends AbstractDraftProvider
             return null;
         }
         // Bei einer veröffentlichten Fassung hat `canPublish()` das Recht schon geprüft; einreichen darf sie auch, wer es nicht hat.
-        if (($values['existing']['status'] ?? '') !== TranslationRepository::PUBLISHED && !$this->editor->canPublish($change->key->type, $values['entity'], $values['user_id'])) {
+        if (($values['existing']['status'] ?? '') !== TranslationRepository::PUBLISHED && !$this->editor->canPublish($change->key->type, $values['entity'], $values['user_id'], locale: $change->key->locale)) {
             return ['success' => false, 'error' => ContentDraftService::text('publish_forbidden')];
         }
 

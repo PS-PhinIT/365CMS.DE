@@ -15,6 +15,7 @@ use CMS\Database;
 use CMS\Router;
 use CMS\Security;
 use CMS\Services;
+use CMS\Services\Content\Access\RightsScope;
 use CMS\Version;
 
 if (!defined('ABSPATH')) {
@@ -351,6 +352,12 @@ final class ApiRouter
             $like = '%' . \cms_escape_like($search) . '%';
             array_push($params, $like, $like, $like, $like);
         }
+        // 4.6.1: dieselbe Menge wie die Liste der Beiträge
+        $scope = RightsScope::visible('post', 'p');
+        if (!$scope->isUnrestricted()) {
+            $where[] = $scope->sql;
+            array_push($params, ...$scope->params);
+        }
         $whereStr = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 
         $total = (int)$db->get_var("SELECT COUNT(*) FROM {$postsFrom} {$whereStr}", $params);
@@ -463,6 +470,11 @@ final class ApiRouter
             $where[] = '(p.title LIKE ? OR p.title_en LIKE ? OR p.slug LIKE ? OR p.slug_en LIKE ?)';
             $like = '%' . \cms_escape_like($search) . '%';
             array_push($params, $like, $like, $like, $like);
+        }
+        $scope = RightsScope::visible('page', 'p');
+        if (!$scope->isUnrestricted()) {
+            $where[] = $scope->sql;
+            array_push($params, ...$scope->params);
         }
         $whereStr = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 

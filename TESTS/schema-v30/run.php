@@ -31,7 +31,7 @@ T::run('Definitionen', static function () use ($queries, $source): void {
     T::check(version_compare(substr(SchemaManager::SCHEMA_VERSION, 1), '30', '>='), 'Marke ist mindestens v30');
     T::same(SchemaManager::SCHEMA_VERSION, \CMS\MigrationManager::SCHEMA_VERSION, 'MigrationManager nennt dieselbe Marke');
     // Seit 4.5.0 (v31) folgt content_drafts (Suite schema-v31), seit 4.5.1 (v32) sieben Tabellen (Suite schema-v32).
-    $after = count(SchemaManager::FEATURE_TABLES_V31) + count(SchemaManager::FEATURE_TABLES_V32) + count(SchemaManager::FEATURE_TABLES_V33) + count(SchemaManager::FEATURE_TABLES_V34) + count(SchemaManager::FEATURE_TABLES_V35);
+    $after = count(SchemaManager::FEATURE_TABLES_V31) + count(SchemaManager::FEATURE_TABLES_V32) + count(SchemaManager::FEATURE_TABLES_V33) + count(SchemaManager::FEATURE_TABLES_V34) + count(SchemaManager::FEATURE_TABLES_V35) + count(SchemaManager::FEATURE_TABLES_V37);
     T::same(['custom_field_groups', 'custom_fields', 'content_types', 'content_entries', 'content_entry_revisions', 'content_translations', 'content_translation_revisions', 'link_targets', 'link_usages', 'content_edit_locks', 'api_clients', 'api_client_usage'], SchemaManager::FEATURE_TABLES_V30, 'zwölf neue Tabellen');
     T::same(133 + $after, count($queries), '133 Tabellendefinitionen bis v30 (121 bis v29 + 12), dazu die späterer Versionen');
     T::same(SchemaManager::FEATURE_TABLES_V30, array_slice(array_keys($queries), -12 - $after, 12), 'Definitionen stehen hinter v29 und vor v31');

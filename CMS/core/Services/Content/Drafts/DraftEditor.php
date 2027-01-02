@@ -13,6 +13,8 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Drafts;
 
 use CMS\Database;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentLock;
@@ -167,7 +169,7 @@ final class DraftEditor
             'fields' => $compared['fields'] ?? [],
             'changes' => array_column(self::named($compared['units'] ?? []), 'label', 'name'),
             'can_publish' => $provider->canPublish($row, $userId),
-            'held' => $this->drafts->isHeld($key, $userId, $provider, $row),
+            'held' => $this->drafts->heldByGate($key, $userId, $provider, $row) || $this->drafts->heldByRules($key, $userId, $provider, $row) === 'all',
             'live' => ContentDraftService::audience($row) === 'public',
             'scheduled' => ContentDraftService::audience($row) === 'scheduled',
             'expired' => !ContentStatus::isPublishing($status),
@@ -487,7 +489,8 @@ final class DraftEditor
             return $refused;
         }
         // Freigabepflicht: Auch „Aktualisieren“ aus einem älteren Fenster landet dann in der Arbeitsfassung.
-        $held = !$toDraft && $provider !== null && $row !== null && $this->drafts->isHeld($key, $userId, $provider, $row);
+        $rules = !$toDraft && $provider !== null && $row !== null ? $this->drafts->heldByRules($key, $userId, $provider, $row) : '';
+        $held = $rules === 'all' || (!$toDraft && $provider !== null && $row !== null && $this->drafts->heldByGate($key, $userId, $provider, $row));
         $toDraft = $toDraft || $held;
         // Zeile und veröffentlichter Stand werden hier einmal gelesen und danach nur noch unter der Sperre.
         $published = null;
@@ -503,7 +506,8 @@ final class DraftEditor
             if ($draft?->status === ContentDraft::STATUS_PENDING) {
                 return ['success' => false, 'code' => ContentDraftService::CODE_REVIEW, 'type' => 'warning', 'error' => ContentDraftService::text('publish_pending')];
             }
-            if ($draft === null) {
+            // 4.6.1: Darf die Rolle nur eine Sprache veröffentlichen, entscheidet erst die Arbeitsfassung, welche sich ändert.
+            if ($draft === null && $rules === '') {
                 return $this->saveDirect($key, $post, $form, $userId, $direct, $row);
             }
         }
@@ -533,7 +537,7 @@ final class DraftEditor
     private function withFieldQuestions(DraftProvider $provider, DraftKey $key, array $refused, array $post, int $userId): array
     {
         [$current, $published] = $this->currentFields($provider, $key, $userId);
-        $input = $provider->formFields(array_diff_key($post, array_flip(self::FORM_FIELDS)));
+        $input = $this->writable($provider, $key, $provider->row($key), $userId, $provider->formFields(array_diff_key($post, array_flip(self::FORM_FIELDS))), $current);
         [$fields, $read] = $this->answered($provider, $key, $post, $current, $input, $this->lastRead($key, $post)[1]);
         $merged = DraftFields::mergeRead($provider, $key, DraftFields::units($provider, self::editedLocale($key, $post)), $current, $provider->completeInput($fields, $current), $read, $published, $this->own($key, $userId));
 
@@ -648,7 +652,7 @@ final class DraftEditor
         if ($provider === null || $published === null) {
             return $direct($form);
         }
-        $input = $provider->completeInput($provider->formFields($form), $published);
+        $input = $provider->completeInput($this->writable($provider, $key, $row, $userId, $provider->formFields($form), $published), $published);
         [$fields, $read] = $this->answered($provider, $key, $post, $published, $input, $this->lastRead($key, $post)[1]);
         $units = array_filter(DraftFields::units($provider, $locale), static fn (array $unit): bool => array_intersect_key(array_flip($unit['fields']), $published) !== []);
         $merged = DraftFields::mergeRead($provider, $key, $units, $published, $fields, $read, $published);
@@ -672,6 +676,19 @@ final class DraftEditor
         }
 
         return $direct($form);
+    }
+
+    /**
+     * Eingaben ohne Felder, die das Konto nur lesen darf (4.6.1): Dazu stellt das CMS keine Rückfrage.
+     *
+     * @param array<string, mixed>|null $row
+     * @param array<string, mixed> $fields
+     * @param array<string, mixed> $stored
+     * @return array<string, mixed>
+     */
+    private function writable(DraftProvider $provider, DraftKey $key, ?array $row, int $userId, array $fields, array $stored): array
+    {
+        return ($row !== null ? $this->drafts->guard($provider, $key, $row, $userId) : null)?->strip($provider, $fields, $stored) ?? $fields;
     }
 
     /**
@@ -732,6 +749,8 @@ final class DraftEditor
             return ['success' => false, 'code' => ContentDraftService::CODE_UNAVAILABLE, 'error' => ContentDraftService::text('unavailable')];
         }
         $input = $fields = $provider->formFields(array_diff_key($post, array_flip(self::FORM_FIELDS)));
+        $row = RuleFlags::hasAreaRules() ? $provider->row($key) : null;
+        $fields = ($row !== null ? $this->drafts->guard($provider, $key, $row, $userId) : null)?->onlySent($fields, $post) ?? $fields;
         $current = $this->currentFields($provider, $key, $userId, $published)[0];
         [$known, $read] = $this->lastRead($key, $post);
         [$fields, $read] = $this->answered($provider, $key, $post, $current, $fields, $read, $autosave);
@@ -904,6 +923,9 @@ final class DraftEditor
             return self::kept(['success' => false, 'code' => self::CODE_UNSEEN, 'type' => 'warning', 'error' => ContentDraftService::text('unseen', ContentDraftService::unitLabels($stored['unseen'], $key->type))]);
         }
         $result = $this->drafts->publish($key, $userId, $draft->version, null, $controls);
+        if ($result['success'] && ($stored['locked_notice'] ?? '') !== '') {
+            $result['message'] = $result['message'] . ' ' . $stored['locked_notice'];
+        }
 
         return ($result['success'] ? $result : self::kept($result)) + ['id' => $key->id];
     }
@@ -928,7 +950,14 @@ final class DraftEditor
         $provider = $this->provider($key);
         $row ??= $provider?->row($key);
 
-        return $provider === null || $row === null || $provider->canEdit($row, $userId) ? null : ['success' => false, 'code' => ContentDraftService::CODE_FORBIDDEN, 'error' => ContentDraftService::text('forbidden')];
+        if ($provider === null || ($row !== null && $provider->canEdit($row, $userId))) {
+            return null;
+        }
+        if (FieldGuard::outOfReach($userId, $key->type, $key->id)) {
+            return ['code' => ContentDraftService::CODE_UNAVAILABLE] + FieldGuard::unreachable();
+        }
+
+        return $row === null ? null : ['success' => false, 'code' => ContentDraftService::CODE_FORBIDDEN, 'error' => ContentDraftService::text('forbidden')];
     }
 
     /**
@@ -1001,6 +1030,11 @@ final class DraftEditor
         [$step, $locale] = explode(':', self::text($post, self::FIELD_WORKFLOW)) + [1 => ''];
         $provider = $this->drafts->available() ? $this->provider($key) : null;
         $row = $provider?->row($key);
+        // Fehlt der Inhalt oder liegt er außerhalb des Bereichs, antworten alle Schritte gleich, auch ohne passende Version.
+        $unreachable = $provider !== null ? $this->forbidden($key, $userId, $row) : null;
+        if ($unreachable !== null && $unreachable['code'] === ContentDraftService::CODE_UNAVAILABLE) {
+            return ['draft_step' => $step] + $unreachable;
+        }
         $refused = match (true) {
             $provider === null || $row === null || $provider->workflowType($row) === '' => 'review_unavailable',
             !in_array($step, self::WORKFLOW_STEPS, true) => 'failed',
@@ -1059,7 +1093,7 @@ final class DraftEditor
             return false;
         }
         [$current] = $this->currentFields($provider, $key, $userId);
-        $input = $provider->completeInput($provider->formFields(array_diff_key($post, array_flip(self::FORM_FIELDS))), $current);
+        $input = $provider->completeInput($this->writable($provider, $key, $row, $userId, $provider->formFields(array_diff_key($post, array_flip(self::FORM_FIELDS))), $current), $current);
         $read = $this->lastRead($key, $post)[1];
         foreach (DraftFields::units($provider, self::editedLocale($key, $post)) as $name => $unit) {
             if (array_intersect_key($input, array_flip($unit['fields'])) === []) {
@@ -1098,7 +1132,7 @@ final class DraftEditor
         }
         $result = $this->drafts->submit($key, $userId, $draft->version, self::text($post, self::FIELD_COMMENT));
 
-        return $result['success'] ? $result + ['details' => [...$provider->notes($draft->fields), ...($controls['changed'] !== [] ? [ContentDraftService::text('note_controls')] : [])]] : $this->keptUnsubmitted($key, $post, $userId, $typed, $result);
+        return $result['success'] ? $result + ['details' => [...$provider->notes($draft->fields), ...($controls['changed'] !== [] ? [ContentDraftService::text('note_controls')] : []), ...array_filter([$stored['locked_notice'] ?? ''])]] : $this->keptUnsubmitted($key, $post, $userId, $typed, $result);
     }
 
     /**
@@ -1400,7 +1434,7 @@ final class DraftEditor
                 $result['draft_removed'] => ContentDraftService::text('revision_removed'),
                 default => (string) $result['message'],
             },
-            'details' => [...$notes, ...(!empty($result['withdrawn']) ? [ContentDraftService::text('saved_withdrawn')] : [])],
+            'details' => [...$notes, ...($result['draft'] !== null || $result['draft_removed'] ? array_filter([$result['locked_notice'] ?? '']) : []), ...(!empty($result['withdrawn']) ? [ContentDraftService::text('saved_withdrawn')] : [])],
         ];
     }
 

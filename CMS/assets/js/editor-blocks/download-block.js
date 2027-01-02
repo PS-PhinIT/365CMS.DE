@@ -460,7 +460,10 @@
                     link.href = item.edit_url;
                     link.target = '_blank';
                     link.rel = 'noopener';
-                    uploadStatus.appendChild(link);
+                    // Ohne Zugang zur Download-Verwaltung liefert der Server keine Adresse.
+                    if (item.edit_url) {
+                        uploadStatus.appendChild(link);
+                    }
                     // Ausgefüllte Eigenschaften im Block anzeigen.
                     self.data.options.showProperties = (Array.isArray(item.property_keys) ? item.property_keys : []).slice(0, 20);
                     self.known[item.id] = item;

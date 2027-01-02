@@ -16,6 +16,10 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGroups;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RightsSubject;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\ContentExpiryService;
@@ -23,14 +27,17 @@ use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftFields;
 use CMS\Services\Content\Drafts\DraftKey;
+use CMS\Services\Content\Drafts\EntryDraftProvider;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\ContentMediaPlacementService;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJs\EditorJsSanitizer;
+use CMS\Services\Media\TemporaryUploads;
 use CMS\Services\PostRevisionService;
 use CMS\Services\RedirectService;
 use CMS\Slug;
@@ -110,7 +117,7 @@ final class ContentEntryService
         return Auth::instance()->hasCapability($type->manageCapability());
     }
 
-    /** Darf das Konto die Liste öffnen und neue Einträge anlegen? */
+    /** Darf das Konto die Liste öffnen und neue Einträge anlegen? Ob die Bereichsregeln das Anlegen erlauben, prüft das Speichern (4.6.1). */
     public static function canCreate(ContentTypeDefinition $type): bool
     {
         return self::canManage($type) || Auth::instance()->hasCapability($type->editCapability());
@@ -119,8 +126,9 @@ final class ContentEntryService
     /** @param array<string, mixed> $entry */
     public static function canEdit(ContentTypeDefinition $type, array $entry, int $userId): bool
     {
-        return self::canManage($type)
-            || ($userId > 0 && (int) ($entry['author_id'] ?? 0) === $userId && Auth::instance()->hasCapability($type->editCapability()));
+        return (self::canManage($type)
+            || ($userId > 0 && (int) ($entry['author_id'] ?? 0) === $userId && Auth::instance()->hasCapability($type->editCapability())))
+            && FieldGuard::allows($userId, ContentRights::EDIT, RightsSubject::ofRow($type->key, $entry + ['author_id' => 0]));
     }
 
     // ── Speichern ───────────────────────────────────────────────────────────
@@ -152,7 +160,18 @@ final class ContentEntryService
             // Freigabepflicht (4.5.0): Ohne Freigaberecht kommt die Eingabe in die Arbeitsfassung.
             return $drafts->hold($key, $drafts->providerFor($key)?->formFields($post) ?? [], $userId, '', $post);
         }
-        $change = $this->clean($type, $existing, $post, $userId);
+        // Feldschutz (4.6.1); null ohne Bereichsregeln für die Rolle.
+        $guard = FieldGuard::of($userId, $existing !== null ? RightsSubject::ofRow($type->key, $existing) : RightsSubject::draft($type->key, $userId));
+        if ($guard !== null) {
+            $refused = $existing !== null ? null : $guard->createRefusal();
+            if ($refused !== null) {
+                return FieldGuard::allows($userId, ContentRights::CREATE, RightsSubject::draft($type->key, $userId)) ? $refused : self::error('Dafür fehlt die Berechtigung.');
+            }
+            $provider = (new EntryDraftProvider($this->db))->forType($type);
+            $stored = $provider->columnFields((array) $existing);
+            $post = $guard->protect($provider, $post, $stored, $provider->controls((array) $existing), array_keys($stored));
+        }
+        $change = $this->clean($type, $existing, $post, $userId, guard: $guard);
         if ($change['error'] !== null) {
             return self::error($change['error']);
         }
@@ -160,6 +179,10 @@ final class ContentEntryService
         $inRelease = ReleaseService::getInstance()->saveRefusal($type->key, $id, (string) ($existing['status'] ?? ''), $existing['published_at'] ?? null, (string) $change['values']['status'], $change['values']['published_at'] ?? null);
         if ($inRelease !== null) {
             return self::error($inRelease);
+        }
+        if ($existing !== null && (string) $guard?->notice() !== '' && array_intersect_key($existing, $change['values']) == $change['values']) {
+            // Nur Gesperrtes geändert: nichts schreiben, auch keine Version.
+            return ['message' => $guard->withNotice('Eintrag gespeichert.')] + self::answer($change, null);
         }
         $change = $this->prepare($type, $change);
         try {
@@ -174,8 +197,9 @@ final class ContentEntryService
                 : 'Speichern fehlgeschlagen. Bitte erneut versuchen.');
         }
         $action = $this->announce($type, $change);
+        $answer = self::answer($change, $action);
 
-        return self::answer($change, $action);
+        return $guard !== null ? ['message' => $guard->withNotice($answer['message'])] + $answer : $answer;
     }
 
     /**
@@ -209,10 +233,11 @@ final class ContentEntryService
      * @param bool $fieldsOnly nur Felder der Arbeitsfassung: Status und Termin bleiben, Pflichtfelder prüft erst die Veröffentlichung
      * @param array<string, mixed>|null $draft bisherige Werte der Arbeitsfassung, wenn die Eingaben zu einer gehören: Was darin schon
      *        geprüft ist, bleibt, auch eigene Felder anderer Rollen und Blöcke, deren Plugin gerade fehlt
+     * @param FieldGuard|null $guard Feldschutz (4.6.1), wenn `$post` daraus kommt: Gesperrte Spalten bleiben, wie sie sind
      * @return array{error:?string, id:int, existing:?array<string, mixed>, values:array<string, mixed>, slug:string, approved_status:string,
      *     can_publish:bool, downgraded:bool, private_held:bool, fields_only:bool, image_sent:bool, post:array<string, mixed>, user_id:int, relocate:bool}
      */
-    public function clean(ContentTypeDefinition $type, ?array $existing, array $post, int $userId, bool $fieldsOnly = false, ?array $draft = null): array
+    public function clean(ContentTypeDefinition $type, ?array $existing, array $post, int $userId, bool $fieldsOnly = false, ?array $draft = null, ?FieldGuard $guard = null): array
     {
         $id = (int) ($existing['id'] ?? 0);
         $currentStatus = (string) ($existing['status'] ?? '');
@@ -266,7 +291,7 @@ final class ContentEntryService
                 (int) ($existing['author_id'] ?? $userId),
                 null,
                 $currentStatus === ContentStatus::PENDING ? $workflow->lastSubmitterId($type->key, $id) : 0
-            );
+            ) && ($guard === null || $guard->publishes());
             // Geplant heißt freigegeben, aber noch nicht erschienen: Ohne Freigaberecht verlangt jede Änderung eine neue Freigabe.
             $approvedStatus = $currentStatus === ContentStatus::PUBLISHED && self::isScheduled($existing ?? []) ? ContentStatus::DRAFT : $currentStatus;
             $decision = ContentWorkflow::resolveSaveStatus($requested, $approvedStatus, $canPublish, $type->key);
@@ -306,6 +331,10 @@ final class ContentEntryService
             'custom_fields_json' => $customFields['json'],
             'published_at' => $publishedAt['value'] ?? ($decision['status'] === ContentStatus::PUBLISHED ? date('Y-m-d H:i:s') : null),
         ];
+        if ($guard !== null && $existing !== null) {
+            $values = FieldGuard::keepNull($guard->restoreColumns($values, $existing), $existing);
+            $slug = (string) $values['slug'];
+        }
 
         return [
             'error' => null, 'id' => $id, 'existing' => $existing, 'values' => $values, 'slug' => $slug, 'approved_status' => $approvedStatus,
@@ -330,9 +359,10 @@ final class ContentEntryService
         $post = $change['post'];
         try {
             $placement = ContentMediaPlacementService::getInstance();
-            // Nur Administratoren laden nach pages/temp/ hoch (EditorJsMediaPolicy). Für andere Konten stünde dort höchstens das Bild
+            // Andere Konten verschieben nur, was sie selbst hochgeladen haben (4.6.1). Sonst stünde dort höchstens das Bild
             // eines noch nicht gespeicherten Entwurfs einer anderen Person (4.4.6). `relocate` setzt die Arbeitsfassung, die das schon beim Eintragen prüft.
-            $mayRelocate = $change['relocate'] || Auth::instance()->isAdmin();
+            $mayRelocate = $change['relocate'] || Auth::instance()->isAdmin()
+                || array_all($placement->temporaryFiles([$values['content'], $values['content_en'], $values['featured_image'], $post['featured_image_temp_path'] ?? ''], 'page'), TemporaryUploads::mayUse(...));
             if ($mayRelocate && $type->hasContent) {
                 [$values['content'], $values['content_en']] = array_map(
                     static fn (string $value): ?string => $value !== '' ? $value : null,
@@ -470,11 +500,34 @@ final class ContentEntryService
         $drafts = ContentDraftService::getInstance();
         if ($drafts->isHeld($key, $userId)) {
             // Freigabepflicht (4.5.0): Die Fassung kommt in die Arbeitsfassung.
-            return $drafts->hold($key, self::revisionFields($revision, $drafts->providerFor($key)?->currentFields($key) ?? []), $userId);
+            $shown = FieldGuard::restrictedActor($userId, $type->key) !== null ? (new DraftEditor())->fields($key, $userId) : null;
+            [$fields, $notes] = $this->restorable($type, $entry, $revision, $shown ?? $drafts->providerFor($key)?->currentFields($key) ?? [], $userId);
+            $held = $drafts->hold($key, $fields, $userId);
+
+            return $held['success'] && $notes !== [] ? ['message' => trim(($held['message'] ?? '') . ' ' . implode(' ', $notes))] + $held : $held;
         }
 
-        $this->revisions->record($entry, PostRevisionService::TYPE_BASELINE, $userId);
         $values = array_intersect_key($revision, array_flip(ContentEntryRevisions::FIELDS));
+        $notice = '';
+        $guard = FieldGuard::of($userId, RightsSubject::ofRow($type->key, $entry));
+        if ($guard !== null) {
+            // Was die Rolle nicht schreiben darf, bleibt auf dem heutigen Stand; die Meldung nennt es.
+            $provider = (new EntryDraftProvider($this->db))->forType($type);
+            $shown = $provider->columnFields($entry);
+            $guard->restorable($provider, self::revisionFields($revision, $shown) + array_map(strval(...), array_intersect_key($values, ['slug' => 1, 'slug_en' => 1])), $shown, $userId);
+            foreach ($values as $column => $value) {
+                $values[$column] = match (true) {
+                    $column === CustomFieldService::COLUMN => $guard->mergeCustom($entry[$column] ?? null, $value),
+                    $guard->writesGroup(FieldGroups::column($column), FieldGroups::locale($column)) => $value,
+                    default => $entry[$column] ?? null,
+                };
+            }
+            $notice = $guard->notice();
+            if ($notice !== '' && array_intersect_key($entry, $values) == $values) {
+                return ['success' => true, 'message' => $notice];
+            }
+        }
+        $this->revisions->record($entry, PostRevisionService::TYPE_BASELINE, $userId);
         $kept = [];
         foreach (['slug' => false, 'slug_en' => true] as $column => $english) {
             $slug = (string) ($values[$column] ?? '');
@@ -501,7 +554,27 @@ final class ContentEntryService
         Hooks::doAction(self::SAVE_HOOK, $id, $values, []);
         ApprovalRunService::getInstance()->afterEdit($type->key, $id, $userId);
 
-        return ['success' => true, 'message' => 'Fassung wiederhergestellt.' . ($kept !== [] ? ' Die Adresse blieb unverändert, weil die alte inzwischen vergeben ist.' : '')];
+        return ['success' => true, 'message' => 'Fassung wiederhergestellt.' . ($kept !== [] ? ' Die Adresse blieb unverändert, weil die alte inzwischen vergeben ist.' : '') . ($notice !== '' ? ' ' . $notice : '')];
+    }
+
+    /**
+     * Felder einer früheren Fassung, die das Konto in die Arbeitsfassung holen darf (4.6.1).
+     *
+     * @param array<string, mixed> $entry
+     * @param array<string, mixed> $revision
+     * @param array<string, mixed> $current Felder, die gerade gelten
+     * @return array{array<string, mixed>, list<string>} Felder und der Hinweis, was nicht dabei ist
+     */
+    public function restorable(ContentTypeDefinition $type, array $entry, array $revision, array $current, int $userId): array
+    {
+        $fields = self::revisionFields($revision, $current);
+        $guard = FieldGuard::of($userId, RightsSubject::ofRow($type->key, $entry));
+        if ($guard === null) {
+            return [$fields, []];
+        }
+        $fields = $guard->restorable((new EntryDraftProvider($this->db))->forType($type), $fields, $current, $userId);
+
+        return [$fields, array_values(array_filter([$guard->notice()]))];
     }
 
     /**

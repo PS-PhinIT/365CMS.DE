@@ -12,6 +12,7 @@ if (!defined('ABSPATH')) {
 
 use CMS\Auth;
 use CMS\Security;
+use CMS\Services\AdminMenu\DelegatedAdminAccess;
 use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\CoreModuleService;
@@ -31,10 +32,11 @@ $text = static fn (string $key): string => is_string($_POST[$key] ?? null) ? $_P
 
 $auth = Auth::instance();
 $type = $text('content_type');
-$allowed = $auth->isAdmin() && match ($type) {
-    'post' => $auth->hasCapability('edit_all_posts') || $auth->hasCapability('edit_own_posts'),
-    'page' => $auth->hasCapability('manage_pages'),
-    'content_entry' => array_any(ContentTypeRepository::getInstance()->all(), ContentEntryService::canCreate(...)),
+// Ohne Administratorrolle öffnet `content.editors` die Vorschläge für Beiträge und Seiten; vorgeschlagen werden nur veröffentlichte Inhalte.
+$allowed = match ($type) {
+    'post' => ($auth->isAdmin() && ($auth->hasCapability('edit_all_posts') || $auth->hasCapability('edit_own_posts'))) || DelegatedAdminAccess::opensEditor('posts'),
+    'page' => ($auth->isAdmin() && $auth->hasCapability('manage_pages')) || DelegatedAdminAccess::opensEditor('pages'),
+    'content_entry' => $auth->isAdmin() && array_any(ContentTypeRepository::getInstance()->all(), ContentEntryService::canCreate(...)),
     default => false,
 };
 if (!$allowed || !CoreModuleService::getInstance()->isModuleEnabled('seo')) {

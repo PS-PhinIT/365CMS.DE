@@ -257,7 +257,7 @@ $shared = [
     '/download/paket' => 'ok', '/download/paket/1.2.0' => 'ok', '/download/paket/9.9.9' => 'broken', '/download/ohne-datei' => 'broken',
     '/contact/anfrage' => 'ok', '/contact/anfrage-aus' => 'broken', '/contact/fehlt' => 'broken', '/kontakt/anfrage' => ['redirect', '/contact/anfrage'],
     // Seiten
-    '/ueber-uns' => 'ok', '/en/about-us' => 'ok', '/fr/a-propos' => 'ok', '/en/ueber-uns' => ['mismatch', '/en/about-us'], '/fr/ueber-uns' => ['mismatch', '/fr/a-propos'], '/seite-zukunft' => 'ok', '/seite-entwurf' => 'broken', '/seite-privat' => 'ok',
+    '/ueber-uns' => 'ok', '/en/about-us' => 'ok', '/fr/a-propos' => 'ok', '/en/ueber-uns' => ['mismatch', '/en/about-us'], '/fr/ueber-uns' => ['mismatch', '/fr/a-propos'], '/seite-zukunft' => 'broken', '/seite-entwurf' => 'broken', '/seite-privat' => 'ok',
     '/leistungen/beratung' => 'ok', '/uber-uns' => ['broken', '/ueber-uns'], '/%C3%BCber-uns' => ['broken', '/ueber-uns'], '/über-uns' => ['broken', '/ueber-uns'], '/ueber_uns' => ['broken', '/ueber-uns'],
     '/seite-teil-2' => 'broken', '/en/seite-nur-deutsch' => 'broken', '/B%E4r' => 'broken', '/gibt/es/nicht' => 'broken', '/%F0%9F%98%80' => 'broken',
 ];

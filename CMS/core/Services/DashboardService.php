@@ -10,6 +10,7 @@ if (!defined('ABSPATH')) {
 use CMS\Database;
 use CMS\Json;
 use CMS\Logger;
+use CMS\Services\Content\Access\RightsScope;
 use CMS\Services\Content\Approval\ContentReviews;
 use CMS\Version;
 
@@ -290,17 +291,26 @@ class DashboardService {
         ];
     }
     
+    /** Bereich des Kontos (4.6.1); der Papierkorb zählt dort wie in den Listen nicht mit. */
+    private static function visibleWhere(RightsScope $scope): string
+    {
+        return $scope->isUnrestricted() ? '' : " WHERE p.status <> 'trash' AND {$scope->sql}";
+    }
+
     /**
      * Seiten-Statistiken
      */
     public function getPageStats(): array {
+        // 4.6.1: dieselbe Menge wie die Liste der Seiten
+        $scope = RightsScope::visible('page', 'p');
         // Audit 4.3.6 (PERF-08): eine Zählung mit SUM(CASE …) über den Status-Index statt vier COUNTs.
         $row = $this->db->get_row(
             "SELECT COUNT(*) AS total,
                 COALESCE(SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END), 0) AS published,
                 COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0) AS drafts,
                 COALESCE(SUM(CASE WHEN status = 'private' THEN 1 ELSE 0 END), 0) AS private
-             FROM {$this->prefix}pages"
+             FROM {$this->prefix}pages p" . self::visibleWhere($scope),
+            $scope->params
         );
         $total = (int) ($row->total ?? 0);
         $published = (int) ($row->published ?? 0);
@@ -323,6 +333,7 @@ class DashboardService {
      * Beitrags-Statistiken.
      */
     public function getPostStats(): array {
+        $scope = RightsScope::visible('post', 'p');
         $currentDateTime = date('Y-m-d H:i:s');
         // Audit 4.3.6 (PERF-08): eine Zählung über idx_status_published (Status, Veröffentlichung) statt fünf COUNTs.
         $row = $this->db->get_row(
@@ -331,8 +342,8 @@ class DashboardService {
                 COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0) AS drafts,
                 COALESCE(SUM(CASE WHEN status = 'private' THEN 1 ELSE 0 END), 0) AS private,
                 COALESCE(SUM(CASE WHEN status = 'published' AND published_at IS NOT NULL AND published_at > ? THEN 1 ELSE 0 END), 0) AS scheduled
-             FROM {$this->prefix}posts",
-            [$currentDateTime, $currentDateTime]
+             FROM {$this->prefix}posts p" . self::visibleWhere($scope),
+            [$currentDateTime, $currentDateTime, ...$scope->params]
         );
         $total = (int) ($row->total ?? 0);
         $published = (int) ($row->published ?? 0);

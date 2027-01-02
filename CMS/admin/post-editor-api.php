@@ -43,6 +43,7 @@ if (!defined('ABSPATH')) {
 use CMS\Auth;
 use CMS\Logger;
 use CMS\Security;
+use CMS\Services\AdminMenu\CommandCatalog;
 use CMS\Services\AdminMenu\DelegatedAdminAccess;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\ContentEditPermission;
@@ -82,6 +83,12 @@ $canWrite = $auth->hasCapability('edit_all_posts')
 $canRead = $canWrite || $auth->hasCapability('posts.view');
 // Seiteneditor: nur Token-Erneuerung und Block-Vorschau.
 $canEditPages = $auth->hasCapability('manage_pages');
+// 4.6.1: `content.editors` öffnet die Revisionen nur mit dem Recht zu bearbeiten; `posts.view` allein genügt nicht.
+if (in_array($action, ['revisions', 'compare'], true) && DelegatedAdminAccess::isEditor()) {
+    $canRead = $canWrite;
+}
+// Links zu Seiten, die das Konto nicht öffnen darf, fehlen.
+$editorLink = static fn (string $url): string => DelegatedAdminAccess::isEditor() && !CommandCatalog::canOpen($url) ? '' : $url;
 
 $readActions = ['revisions', 'compare', 'draft_compare', 'token', 'form_choices', 'download_search', 'reusable_block_choices', 'reusable_block_content'];
 $writeActions = ['autosave', 'restore', 'draft_preview', 'block_preview', 'download_upload', 'lock_ping', 'lock_takeover', 'lock_release'];
@@ -128,11 +135,8 @@ if (in_array($action, ['lock_ping', 'lock_takeover', 'lock_release'], true)) {
     $lockType = $lockText('content_type');
     $lockId = (int) $lockText('content_id');
     $lockUserId = (int) ($auth->getCurrentUser()->id ?? 0);
-    $lockDb = \CMS\Database::instance();
-    $lockAuthorId = EditLockService::supports($lockType) && $lockId > 0
-        ? $lockDb->get_var('SELECT COALESCE(author_id, 0) FROM ' . $lockDb->getPrefix() . ($lockType === EditLockService::TYPE_PAGE ? 'pages' : 'posts') . ' WHERE id = ? LIMIT 1', [$lockId])
-        : null;
-    if ($lockAuthorId === null || !ContentEditPermission::currentUserCanEdit($lockType, (int) $lockAuthorId)) {
+    $lockSubject = EditLockService::supports($lockType) ? \CMS\Services\Content\Access\RightsSubject::load($lockType, $lockId) : null;
+    if ($lockSubject === null || !ContentEditPermission::currentUserCanEdit($lockType, $lockSubject->authorId, $lockSubject)) {
         $cmsPostEditorApiRespond(404, ['success' => false, 'error' => 'Dieser Inhalt ist nicht verfügbar.']);
     }
     $editLocks = EditLockService::getInstance();
@@ -163,7 +167,7 @@ if ($action === 'form_choices') {
     $cmsPostEditorApiRespond(200, [
         'success' => true,
         'forms' => $formChoices,
-        'manage_url' => $auth->hasCapability('manage_forms') && is_file(ABSPATH . 'admin/forms.php') ? '/admin/forms' : '',
+        'manage_url' => $auth->hasCapability('manage_forms') && is_file(ABSPATH . 'admin/forms.php') ? $editorLink('/admin/forms') : '',
     ]);
 }
 
@@ -173,7 +177,7 @@ if ($action === 'reusable_block_choices' || $action === 'reusable_block_content'
         $cmsPostEditorApiRespond(200, [
             'success' => true,
             'blocks' => $reusableBlocks->choices(),
-            'manage_url' => $auth->hasCapability('blocks.reusable') ? '/admin/reusable-blocks' : '',
+            'manage_url' => $auth->hasCapability('blocks.reusable') ? $editorLink('/admin/reusable-blocks') : '',
         ]);
     }
     $reusableBlockId = \CMS\Services\ReusableBlocks\ReusableBlockService::normalizeId($_GET['id'] ?? 0);
@@ -222,7 +226,7 @@ if ($action === 'download_search') {
             'versions' => array_values(array_map(static fn (array $row): string => (string) $row['version'], array_filter($foundVersions[$foundId] ?? [], static fn (array $row): bool => !isset($movingVersions[(int) $row['id']])))),
             // Ein früher gewählter Stand führt zur fortgeschriebenen Version (DownloadService::resolveVersion()).
             'moving' => array_filter($foundVersions[$foundId] ?? [], static fn (array $row): bool => isset($movingVersions[(int) $row['id']])) !== [],
-            'edit_url' => '/admin/downloads?action=edit&id=' . $foundId,
+            'edit_url' => $editorLink('/admin/downloads?action=edit&id=' . $foundId),
         ];
     }
     $cmsPostEditorApiRespond(200, [
@@ -311,7 +315,7 @@ if ($action === 'download_upload') {
             'title' => (string) ($uploaded['title'] ?? ''),
             'status' => (string) ($uploaded['status'] ?? ''),
             'version' => (string) ($uploaded['current_version'] ?? ''),
-            'edit_url' => '/admin/downloads?action=edit&id=' . (int) $uploadResult['id'],
+            'edit_url' => $editorLink('/admin/downloads?action=edit&id=' . (int) $uploadResult['id']),
             // Ausgefüllte Eigenschaften: der Block zeigt sie nach dem Upload an (Option showProperties).
             'property_keys' => array_keys($downloadService->repository()->propertyValuesForItems([(int) $uploadResult['id']])[(int) $uploadResult['id']] ?? []),
         ],

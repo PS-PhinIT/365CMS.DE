@@ -277,6 +277,7 @@ final class AdminMenuService
             static fn (string $file): bool => is_file(ABSPATH . $file),
             $this->isMarketplaceEnabled(),
             fn (string $key, string $fallback): string => $this->translate($key, $fallback),
+            DelegatedAdminAccess::isEditor() ? CommandCatalog::canOpen(...) : null,
         );
     }
 
@@ -375,6 +376,11 @@ final class AdminMenuService
             'cms' => Version::CURRENT,
             'code' => self::codeRevision(),
         ];
+
+        // 4.6.1: Mit `content.editors` stehen nur Ziele im Menü, die das Konto öffnen kann.
+        if (DelegatedAdminAccess::isEditor()) {
+            $data['opens'] = array_keys(array_filter($registry->items(), static fn (AdminMenuItem $item): bool => CommandCatalog::canOpen($item->route)));
+        }
 
         return self::CACHE_PREFIX . sha1((string) json_encode($data));
     }

@@ -54,8 +54,8 @@ final class Preflight
         // Audit 4.3.6: `htaccess_backup` = vom Core-Update gesicherte, angepasste .htaccess (UPD-01, auch Warnzentrale),
         // `cron_user` = letzter Cron-Lauf als root (UPD-04).
         'general' => ['php', 'database', 'extensions', 'paths', 'locks', 'lock_fs', 'owners', 'schema', 'update_lock', 'update_swap', 'htaccess_backup', 'cron_user'],
-        'update' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'update_swap', 'htaccess_backup', 'maintenance', 'signature'],
-        'schema' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'update_swap', 'backup'],
+        'update' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'update_swap', 'htaccess_backup', 'maintenance', 'signature', 'scheduled_pages'],
+        'schema' => ['php', 'database', 'extensions', 'disk', 'paths', 'update_lock', 'update_swap', 'backup', 'scheduled_pages'],
         'backup' => ['php', 'database', 'disk', 'paths', 'schema', 'update_lock'],
     ];
 
@@ -99,6 +99,7 @@ final class Preflight
                     'maintenance' => [self::maintenanceRow()],
                     'backup' => [self::backupRow()],
                     'signature' => [self::signatureRow(UpdateSignatureVerifier::fromEnvironment())],
+                    'scheduled_pages' => self::scheduledPagesRows(),
                 }];
             } catch (\Throwable $e) {
                 self::logCheckFailure($profile, $check, $e);
@@ -437,6 +438,33 @@ final class Preflight
                 $current, $target, 'warning', 'Datenbank-Update ausführen (Updates → Datenbank-Update).', 'schema_update_pending'),
             default => self::row('schema', 'Datenbankschema', $current, $target, 'ok', ''),
         };
+    }
+
+    /**
+     * 4.6.1 (B46-05): Bis 4.6.0 erschienen Seiten mit einem Termin in der Zukunft sofort. Vor und nach dem Datenbank-Update auf v37 nennt
+     * die Prüfung ihre Zahl und einzeln die Seiten, die als Rechtstext, Anmelde- oder Kontaktseite dienen. Wartet keine davon mehr auf
+     * ihren Termin, entfällt die Zeile.
+     *
+     * @param array{count: int, pages: list<array{title: string, published_at: string}>, assigned: list<array{role: string, title: string, published_at: string}>}|null $pages
+     *        null ermittelt den Stand; Tests übergeben ihn
+     * @return list<array<string, string>>
+     */
+    public static function scheduledPagesRows(?array $pages = null): array
+    {
+        $pages ??= ScheduledPages::isNoticeDue(Database::instance()) ? ScheduledPages::report(Database::instance()) : null;
+        if ($pages === null || $pages['count'] === 0) {
+            return [];
+        }
+        $when = static fn (array $page): string => '„' . $page['title'] . '“ (' . date('d.m.Y H:i', (int) strtotime($page['published_at'])) . ')';
+        $text = 'Diese Seiten sind veröffentlicht, ihr Termin liegt aber in der Zukunft. Ab 4.6.1 erscheinen sie erst dann.';
+        if ($pages['assigned'] !== []) {
+            $text .= ' Darunter zugeordnete Seiten: ' . implode(', ', array_map(static fn (array $page): string => $page['role'] . ' ' . $when($page), $pages['assigned'])) . '.';
+        }
+        $text .= ' Alle: ' . implode(', ', array_map($when, $pages['pages'])) . ($pages['count'] > count($pages['pages']) ? ' …' : '') . '.'
+            . ' Soll eine Seite sofort erscheinen, setze sie auf Entwurf und veröffentliche sie erneut.';
+
+        return [self::row('scheduled_pages', 'Seiten mit Termin in der Zukunft', (string) $pages['count'], 'geprüft',
+            $pages['assigned'] !== [] ? 'warning' : 'info', $text, 'scheduled_pages')];
     }
 
     /**

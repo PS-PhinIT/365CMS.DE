@@ -468,7 +468,8 @@
                 }
                 if (typeof panel.querySelectorAll === 'function') {
                     Array.prototype.forEach.call(panel.querySelectorAll('input, select, textarea'), function (field) {
-                        field.disabled = !isActive;
+                        // Für die Rolle gesperrte Auswahlfelder (4.6.1) bleiben es, schreibgeschützte Textfelder brauchen das nicht.
+                        field.disabled = !isActive || (field.hasAttribute('data-cms-locked') && !field.readOnly);
                     });
                 }
                 if (isActive) {
@@ -2094,6 +2095,11 @@
             var holder = getElement(definition.holderId);
             var state;
             if (!holder || !editorEntry || !editorEntry.instance) {
+                return;
+            }
+
+            // Nur lesbarer Text (4.6.1): ohne Werkzeuge, Knöpfe zwischen den Blöcken und Tastenkürzel zum Löschen.
+            if (definition.readOnly) {
                 return;
             }
 
@@ -4012,6 +4018,10 @@
             }
 
             editorBaselines[key] = null;
+            if ((getDefinition(key) || {}).readOnly) {
+                getUntouchedField(key).value = '1';
+                return;
+            }
             waitForNextPaint().then(function () {
                 return editorMutationState[key] || editors[key] !== entry ? null : entry.instance.save();
             }).then(function (output) {
@@ -4051,6 +4061,14 @@
             var definition = getDefinition(key);
             var input = definition ? getElement(definition.inputId) : null;
             var activeEntry = null;
+
+            // Schreibgeschützter Text: Gespeichert wird, was das Formular schon enthält. Ohne Pause liefe das erneute Absenden noch
+            // innerhalb des ersten, und der Browser verwürfe es.
+            if (definition && definition.readOnly) {
+                return waitForNextPaint().then(function () {
+                    return normalizeEditorData(safeParseEditorInput(input));
+                });
+            }
 
             return waitForPendingLazyBinding(key).then(function () {
                 entry = editors[key];

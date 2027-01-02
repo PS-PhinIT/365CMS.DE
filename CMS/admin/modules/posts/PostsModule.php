@@ -19,7 +19,13 @@ use CMS\CacheManager;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\ContentRuleRepository;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsSubject;
 use CMS\Services\Content\Releases\ReleaseService;
+use CMS\Services\Media\TemporaryUploads;
 use CMS\Slug;
 use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\ContentFormFields;
@@ -36,6 +42,7 @@ use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftFields;
 use CMS\Services\Content\Drafts\DraftKey;
+use CMS\Services\Content\Drafts\PostDraftProvider;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\PostTags;
@@ -43,6 +50,8 @@ use CMS\Services\Content\SponsoredContentService;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\EditorialCalendarService;
 use CMS\Services\ContentMediaPlacementService;
+use CMS\Services\Content\Access\BulkRights;
+use CMS\Services\Content\Access\RightsScope;
 use CMS\Services\FeatureHooks\SponsoredContentHooks;
 use CMS\Services\PermalinkService;
 use CMS\Services\PostPublishChecklistService;
@@ -99,8 +108,17 @@ class PostsModule
         return is_object($user) ? (int) ($user->id ?? 0) : 0;
     }
 
-    private function addOwnershipFilter(array &$where, array &$params, string $alias = 'p'): void
+    /** Eigene Beiträge ohne „alle bearbeiten“; mit Bereichsregeln (4.6.1) nur, woran die Rolle `$action` ausführen darf. */
+    private function addOwnershipFilter(array &$where, array &$params, string $alias = 'p', string $action = ContentRights::VIEW): void
     {
+        $actor = RightsActor::current();
+        if (ContentRights::restricts($actor, 'post')) {
+            $scope = RightsScope::forType($actor, $action, 'post', $alias);
+            $where[] = $scope->sql;
+            array_push($params, ...$scope->params);
+
+            return;
+        }
         if ($this->canManageAllPosts()) {
             return;
         }
@@ -110,18 +128,29 @@ class PostsModule
         $params[] = $userId;
     }
 
-    private function canAccessPost(int $id): bool
+    /**
+     * 4.6.1: Hat die Rolle Bereichsregeln, muss der Beitrag auch für `$action` in ihrem Bereich liegen. Das Recht prüft die Methode wie bisher,
+     * ohne `edit_own_posts` zu verlangen: Plugins mit eigenem Mitgliederformular speichern über saveMemberDraft().
+     */
+    private function canAccessPost(int $id, string $action = ContentRights::EDIT): bool
     {
-        if ($this->canManageAllPosts()) {
+        $actor = RightsActor::current();
+        $restricted = ContentRights::restricts($actor, 'post');
+        if (!$this->canManageAllPosts()) {
+            $authorId = $this->db->get_var(
+                "SELECT author_id FROM {$this->prefix}posts WHERE id = ? LIMIT 1",
+                [$id]
+            );
+            if ($authorId === null || (int) $authorId !== $this->currentUserId()) {
+                return false;
+            }
+        }
+        if (!$restricted) {
             return true;
         }
+        $subject = RightsSubject::load('post', $id);
 
-        $authorId = $this->db->get_var(
-            "SELECT author_id FROM {$this->prefix}posts WHERE id = ? LIMIT 1",
-            [$id]
-        );
-
-        return $authorId !== null && (int) $authorId === $this->currentUserId();
+        return $subject !== null && ContentRights::withinRules($actor, $action, $subject)->allowed;
     }
 
     /**
@@ -694,7 +723,7 @@ class PostsModule
         $paging = \CMS\Http\ListPagination::resolve($filteredTotal, $requestedPage, $perPage);
 
         $posts = $this->db->get_results(
-                "SELECT p.id, p.title, p.title_en, {$slugSelect}, p.status, p.category_id, p.published_at, p.created_at, p.updated_at,
+                "SELECT p.id, p.title, p.title_en, {$slugSelect}, p.status, p.author_id, p.category_id, p.published_at, p.created_at, p.updated_at,
                     p.previous_status, p.trashed_at, ({$inReview}) AS in_review, p.post_meta_json,
                     u.display_name AS author,
                     c.name AS category_name,
@@ -760,6 +789,11 @@ class PostsModule
                 . ($this->canManageAllPosts() ? '' : ' AND author_id = ?'),
                 $this->canManageAllPosts() ? [$id] : [$id, $this->currentUserId()]
             );
+            // 4.6.1: Beiträge außerhalb des eigenen Bereichs verhalten sich wie fehlende.
+            if ($post !== null && !ContentRights::withinRules(RightsActor::current(), ContentRights::EDIT, RightsSubject::ofRow('post', (array) $post))->allowed) {
+                $post = null;
+                $id = 0;
+            }
         }
 
         $postData = $post ? (array)$post : null;
@@ -834,6 +868,7 @@ class PostsModule
 
         return [
             'categories' => $orderedCategories,
+            'areaRoles' => ContentRuleRepository::getInstance()->rolesByCategory(),
             'categoryOptions' => $this->categoryViewModelBuilder->buildOrderedCategoryOptions(array_map(fn($category) => (array) $category, $categories)),
             'counts' => [
                 'total' => count($orderedCategories),
@@ -984,20 +1019,76 @@ class PostsModule
         }
 
         // Konfliktprüfung (4.4.0, V50-07): nur mit `edit_base_version` aus dem Editor.
-        $result = EditLockService::getInstance()->guardedSave(
+        $protected = $this->protectedForm($post, $id, $userId);
+        $guarded = fn (array $form): array => EditLockService::getInstance()->guardedSave(
             EditLockService::TYPE_POST,
-            $post,
+            $form,
             $userId,
             fn (): array => $this->persist($post, $userId, $revisionType),
             static function () use ($id): void {
                 PostRevisionService::getInstance()->captureBaseline($id, null, false);
             }
         );
+        $result = $guarded($protected);
+        if ($protected !== $post && FieldGuard::nothingDisputed($result)) {
+            $result = $guarded([EditLockService::FIELD_CONFIRM => $result['edit_conflict']['current_version']] + $protected);
+        }
         if (($result['code'] ?? '') === 'edit_conflict') {
-            $result['edit_conflict']['revision_stored'] = $this->keepRejectedInput($post, $id, $userId);
+            $result['edit_conflict']['revision_stored'] = $this->keepRejectedInput($protected, $id, $userId);
         }
 
         return $result;
+    }
+
+    // ── Feldschutz (4.6.1) ──────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Was die Rolle an diesem Beitrag schreiben darf; null ohne Bereichsregeln für sie.
+     *
+     * @param array<string, mixed> $stored Zeile; leer: neuer Beitrag in der Kategorie aus `$post`
+     * @param array<string, mixed> $post
+     */
+    private function fieldGuard(array $stored, int $userId, array $post = []): ?FieldGuard
+    {
+        return FieldGuard::of($userId, $stored !== [] ? RightsSubject::ofRow('post', $stored) : RightsSubject::draft('post', $userId, $this->chosenCategory($post)));
+    }
+
+    /** @param array<string, mixed> $post Hauptkategorie, notfalls wie beim Speichern die erste weitere */
+    private function chosenCategory(array $post): int
+    {
+        $categoryId = (int) ($post['category_id'] ?? 0);
+
+        return $categoryId > 0 ? $categoryId : (int) ($this->normalizeSelectedCategoryIds(0, $post['additional_category_ids'] ?? [])[0] ?? 0);
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $stored leer bei einem neuen Beitrag
+     * @return array<string, mixed>
+     */
+    private function protectInput(FieldGuard $guard, array $post, array $stored): array
+    {
+        $provider = new PostDraftProvider($this->db);
+        $fields = $stored === [] ? array_merge(...array_values(self::FIELDS)) : [...self::FIELDS[$this->editedSuffix($post) === '_en' ? 'en' : 'de'], ...self::FIELDS['shared']];
+
+        return $guard->protect($provider, $post, $this->currentFields((int) ($stored['id'] ?? 0), $stored !== [] ? $stored : ['id' => 0]) ?? [], $provider->controls($stored), $fields);
+    }
+
+    /**
+     * Formular mit den gespeicherten Werten in gesperrten Feldern, für Vergleich und gesicherte Eingaben. Ohne Regeln bleibt es, wie es ist.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function protectedForm(array $post, int $id, int $userId): array
+    {
+        if ($id <= 0 || FieldGuard::restrictedActor($userId, 'post') === null || $this->findUnexpectedInput($post) !== '') {
+            return $post;
+        }
+        $stored = $this->storedRow($id);
+        $guard = $stored !== [] ? $this->fieldGuard($stored, $userId) : null;
+
+        return $guard !== null ? $this->protectInput($guard, $post, $stored) : $post;
     }
 
     /**
@@ -1518,8 +1609,20 @@ class PostsModule
         if ($id > 0 && $stored === []) {
             return $this->rejected('Der Beitrag existiert nicht mehr. Bitte Liste neu laden.');
         }
+        if (!$draft && TemporaryUploads::usesForeign(ContentWorkflow::TYPE_POST, $post, $stored)) {
+            return $this->rejected(ContentDraftService::text('temp_forbidden'));
+        }
+        $guard = $draft ? null : $this->fieldGuard($stored, $userId, $post);
+        if ($guard !== null) {
+            $refused = $stored !== [] ? null : FieldGuard::targetRefusal($userId, 'post', $userId, null, $this->chosenCategory($post)) ?? $guard->createRefusal();
+            if ($refused !== null) {
+                return $refused;
+            }
+            $post = $this->protectInput($guard, $post, $stored);
+        }
 
         $save = new ContentSave(ContentWorkflow::TYPE_POST, $id, $post, $userId, $revisionType);
+        $save->guard = $guard;
         $save->existing = $stored !== [] ? (object) $stored : null;
         $save->draftCustomFields = $draftCustomFields;
         $save->keepSeo = $stored !== [] && !SEOService::formIsComplete($post);
@@ -1569,6 +1672,10 @@ class PostsModule
             'content_updated_at' => $dates['content_updated_at'],
         ];
         $this->decideStatus($save);
+        $refused = $guard !== null ? FieldGuard::targetRefusal($userId, 'post', (int) ($stored['author_id'] ?? $userId), $stored !== [] ? (int) $stored['category_id'] : null, (int) $shared['category_id'], (string) $save->payload['status']) : null;
+        if ($refused !== null) {
+            return $refused;
+        }
 
         $publishError = $draft ? null : $this->checkPublish($save);
         if ($publishError !== null) {
@@ -1582,6 +1689,10 @@ class PostsModule
             return $this->rejected($customFields['error']);
         }
         $save->payload['custom_fields_json'] = $customFields['json'];
+        if ($guard !== null) {
+            $save->payload = $guard->restoreColumns($save->payload, $stored);
+            $save->slug = (string) $save->payload['slug'];
+        }
 
         // EditorJS vergibt bei jedem Speichern einen neuen Zeitstempel („time“). Bei einem Autosave ohne
         // inhaltliche Änderung (z. B. ausgelöst durch nicht-semantische DOM-Mutationen im Editor) bleibt der
@@ -1744,7 +1855,7 @@ class PostsModule
             $authorId,
             null,
             $currentStatus === ContentStatus::PENDING ? $workflow->lastSubmitterId(ContentWorkflow::TYPE_POST, $save->id) : 0
-        );
+        ) && ($save->guard === null || ($save->guard->publishes() && $save->guard->publishes(at: RightsSubject::draft('post', $authorId, (int) $save->payload['category_id']))));
         $statusDecision = ContentWorkflow::resolveSaveStatus((string) $save->payload['status'], $currentStatus, $save->canPublish, ContentWorkflow::TYPE_POST);
         $save->payload['status'] = $statusDecision['status'];
         $save->submittedForReview = $statusDecision['downgraded'];
@@ -1838,7 +1949,10 @@ class PostsModule
         if (!$save->isAutosave()) {
             $this->relocateMedia($save);
         }
-        $this->filterPayload($save);
+        $refused = $this->filterPayload($save);
+        if ($refused !== null) {
+            return $refused;
+        }
 
         try {
             SEOService::getInstance();
@@ -1880,8 +1994,10 @@ class PostsModule
         }
     }
 
-    private function filterPayload(ContentSave $save): void
+    /** @return array<string, mixed>|null Ablehnung: Ein Filter schiebt den Beitrag in eine Kategorie außerhalb des Bereichs (4.6.1). */
+    private function filterPayload(ContentSave $save): ?array
     {
+        $categoryId = (int) $save->payload['category_id'];
         $status = (string) $save->payload['status'];
         $savePayload = $save->payload;
         $filteredPayload = Hooks::applyFilters('cms_prepare_post_save_payload', $savePayload, $save->post, $save->id, $save->userId);
@@ -1898,6 +2014,8 @@ class PostsModule
         if ($save->categoryIds === [] && $savePayload['category_id'] !== null) {
             $save->categoryIds = [(int) $savePayload['category_id']];
         }
+
+        return FieldGuard::targetRefusal($save->userId, 'post', (int) ($save->existing->author_id ?? $save->userId), $categoryId, (int) $savePayload['category_id'], (string) $savePayload['status']);
     }
 
     /** Bestandsbeiträge ohne Revision aus 4.0.0: bisherigen Stand vor dem Überschreiben sichern. */
@@ -1940,7 +2058,7 @@ class PostsModule
         $payload = $save->payload;
         $text = static fn (string $field, string $default = ''): string => (string) ($payload[$field] ?? $default);
 
-        return [
+        $values = [
             'title' => $text('title'),
             'title_en' => $text('title_en'),
             'slug' => $text('slug'),
@@ -1963,6 +2081,8 @@ class PostsModule
             'published_at' => $save->publishedAt,
             'content_updated_at' => $payload['content_updated_at'],
         ];
+
+        return $save->guard !== null && $save->existing !== null ? FieldGuard::keepNull($values, (array) $save->existing) : $values;
     }
 
     private function updateRow(ContentSave $save): int
@@ -1971,7 +2091,8 @@ class PostsModule
         $columns = implode(', ', array_map(static fn (string $column): string => $column . ' = ?', array_keys($values)));
         $statement = $this->db->execute("UPDATE {$this->prefix}posts SET {$columns}, updated_at = updated_at WHERE id = ?", [...array_values($values), $save->id]);
         // Aktualisierungsdatum nur bei tatsächlich geänderten Werten setzen, nicht bei bloßem erneuten Speichern.
-        if ($statement->rowCount() > 0) {
+        $save->rowChanged = $statement->rowCount() > 0;
+        if ($save->rowChanged) {
             $this->db->execute("UPDATE {$this->prefix}posts SET updated_at = NOW() WHERE id = ?", [$save->id]);
         }
 
@@ -2002,7 +2123,10 @@ class PostsModule
         $status = (string) $save->payload['status'];
         $this->redirectChangedSlugs($save);
         $hookNotice = $this->runSaveHook($id, $save->payload, $save->post);
-        $revision = $this->recordPostRevision($id, $save->revisionType, $save->userId);
+        // Nur Gesperrtes geändert (4.6.1): Dazu gehört keine Version.
+        $revision = !$save->rowChanged && (string) $save->guard?->notice() !== ''
+            ? ['stored' => false, 'reason' => 'unchanged', 'revision_id' => 0]
+            : $this->recordPostRevision($id, $save->revisionType, $save->userId);
         ApprovalRunService::getInstance()->afterEdit(ContentWorkflow::TYPE_POST, $id, $save->userId);
         $workflowAction = ContentWorkflow::instance()->recordTransition(ContentWorkflow::TYPE_POST, $id, $save->currentStatus(), $status, $save->userId, $save->workflowComment);
         // Autosave betrifft nur Entwürfe (nicht öffentlich) – kein minütliches Leeren des gesamten Caches.
@@ -2011,7 +2135,8 @@ class PostsModule
         }
         $message = $this->buildSaveMessage($save->savedMessage ?: ($save->isNew() ? 'Beitrag erstellt.' : 'Beitrag aktualisiert.'), $save->publishIntent, $save->publishedAt);
         $message = $this->appendRevisionWarning($this->appendWorkflowNotice($message, $save->submittedForReview, $workflowAction, $save->privateHeld), $revision);
-        $message = $this->appendSponsoredNotice($message, $id) . $hookNotice . ($save->keepSeo && !$isAutosave ? SEOService::KEPT_NOTICE : '');
+        $message = $this->appendSponsoredNotice($message, $id) . $hookNotice . ($save->keepSeo && !$isAutosave && ($save->guard === null || $save->guard->writes('meta_title')) ? SEOService::KEPT_NOTICE : '');
+        $message = $save->guard !== null && !$isAutosave ? $save->guard->withNotice($message) : $message;
 
         return ['success' => true, 'id' => $id, 'status' => $status, 'workflow_action' => $workflowAction, 'message' => $message, 'revision' => $revision];
     }
@@ -2101,6 +2226,11 @@ class PostsModule
     public function copyGermanToEnglish(int $id, int $userId = 0, ?array $post = null, bool $keepExcerpt = false): array
     {
         $direct = fn (): array => $this->lockedEnglish($id, null, $userId, $keepExcerpt);
+        $stored = FieldGuard::restrictedActor($userId, 'post') !== null && $this->canAccessPost($id) ? $this->storedRow($id) : [];
+        $refused = $stored !== [] ? $this->fieldGuard($stored, $userId)?->copyRefusal(['title_en', 'content_en', ...($keepExcerpt ? [] : ['excerpt_en'])]) : null;
+        if ($refused !== null) {
+            return $refused + ['id' => $id];
+        }
 
         return $id > 0 && $this->canAccessPost($id)
             ? (new DraftEditor())->replace(new DraftKey('post', $id), $post, fn (array $source): ?array => $this->englishTexts($source, $keepExcerpt), $userId, $direct) + ['id' => $id]
@@ -2168,7 +2298,12 @@ class PostsModule
             if ($newData === null) {
                 return ['success' => false, 'error' => 'Der deutsche Beitrag enthält keinen kopierbaren Inhalt.'];
             }
-            if (ContentDraftService::getInstance()->isHeld(new DraftKey('post', $id), $userId)) {
+            $guard = FieldGuard::restrictedActor($userId, 'post') !== null ? $this->fieldGuard($this->storedRow($id), $userId) : null;
+            if ($guard !== null) {
+                // 4.6.1: Gesperrte englische Felder behalten ihren Wert.
+                $newData = $guard->keepLockedFields($newData, $currentPost);
+            }
+            if (ContentDraftService::getInstance()->isHeld(new DraftKey('post', $id), $userId, locale: 'en')) {
                 return ContentDraftService::getInstance()->hold(new DraftKey('post', $id), $newData, $userId, 'en');
             }
 
@@ -2223,7 +2358,7 @@ class PostsModule
 
     public function trash(int $id): array
     {
-        $guard = $this->guardTrashTarget($id);
+        $guard = $this->guardTrashTarget($id, ContentRights::TRASH);
         if ($guard !== null) {
             return $guard;
         }
@@ -2233,7 +2368,7 @@ class PostsModule
 
     public function restore(int $id): array
     {
-        $guard = $this->guardTrashTarget($id);
+        $guard = $this->guardTrashTarget($id, ContentRights::TRASH);
         if ($guard !== null) {
             return $guard;
         }
@@ -2243,7 +2378,7 @@ class PostsModule
 
     public function deletePermanently(int $id, bool $confirmed = false): array
     {
-        $guard = $this->guardTrashTarget($id);
+        $guard = $this->guardTrashTarget($id, ContentRights::DELETE);
         if ($guard !== null) {
             return $guard;
         }
@@ -2282,7 +2417,7 @@ class PostsModule
         return new TrashListActions($this->trashProvider(), 'posts');
     }
 
-    private function guardTrashTarget(int $id): ?array
+    private function guardTrashTarget(int $id, string $action): ?array
     {
         if ($id <= 0) {
             return ['success' => false, 'error' => 'Ungültige Beitrags-ID.'];
@@ -2292,8 +2427,9 @@ class PostsModule
             return ['success' => false, 'error' => 'Beitrag wurde nicht gefunden oder bereits gelöscht.'];
         }
 
-        if (!$this->canAccessPost($id)) {
-            return ['success' => false, 'error' => 'Sie dürfen nur Ihre eigenen Beiträge bearbeiten.'];
+        if (!$this->canAccessPost($id, $action)) {
+            // Mit Bereichsregeln sagt die Antwort nicht, ob es den Beitrag gibt.
+            return ['success' => false, 'error' => ContentRights::restricts(RightsActor::current(), 'post') ? 'Beitrag wurde nicht gefunden oder bereits gelöscht.' : 'Sie dürfen nur Ihre eigenen Beiträge bearbeiten.'];
         }
 
         return null;
@@ -2311,7 +2447,7 @@ class PostsModule
     {
         $where = ["p.status = 'trash'"];
         $params = [];
-        $this->addOwnershipFilter($where, $params);
+        $this->addOwnershipFilter($where, $params, action: ContentRights::DELETE);
         $params[] = max(1, $limit);
 
         return array_values(array_map('intval', $this->db->get_col(
@@ -2485,6 +2621,12 @@ class PostsModule
             return ['success' => false, 'error' => 'Keine gültigen Beitrags-IDs ausgewählt.'];
         }
 
+        // 4.6.1: Mit Bereichsregeln überspringt die Aktion, was die Rolle so nicht ändern darf.
+        $allowed = BulkRights::allowed('post', $action, $ids);
+        if ($allowed !== null && count($allowed) < count($ids)) {
+            return BulkRights::withSkipped($allowed !== [] ? $this->bulkAction($action, $allowed, $payload) : null, count($ids) - count($allowed));
+        }
+
         $existingIds = $this->getExistingPostIds($ids);
         if ($existingIds === []) {
             return ['success' => false, 'error' => 'Die ausgewählten Beiträge existieren nicht mehr. Bitte Liste neu laden.'];
@@ -2508,6 +2650,36 @@ class PostsModule
             array_map(static fn (int $id): array => ['type' => 'post', 'id' => $id], $ids),
             fn (): array => $this->runBulkAction($action, $ids, $payload)
         );
+    }
+
+    /**
+     * Kategoriewechsel in der Sammelaktion für Rollen mit Bereichsregeln (4.6.1): Das Ziel muss im Bereich liegen, Zusatzkategorien
+     * außerhalb bleiben am Beitrag.
+     *
+     * @param list<int> $ids
+     * @param list<int> $selected erste = Hauptkategorie; leer = Kategorien entfernen
+     * @return array{array<string, mixed>|null, array<int, list<int>>, string} Ablehnung, Kategorien je Beitrag, Hinweis
+     */
+    private function bulkCategories(array $ids, array $selected): array
+    {
+        $userId = $this->currentUserId();
+        $kept = [];
+        $note = '';
+        foreach (FieldGuard::restrictedActor($userId, 'post') !== null ? $ids : [] as $id) {
+            $subject = RightsSubject::load('post', $id);
+            $guard = $subject !== null ? FieldGuard::of($userId, $subject) : null;
+            if ($guard === null) {
+                continue;
+            }
+            $refused = FieldGuard::targetRefusal($userId, 'post', $subject->authorId, (int) $subject->categoryId, $selected[0] ?? 0, $subject->status);
+            if ($refused !== null) {
+                return [$refused, [], ''];
+            }
+            $kept[$id] = $guard->categories($selected, $this->getPostCategoryIds($id, 0), $selected[0] ?? 0, (int) $subject->categoryId);
+            $note = $note ?: $guard->notice();
+        }
+
+        return [null, $kept, $note !== '' ? ' ' . $note : ''];
     }
 
     /**
@@ -2625,33 +2797,41 @@ class PostsModule
                     if ($selectedCategoryIds === []) {
                         return ['success' => false, 'error' => 'Bitte mindestens eine Kategorie für die Bulk-Aktion auswählen.'];
                     }
+                    [$refused, $kept, $keptNote] = $this->bulkCategories($ids, $selectedCategoryIds);
+                    if ($refused !== null) {
+                        return $refused;
+                    }
 
                     $params = array_merge([(int) ($selectedCategoryIds[0] ?? 0)], $ids);
-                    Transaction::run($this->db, function () use ($params, $placeholders, $ids, $selectedCategoryIds): void {
+                    Transaction::run($this->db, function () use ($params, $placeholders, $ids, $selectedCategoryIds, $kept): void {
                         $this->db->execute(
                             "UPDATE {$this->prefix}posts SET updated_at = IF(category_id <=> ?, updated_at, NOW()), category_id = ? WHERE id IN ({$placeholders})",
                             array_merge([$params[0]], $params)
                         );
                         foreach ($ids as $postId) {
-                            $this->syncPostCategories((int) $postId, $selectedCategoryIds);
+                            $this->syncPostCategories((int) $postId, $kept[$postId] ?? $selectedCategoryIds);
                         }
                     });
 
                     $this->afterBulkEdit($ids);
                     $this->clearContentCacheIfEnabled('post_bulk_set_category', (int) $ids[0]);
 
-                    return ['success' => true, 'message' => count($ids) . ' Beitrag/Beiträge den gewählten Kategorien zugewiesen.'];
+                    return ['success' => true, 'message' => count($ids) . ' Beitrag/Beiträge den gewählten Kategorien zugewiesen.' . $keptNote];
 
                 case 'clear_category':
-                    Transaction::run($this->db, function () use ($placeholders, $ids): void {
+                    [$refused, $kept, $keptNote] = $this->bulkCategories($ids, []);
+                    if ($refused !== null) {
+                        return $refused;
+                    }
+                    Transaction::run($this->db, function () use ($placeholders, $ids, $kept): void {
                         $this->db->execute("UPDATE {$this->prefix}posts SET updated_at = IF(category_id IS NULL, updated_at, NOW()), category_id = NULL WHERE id IN ({$placeholders})", $ids);
                         foreach ($ids as $postId) {
-                            $this->syncPostCategories((int) $postId, []);
+                            $this->syncPostCategories((int) $postId, $kept[$postId] ?? []);
                         }
                     });
                     $this->afterBulkEdit($ids);
                     $this->clearContentCacheIfEnabled('post_bulk_clear_category', (int) $ids[0]);
-                    return ['success' => true, 'message' => count($ids) . ' Beitrag/Beiträge aus der Kategorie entfernt.'];
+                    return ['success' => true, 'message' => count($ids) . ' Beitrag/Beiträge aus der Kategorie entfernt.' . $keptNote];
 
                 case 'set_author_display_name':
                     $authorDisplayName = $this->sanitizeAuthorDisplayName((string) ($payload['bulk_author_display_name'] ?? ''));
@@ -3059,6 +3239,8 @@ class PostsModule
 
             $this->db->execute("UPDATE {$this->prefix}post_categories SET parent_id = NULL WHERE parent_id = ?", [$id]);
             $this->db->execute("UPDATE {$this->prefix}post_categories SET replacement_category_id = NULL WHERE replacement_category_id = ?", [$id]);
+            // 4.6.1: Eine Regel ohne verbliebene Kategorie deckt danach nichts mehr ab.
+            ContentRuleRepository::getInstance()->deleteCategory($id);
             $deleteStatement = $this->db->execute("DELETE FROM {$this->prefix}post_categories WHERE id = ? LIMIT 1", [$id]);
             if (!$deleteStatement instanceof \PDOStatement) {
                 return $this->failResult(
@@ -3488,7 +3670,7 @@ class PostsModule
         }
 
         try {
-            $snapshot = $this->buildRevisionSnapshotFromInput($post, $id);
+            $snapshot = $this->buildRevisionSnapshotFromInput($this->protectedForm($post, $id, $userId), $id);
             if ($snapshot === null) {
                 return ['success' => false, 'error' => 'Der Beitrag existiert nicht mehr. Bitte Liste neu laden.'];
             }
@@ -3597,12 +3779,28 @@ class PostsModule
             return ['success' => false, 'error' => 'Der Beitrag existiert nicht mehr. Bitte Liste neu laden.'];
         }
         $drafts = ContentDraftService::getInstance();
+        $guard = FieldGuard::restrictedActor($userId, 'post') !== null ? $this->fieldGuard($this->storedRow($postId), $userId) : null;
         if ($drafts->isHeld(new DraftKey('post', $postId), $userId)) {
             // Freigabepflicht (4.5.0): Die Version kommt in die Arbeitsfassung.
-            [$fields, $notes] = $this->revisionFields($revision, $this->currentFields($postId) ?? []);
+            $shown = ($guard !== null ? (new DraftEditor())->fields(new DraftKey('post', $postId), $userId) : null) ?? $this->currentFields($postId) ?? [];
+            [$fields, $notes] = $this->revisionFields($revision, $shown);
+            [$fields, $notes] = $this->restorable($guard, $fields, $shown, $userId, $current['status'], $notes);
             $held = $drafts->hold(new DraftKey('post', $postId), $fields, $userId);
 
             return ['details' => $held['success'] ? $notes : []] + $held;
+        }
+
+        $locked = [];
+        $fields = [];
+        if ($guard !== null) {
+            $shown = $this->currentFields($postId) ?? [];
+            [$wanted] = $this->revisionFields($revision, $shown);
+            [$fields, $locked] = $this->restorable($guard, $wanted, $shown, $userId, $current['status'], []);
+            // Was die Rolle nicht zurückholen darf, gilt wie in der Version nicht erfasst.
+            $revision = array_replace($revision, array_fill_keys(array_keys(array_diff_key($wanted, $fields)), null));
+            if (($revision['custom_fields_json'] ?? null) !== null) {
+                $revision['custom_fields_json'] = (string) $guard->mergeCustom((string) $current['custom_fields_json'], (string) $revision['custom_fields_json']);
+            }
         }
 
         $restored = $current;
@@ -3614,7 +3812,7 @@ class PostsModule
         }
 
         $notice = '';
-        $revisionCategoryId = (int) ($revision['category_id'] ?? 0);
+        $revisionCategoryId = (int) ($guard !== null && !isset($fields['category_id']) ? $current['category_id'] : ($revision['category_id'] ?? 0));
         if ($revisionCategoryId > 0 && !$this->categoryExists($revisionCategoryId)) {
             $revisionCategoryId = (int) $current['category_id'];
             $notice = ' Die damalige Kategorie existiert nicht mehr; die aktuelle Kategorie wurde beibehalten.';
@@ -3655,7 +3853,7 @@ class PostsModule
                 'success' => true,
                 'id' => $postId,
                 'unchanged' => true,
-                'message' => 'Diese Version entspricht bereits dem aktuellen Stand – es wurde nichts geändert.',
+                'message' => $locked === [] ? 'Diese Version entspricht bereits dem aktuellen Stand – es wurde nichts geändert.' : implode(' ', $locked),
             ];
         }
 
@@ -3747,7 +3945,7 @@ class PostsModule
             'success' => true,
             'id' => $postId,
             'revision_id' => $record['revision_id'],
-            'message' => $this->appendRevisionWarning('Version vom ' . $meta['created_at_label'] . ' wiederhergestellt.' . $notice, $record),
+            'message' => $this->appendRevisionWarning('Version vom ' . $meta['created_at_label'] . ' wiederhergestellt.' . $notice . implode('', array_map(static fn (string $text): string => ' ' . $text, $locked)), $record),
         ];
     }
 
@@ -3770,9 +3968,31 @@ class PostsModule
         }
 
         $key = new DraftKey('post', $postId);
-        [$fields, $notes] = $this->revisionFields($revision, (new DraftEditor())->fields($key, $userId) ?? $this->currentFields($postId) ?? []);
+        [$fields, $notes] = $this->revisionFields($revision, $shown = (new DraftEditor())->fields($key, $userId) ?? $this->currentFields($postId) ?? []);
+        if (FieldGuard::restrictedActor($userId, 'post') !== null) {
+            $stored = $this->storedRow($postId);
+            [$fields, $notes] = $this->restorable($this->fieldGuard($stored, $userId), $fields, $shown, $userId, (string) ($stored['status'] ?? ''), $notes);
+        }
 
         return (new DraftEditor())->loadRevision($key, $post, $fields, $userId, (string) $revision['created_at'], $notes);
+    }
+
+    /**
+     * Was die Rolle aus einer Version zurückholen darf (4.6.1), und dazu der Hinweis auf den Rest.
+     *
+     * @param array<string, mixed> $fields aus `revisionFields()`
+     * @param array<string, mixed> $current
+     * @param list<string> $notes
+     * @return array{array<string, mixed>, list<string>}
+     */
+    private function restorable(?FieldGuard $guard, array $fields, array $current, int $userId, string $status, array $notes): array
+    {
+        if ($guard === null) {
+            return [$fields, $notes];
+        }
+        $fields = $guard->restorable(new PostDraftProvider($this->db), $fields, $current, $userId, $status);
+
+        return [$fields, [...$notes, ...array_filter([$guard->notice()])]];
     }
 
     /**

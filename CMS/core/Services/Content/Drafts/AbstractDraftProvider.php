@@ -8,7 +8,6 @@ declare(strict_types=1);
 
 namespace CMS\Services\Content\Drafts;
 
-use CMS\Auth;
 use CMS\Database;
 use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\Approval\PublishGate;
@@ -17,6 +16,7 @@ use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\ContentMediaPlacementService;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
+use CMS\Services\Media\TemporaryUploads;
 use CMS\Services\SEO\SeoSchemaRenderer;
 use CMS\Services\SEOService;
 
@@ -31,7 +31,7 @@ abstract class AbstractDraftProvider implements DraftProvider
 
     /** Vorgaben für SEO-Angaben, die das Formular ausgeschrieben schickt, obwohl nichts gespeichert ist */
     protected const SEO_DEFAULTS = ['sitemap_changefreq' => 'monthly', 'twitter_card' => 'summary_large_image'];
-    /** Ordner für noch nicht zugeordnete Bilder dieses Typs; leer, wenn er keine annimmt. Hochladen darf dort nur die Verwaltung (EditorJsMediaPolicy). */
+    /** Ordner für noch nicht zugeordnete Bilder dieses Typs; leer, wenn er keine annimmt. Was ein Konto daraus verwenden darf, entscheidet TemporaryUploads. */
     protected const TEMP_FOLDER = '';
     /** Weitere Felder außer den Editor.js-Inhalten, in denen eine Datei stehen kann; reiner Text wie der Titel nennt höchstens einen Pfad */
     protected const MEDIA_FIELDS = [];
@@ -39,14 +39,14 @@ abstract class AbstractDraftProvider implements DraftProvider
     protected readonly PublishGate $gate;
     /** @var array<string, mixed> Prüfsumme eines Texts => Vergleichswert */
     private array $documents = [];
-    /** @var \Closure(): bool */
+    /** @var \Closure(string): bool */
     private readonly \Closure $mayUpload;
 
-    /** @param (\Closure(): bool)|null $mayUpload Darf das handelnde Konto Bilder hochladen? */
+    /** @param (\Closure(string): bool)|null $mayUpload Darf das handelnde Konto diese temporäre Datei verwenden (Pfad relativ zu uploads/)? */
     public function __construct(protected readonly Database $db, ?PublishGate $gate = null, ?\Closure $mayUpload = null)
     {
         $this->gate = $gate ?? PublishGate::instance();
-        $this->mayUpload = $mayUpload ?? static fn (): bool => Auth::instance()->isAdmin();
+        $this->mayUpload = $mayUpload ?? TemporaryUploads::mayUse(...);
     }
 
     public function forKey(DraftKey $key): DraftProvider
@@ -282,7 +282,7 @@ abstract class AbstractDraftProvider implements DraftProvider
         $media = array_flip([...$this->documents(), ...static::MEDIA_FIELDS, CustomFieldService::FIELD_VALUES]);
         $known = array_map(static fn (array $values): array => array_intersect_key($values, $media), $known);
         foreach (array_diff($files->temporaryFiles(array_intersect_key($fields, $media), $this->mediaType()), $files->temporaryFiles($known, $this->mediaType())) as $path) {
-            if (static::TEMP_FOLDER === '' || !str_starts_with($path, static::TEMP_FOLDER) || !($this->mayUpload)()) {
+            if (static::TEMP_FOLDER === '' || !str_starts_with($path, static::TEMP_FOLDER) || !($this->mayUpload)($path)) {
                 return ContentDraftService::text('temp_forbidden');
             }
         }

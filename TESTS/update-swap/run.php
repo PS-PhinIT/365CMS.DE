@@ -4,7 +4,7 @@
  *
  * Seit 4.2.9 startet die Suite zusätzlich `signature.php` (42X-06, signierte Core-Update-Pakete) und `install-failures.php`
  * (Audit 4.2.0, AP-09.3: gescheiterte Updates hinterlassen eine unveränderte Installation), seit 4.3.6 `core-check.php`
- * (Audit 4.3.6 UPD-07: Versionsformat der Core-Update-Prüfung).
+ * (Audit 4.3.6 UPD-07: Versionsformat der Core-Update-Prüfung), seit 4.6.1 `cache-race.php` (A46-0-17, braucht eine Datenbank).
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/update-swap/run.php [-v]
  */
@@ -435,6 +435,14 @@ T::run('UPD-07: Core-Update-Prüfung übernimmt nur Versionen x.y.z (core-check.
     }
     $summary = (string) (preg_grep('/^Bestanden: /', $output) ? array_values(preg_grep('/^Bestanden: /', $output))[0] : '');
     T::check($exitCode === 0, 'core-check.php grün', $summary !== '' ? $summary : 'Exit ' . $exitCode);
+});
+
+T::run('A46-0-17: gleichzeitige Aufrufe teilen sich den Update-Cache (cache-race.php)', static function (): void {
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/cache-race.php') . ' 2>&1', $output, $exitCode);
+    if ($exitCode !== 0 || T::$verbose) {
+        echo implode(PHP_EOL, $output) . PHP_EOL;
+    }
+    T::check($exitCode === 0, 'cache-race.php grün', 'Exit ' . $exitCode);
 });
 
 T::finish();

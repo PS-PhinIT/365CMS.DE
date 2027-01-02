@@ -32,6 +32,11 @@ use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\Content\Types\ContentTypeDefinition;
 use CMS\Services\ContentEditPermission;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
+use CMS\Services\Content\Access\BulkRights;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsScope;
 use CMS\Services\ReusableBlocks\ReusableBlockService;
 use CMS\Services\SEO\EntrySchema;
 use CMS\Services\TranslationStatusService;
@@ -89,13 +94,14 @@ final class ContentEntriesModule
         $status = $listState->filter('status');
         $search = $listState->filter('q');
         $author = $this->canManage ? 0 : $this->userId;
+        $scope = RightsScope::visible($this->type->key, 'e');
         $inReview = ContentDraftService::getInstance()->pendingIds('content_entry');
-        $counts = $this->entries->statusCounts($this->type, $author);
+        $counts = $this->entries->statusCounts($this->type, $author, $scope);
         if ($inReview !== []) {
             // Veröffentlichte Einträge, deren Änderung auf eine Freigabe wartet, zählen unter „Zur Prüfung“ mit.
-            $counts[ContentStatus::PENDING] = $this->entries->adminList($this->type, ['status' => ContentStatus::PENDING, 'author' => $author, 'in_review' => $inReview], 1, 1)['total'];
+            $counts[ContentStatus::PENDING] = $this->entries->adminList($this->type, ['status' => ContentStatus::PENDING, 'author' => $author, 'in_review' => $inReview, 'scope' => $scope], 1, 1)['total'];
         }
-        $list = $this->entries->adminList($this->type, ['in_review' => $inReview, 'status' => $status, 'search' => $search, 'author' => $author], is_scalar($_GET['page'] ?? null) ? (int) $_GET['page'] : 1, $listState->perPage, $listState->sort);
+        $list = $this->entries->adminList($this->type, ['in_review' => $inReview, 'status' => $status, 'search' => $search, 'author' => $author, 'scope' => $scope], is_scalar($_GET['page'] ?? null) ? (int) $_GET['page'] : 1, $listState->perPage, $listState->sort);
 
         return [
             'view' => 'list',
@@ -220,18 +226,20 @@ final class ContentEntriesModule
     }
 
     /**
-     * Endgültig gelöscht, während das Fenster offen war: Das Formular kommt mit allen Eingaben als neuer Eintrag zurück.
+     * Endgültig gelöscht, während das Fenster offen war: Das Formular kommt mit allen Eingaben als neuer Eintrag zurück. Mit Bereichsregeln
+     * gilt dasselbe für Einträge, die das Konto nicht ansehen darf (4.6.1).
      *
      * @param array<string, mixed> $post
      * @return array<string, mixed>|null null: den Eintrag gibt es noch
      */
     private function missing(int $id, array $post): ?array
     {
-        if ($id <= 0 || $this->entries->find($this->type, $id) !== null) {
+        $hidden = $id > 0 && FieldGuard::outOfReach($this->userId, $this->type->key, $id);
+        if ($id <= 0 || (!$hidden && $this->entries->find($this->type, $id) !== null)) {
             return null;
         }
 
-        return $this->rejected(0, ['status' => ContentStatus::DRAFT] + $post, ['success' => false, 'error' => ContentDraftService::text('entry_deleted')]);
+        return $this->rejected(0, ['status' => ContentStatus::DRAFT] + $post, $hidden ? FieldGuard::unreachable() : ['success' => false, 'error' => ContentDraftService::text('entry_deleted')]);
     }
 
     /**
@@ -280,7 +288,7 @@ final class ContentEntriesModule
     {
         $entry = $id > 0 ? $this->entries->find($this->type, $id) : null;
         // Nur ein Formular mit Eingaben; der Editor schickt den Titel immer mit.
-        if ($entry === null && isset($post['title']) && ($missing = $this->missing($id, $post)) !== null) {
+        if (($entry === null || !ContentEntryService::canEdit($this->type, $entry, $this->userId)) && isset($post['title']) && ($missing = $this->missing($id, $post)) !== null) {
             return $missing;
         }
         if ($entry === null || !ContentEntryService::canEdit($this->type, $entry, $this->userId)) {
@@ -308,7 +316,9 @@ final class ContentEntriesModule
         }
         $current = (new DraftEditor())->fields($key, $this->userId) ?? ContentDraftService::getInstance()->providerFor($key)?->currentFields($key) ?? [];
 
-        return (new DraftEditor())->loadRevision($key, $post, ContentEntryService::revisionFields($revision, $current), $this->userId, (string) $revision['created_at']);
+        [$fields, $notes] = ContentEntryService::getInstance()->restorable($this->type, $this->entries->find($this->type, $key->id) ?? [], $revision, $current, $this->userId);
+
+        return (new DraftEditor())->loadRevision($key, $post, $fields, $this->userId, (string) $revision['created_at'], $notes);
     }
 
     /** @param array<string, mixed> $post @return array<string, mixed> */
@@ -363,7 +373,14 @@ final class ContentEntriesModule
         $action = is_string($post['bulk_action'] ?? null) ? $post['bulk_action'] : '';
         $ids = [];
         $foreignTrash = $denied = 0;
-        foreach (array_slice(is_array($post['ids'] ?? null) ? $post['ids'] : [], 0, TrashService::BULK_LIMIT) as $id) {
+        $chosen = array_slice(is_array($post['ids'] ?? null) ? $post['ids'] : [], 0, TrashService::BULK_LIMIT);
+        // 4.6.1: Mit Bereichsregeln überspringt die Aktion, was die Rolle so nicht ändern darf; fehlende Nummern zählen mit.
+        $allowed = BulkRights::allowed($this->type->key, $action, array_values(array_unique(array_filter(array_map(static fn (mixed $id): int => is_scalar($id) ? (int) $id : 0, $chosen), static fn (int $id): bool => $id > 0))));
+        foreach ($chosen as $id) {
+            if ($allowed !== null && !in_array(is_scalar($id) ? (int) $id : 0, $allowed, true)) {
+                $denied++;
+                continue;
+            }
             $entry = is_scalar($id) && (int) $id > 0 ? $this->entries->find($this->type, (int) $id) : null;
             if ($entry === null) {
                 continue;
@@ -384,6 +401,9 @@ final class ContentEntriesModule
         if ($ids === [] && $foreignTrash > 0) {
             return ['success' => false, 'error' => 'Diesen Eintrag hat jemand anderes in den Papierkorb gelegt. Wiederherstellen kann ihn nur, wer alle Einträge verwalten darf.', '__redirect' => $this->listUrl(true)];
         }
+        if ($ids === [] && $allowed !== null && $denied > 0) {
+            return BulkRights::withSkipped(null, $denied) + ['__redirect' => $this->listUrl($inTrash)];
+        }
         if ($ids === []) {
             return ['success' => false, 'error' => 'Bitte mindestens einen Eintrag auswählen.', '__redirect' => $this->listUrl($inTrash)];
         }
@@ -400,7 +420,7 @@ final class ContentEntriesModule
         $skipped = $denied + $foreignTrash;
         if ($skipped > 0 && !empty($result['success'])) {
             $result['type'] = 'warning';
-            $result['message'] = trim((string) ($result['message'] ?? '')) . ' ' . ($skipped === 1 ? '1 Eintrag' : $skipped . ' Einträge') . ' übergangen: keine Berechtigung.';
+            $result['message'] = trim((string) ($result['message'] ?? '')) . ' ' . ($allowed !== null ? BulkRights::skippedNote($skipped) : ($skipped === 1 ? '1 Eintrag' : $skipped . ' Einträge') . ' übergangen: keine Berechtigung.');
         }
 
         return $result + ['__redirect' => $this->listUrl($inTrash)];
@@ -412,7 +432,9 @@ final class ContentEntriesModule
         if (!$this->canManage) {
             return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
         }
-        $page = fn (): array => $this->entries->adminList($this->type, ['status' => ContentStatus::TRASH], 1, TrashService::EMPTY_BATCH_LIMIT);
+        $actor = RightsActor::current();
+        $scope = ContentRights::restricts($actor, $this->type->key) ? RightsScope::forType($actor, ContentRights::DELETE, $this->type->key, 'e') : null;
+        $page = fn (): array => $this->entries->adminList($this->type, ['status' => ContentStatus::TRASH, 'scope' => $scope], 1, TrashService::EMPTY_BATCH_LIMIT);
 
         return $this->trashActions()->emptyTrash(array_map(static fn (array $row): int => (int) $row['id'], $page()['items']), $this->userId, $confirmed, static fn (): int => $page()['total'])
             + ['__redirect' => $this->listUrl(true)];

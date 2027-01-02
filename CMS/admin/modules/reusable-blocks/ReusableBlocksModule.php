@@ -16,12 +16,12 @@ if (!defined('ABSPATH')) {
 
 use CMS\AuditLogger;
 use CMS\Auth;
-use CMS\Database;
 use CMS\Http\BulkAction;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\ContentEditPermission;
+use CMS\Services\Content\Access\RightsSubject;
 use CMS\Services\ReusableBlocks\ReusableBlockService;
 
 final class ReusableBlocksModule
@@ -243,10 +243,9 @@ final class ReusableBlocksModule
             if ($usage['type'] === 'download') {
                 return Auth::instance()->isAdmin() && Auth::instance()->hasCapability('manage_downloads');
             }
-            $db = Database::instance();
-            $table = ['post' => 'posts', 'page' => 'pages'][$usage['type']] ?? '';
+            $subject = in_array($usage['type'], [ContentEditPermission::TYPE_POST, ContentEditPermission::TYPE_PAGE], true) ? RightsSubject::load($usage['type'], (int) $usage['id']) : null;
 
-            return $table !== '' && ContentEditPermission::currentUserCanEdit($usage['type'], (int) $db->get_var("SELECT author_id FROM {$db->getPrefix()}{$table} WHERE id = ? LIMIT 1", [$usage['id']]));
+            return $subject !== null && ContentEditPermission::currentUserCanEdit($usage['type'], $subject->authorId, $subject);
         }));
 
         return ['usages' => $visible, 'foreign_usages' => count($usages) - count($visible)];

@@ -395,6 +395,13 @@ class CMS_Importer_Service
             return ['error' => 'CMS\\Database nicht verfügbar'];
         }
 
+        // Ab 365CMS 4.6.1: Wer nur bestimmte Bereiche bearbeiten darf, importiert nicht.
+        $rights  = 'CMS\\Services\\Content\\Access\\ContentRights';
+        $refused = is_callable([$rights, 'siteWideRefusal']) ? $rights::siteWideRefusal($user_id) : null;
+        if ($refused !== null) {
+            return ['error' => $refused];
+        }
+
         $this->filename = $filename;
         $this->options  = $this->normalize_import_options($options);
         $this->reset_counters();

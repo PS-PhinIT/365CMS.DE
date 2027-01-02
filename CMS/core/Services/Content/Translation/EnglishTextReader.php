@@ -115,7 +115,7 @@ final class EnglishTextReader
         $db = Database::instance();
         $marks = implode(', ', array_fill(0, count($slugs), '?'));
         $rows = $db->get_results(
-            "SELECT slug, slug_en FROM {$db->getPrefix()}pages WHERE status = 'published' AND (slug IN ({$marks}) OR slug_en IN ({$marks}))",
+            "SELECT slug, slug_en FROM {$db->getPrefix()}pages WHERE " . \cms_post_publication_where() . " AND (slug IN ({$marks}) OR slug_en IN ({$marks}))",
             [...$slugs, ...$slugs]
         );
         foreach ($rows as $row) {

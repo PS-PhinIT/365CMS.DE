@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\Content;
 
+use CMS\Services\Content\Access\FieldGuard;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -40,6 +42,8 @@ final class ContentSave
     public ?string $treatAsNewPublishedAt = null;
     public ?string $publishedAt = null;
     public ?string $expiresAt = null;
+    /** false: Das Schreiben hat an der Zeile eines Beitrags nichts geändert (4.6.1). */
+    public bool $rowChanged = true;
     /** Nummer nach dem Schreiben, bei neuen Inhalten erst dann bekannt */
     public int $savedId;
     /**
@@ -56,6 +60,8 @@ final class ContentSave
      * @var array<string, mixed>|null
      */
     public ?array $draftCustomFields = null;
+    /** Feldschutz der Bereichsregeln (4.6.1); null ohne Regeln für die Rolle und bei Arbeitsfassungen, die ihn schon beim Ablegen anwenden */
+    public ?FieldGuard $guard = null;
     /** @var array<string, mixed> Angaben für das Protokoll, falls das Speichern scheitert */
     public array $logContext = [];
 

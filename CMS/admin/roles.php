@@ -26,6 +26,15 @@ const CMS_ADMIN_ROLES_ALLOWED_ACTIONS = [
     'delete_capability',
 ];
 
+/** Reiter „Bereiche“ (4.6.1): eigenes Modul, eigene Rücksprünge. */
+const CMS_ADMIN_ROLES_AREA_ACTIONS = ['save_area_rule', 'delete_area_rule'];
+
+/** @param array<string, string|int> $query */
+function cms_admin_roles_areas_url(array $query): string
+{
+    return '/admin/roles?' . http_build_query(['tab' => 'areas'] + $query);
+}
+
 function cms_admin_roles_normalize_action(mixed $action): string
 {
     $normalizedAction = trim((string) $action);
@@ -65,16 +74,35 @@ if (!Auth::instance()->isAdmin() || !Auth::instance()->hasCapability(CMS_ADMIN_R
 }
 
 require_once __DIR__ . '/modules/users/RolesModule.php';
+require_once __DIR__ . '/modules/users/RoleAreasModule.php';
 $module    = new RolesModule();
+$areas     = new RoleAreasModule();
 $alert     = null;
+$tab       = in_array($_GET['tab'] ?? '', ['areas', 'check'], true) ? $_GET['tab'] : 'rights';
+$areaData  = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!\CMS\Services\Security\AdminFormGuard::verify('admin_roles')) {
         $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => 'Sicherheitstoken ungültig.'];
-        header('Location: /admin/roles', true, 303);
+        header('Location: ' . ($tab === 'areas' ? cms_admin_roles_areas_url([]) : '/admin/roles'), true, 303);
         exit;
     }
 
+    $areaAction = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
+    if (in_array($areaAction, CMS_ADMIN_ROLES_AREA_ACTIONS, true)) {
+        $result = $areaAction === 'save_area_rule' ? $areas->saveRule($_POST) : $areas->deleteRule($_POST);
+        if ($areaAction === 'delete_area_rule' || $result['success']) {
+            $_SESSION['admin_alert'] = ['type' => $result['success'] ? 'success' : 'danger', 'message' => $result['message'] ?? $result['error'] ?? ''];
+            header('Location: ' . cms_admin_roles_areas_url(['role' => $result['role'] ?? '']), true, 303);
+            exit;
+        }
+        // Abgelehnt: Das Formular bleibt mit den Eingaben stehen.
+        $tab = 'areas';
+        $areaData = $areas->rejected($_POST, $result);
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $areaData === null) {
     $payload = cms_admin_roles_normalize_payload($_POST);
     $result = cms_admin_roles_handle_action($module, $payload);
 
@@ -93,17 +121,21 @@ if (!empty($_SESSION['admin_alert'])) {
 }
 
 $csrfToken  = Security::instance()->generateToken('admin_roles');
-$data       = $module->getData($_GET);
+$data       = $tab === 'rights' ? $module->getData($_GET) : [];
+if ($tab === 'rights') {
+    $comparison = $data['roleComparison'] ?? [];
+    $data['areaComparison'] = !empty($comparison['available']) ? RoleAreasModule::comparison((string) $comparison['from_role'], (string) $comparison['to_role']) : [];
+}
 $pageTitle  = 'Rollen & Rechte';
 $activePage = 'roles';
 $pageAssets = [
-    'js' => [
+    'js' => $tab === 'rights' ? [
         cms_asset_url('js/admin-users.js'),
         cms_asset_url('js/admin-matrix-form.js'),
-    ],
+    ] : [],
 ];
 
 require __DIR__ . '/partials/header.php';
 require __DIR__ . '/partials/sidebar.php';
-require __DIR__ . '/views/users/roles.php';
+require __DIR__ . ($tab === 'rights' ? '/views/users/roles.php' : ($tab === 'check' ? '/views/users/role-rights-check.php' : '/views/users/role-areas.php'));
 require __DIR__ . '/partials/footer.php';

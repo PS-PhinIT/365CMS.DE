@@ -29,7 +29,10 @@ final class ContentTypeDefinition
     /** Auswahl für das Admin-Menü; alle Symbole liegen im Admin-Teilsatz der Schrift. */
     public const ICONS = ['box', 'list-details', 'photo', 'calendar', 'tags', 'users', 'star', 'book', 'map', 'building'];
 
-    /** @param array{type: string, map: array<string, string>, fixed: array<string, string>}|array{} $schema Strukturierte Daten, siehe EntrySchema */
+    /**
+     * @param array{type: string, map: array<string, string>, fixed: array<string, string>}|array{} $schema Strukturierte Daten, siehe EntrySchema
+     * @param int|null $accessRuleId Vorgabe für Zugriffsregeln (4.6.1): null = keine, 0 = öffentlich; setzt AccessRuleRepository::setTypeDefault()
+     */
     public function __construct(
         public readonly int $id,
         public readonly string $key,
@@ -50,6 +53,7 @@ final class ContentTypeDefinition
         public readonly bool $inSitemap = true,
         public readonly bool $active = true,
         public readonly array $schema = [],
+        public readonly ?int $accessRuleId = null,
     ) {
     }
 
@@ -82,6 +86,7 @@ final class ContentTypeDefinition
             $flag('sitemap'),
             !empty($row['is_active']),
             EntrySchema::normalize($settings['schema'] ?? null),
+            is_numeric($settings['access_rule_id'] ?? null) ? max(0, (int) $settings['access_rule_id']) : null,
         );
     }
 

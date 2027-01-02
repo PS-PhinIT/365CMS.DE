@@ -28,6 +28,7 @@ final readonly class ApprovalSubject
      * @param string $version aus {@see ApprovalFingerprint}
      * @param list<int> $editors Konten, die diesen Stand bearbeitet haben
      * @param string $publishAt Termin eines noch nicht veröffentlichten Inhalts
+     * @param ReviewScope|null $scope Bereich der Prüfung (4.6.1); null ohne Bereichsregeln auf der Website
      */
     public function __construct(
         public string $kind,
@@ -42,6 +43,7 @@ final readonly class ApprovalSubject
         public array $editors,
         public string $editUrl,
         public string $publishAt = '',
+        public ?ReviewScope $scope = null,
     ) {
     }
 }

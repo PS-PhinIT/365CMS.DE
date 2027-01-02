@@ -15,6 +15,27 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\Auth;
+use CMS\Services\AdminMenu\DelegatedAdminAccess;
+
+if (DelegatedAdminAccess::opensStart()) {
+    // 4.6.1: Konten ohne Administratorrolle sehen statt des Dashboards ihre Ziele; die Seite fragt keine Inhalte ab.
+    $sectionPageConfig = [
+        'section' => 'editorial',
+        'route_path' => '/admin',
+        'view_file' => __DIR__ . '/views/dashboard/editorial.php',
+        'page_title' => __('content_editors.start_title'),
+        'active_page' => 'dashboard',
+        'csrf_action' => 'admin_dashboard',
+        'module_factory' => static fn (): \stdClass => new \stdClass(),
+        'access_checker' => static fn (): bool => DelegatedAdminAccess::opensStart(),
+        'access_denied_route' => '/',
+        'unknown_action_message' => __('content_editors.admin_only'),
+        'post_handler' => static fn (): array => ['success' => false, 'error' => __('content_editors.admin_only')],
+    ];
+
+    require __DIR__ . '/partials/section-page-shell.php';
+    return;
+}
 
 $sectionPageConfig = [
     'section' => 'overview',

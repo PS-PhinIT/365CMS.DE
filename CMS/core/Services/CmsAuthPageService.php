@@ -209,7 +209,12 @@ final class CmsAuthPageService
         return $this->settingsCache = $settings;
     }
 
-    /** @return array<int, array{id:int,title:string,slug:string,url:string}> */
+    /**
+     * Auswahl der Verwaltung, samt geplanten Seiten: Ihre Zuordnung ginge sonst beim nächsten Speichern verloren. Die Links
+     * auf den Anmeldeseiten erscheinen erst zum Termin (resolvePageLink()).
+     *
+     * @return array<int, array{id:int,title:string,slug:string,url:string}>
+     */
     public function getPageOptions(): array
     {
         try {
@@ -1358,7 +1363,7 @@ final class CmsAuthPageService
 
         try {
             $page = $this->db->get_row(
-                "SELECT slug, title FROM {$this->prefix}pages WHERE id = ? AND status = 'published' LIMIT 1",
+                "SELECT slug, title FROM {$this->prefix}pages WHERE id = ? AND " . Content\Publication::sql() . ' LIMIT 1',
                 [$pageId]
             );
 

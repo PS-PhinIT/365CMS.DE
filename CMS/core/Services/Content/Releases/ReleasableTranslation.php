@@ -75,7 +75,7 @@ final class ReleasableTranslation extends AbstractReleasable
     {
         $authorId = (int) ($row['entity']['author_id'] ?? 0);
 
-        return $this->provider->canEdit($row, $userId, $can) && ($withdraw || PublishGate::instance()->hasStages($this->type)
+        return $this->provider->canEdit($row, $userId, $can) && $this->withinArea($row, $userId) && ($withdraw || PublishGate::instance()->hasStages($this->type)
             ? PublishGate::instance()->hasRight($this->type, $userId, $authorId, $can)
             : $this->editor->canPublish($this->key->type, (array) $row['entity'], $userId, $can));
     }

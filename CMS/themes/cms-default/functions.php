@@ -2065,7 +2065,7 @@ function meridian_published_page_available(string $slug, string $locale = 'de'):
             $pages = \CMS\PageManager::instance();
             $page = $translated[$locale . ':' . $slug] ??= $pages->getPageBySlug($slug, $locale) ?? [];
 
-            return $page !== [] && ($page['status'] ?? '') === 'published' && $pages->pageMatchesLocaleAvailability($page, $locale);
+            return $page !== [] && cms_post_is_publicly_visible($page) && $pages->pageMatchesLocaleAvailability($page, $locale);
         } catch (\Throwable) {
             return false;
         }
@@ -2362,7 +2362,7 @@ function meridian_html_sitemap_pages(int $limit = 500): array
         $columns = \CMS\Services\Content\Translation\EnglishTextReader::columns('page', 'pg', ['title', 'slug']);
         $where = \CMS\Services\Content\Translation\EnglishTextReader::pageTextSql('pg', $locale);
         $rows = $db->get_results(
-            "SELECT pg.id, {$columns} FROM {$db->getPrefix()}pages pg WHERE pg.status = 'published' AND {$where} ORDER BY pg.title ASC LIMIT {$limit}"
+            "SELECT pg.id, {$columns} FROM {$db->getPrefix()}pages pg WHERE " . cms_post_publication_where('pg') . " AND {$where} ORDER BY pg.title ASC LIMIT {$limit}"
         ) ?: [];
         $localization->primeTranslations('page', array_map(static fn (object $row): int => (int) $row->id, $rows), $locale);
     } catch (\Throwable) {
@@ -2768,7 +2768,7 @@ function meridian_localized_page_url(string $path, bool $checked = false): ?stri
         try {
             $pages = \CMS\PageManager::instance();
             $page = $pages->getPageBySlug($slug, $locale);
-            if ($page !== null && ($page['status'] ?? '') === 'published') {
+            if ($page !== null && cms_post_is_publicly_visible($page)) {
                 $cache[$key] = $pages->pageMatchesLocaleAvailability($page, $locale)
                     ? meridian_localized_url('/' . (trim((string) ($page['slug_' . $locale] ?? '')) ?: (string) $page['slug']), $locale)
                     : $siteUrl . '/' . (string) $page['slug'];

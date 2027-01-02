@@ -375,7 +375,7 @@ final class DatabaseUpdateRunner
 
         $known = array_flip($tables);
         $missing = [];
-        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30, SchemaManager::FEATURE_TABLES_V31, SchemaManager::FEATURE_TABLES_V32, SchemaManager::FEATURE_TABLES_V33, SchemaManager::FEATURE_TABLES_V34, SchemaManager::FEATURE_TABLES_V35, array_keys(SchemaManager::REQUIRED_COLUMNS)) as $table) {
+        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30, SchemaManager::FEATURE_TABLES_V31, SchemaManager::FEATURE_TABLES_V32, SchemaManager::FEATURE_TABLES_V33, SchemaManager::FEATURE_TABLES_V34, SchemaManager::FEATURE_TABLES_V35, SchemaManager::FEATURE_TABLES_V37, array_keys(SchemaManager::REQUIRED_COLUMNS)) as $table) {
             if (!isset($known[$prefix . $table])) {
                 $missing[] = 'table:' . $table;
             }
@@ -466,6 +466,10 @@ final class DatabaseUpdateRunner
                 // v30 (4.4.0): Veröffentlichungszeiten, die noch TIMESTAMP sind.
                 foreach (\CMS\Services\Schema\SchemaV30::pending($this->db) as $column) {
                     $missing[] = 'datetime:' . $column;
+                }
+                // v37 (4.6.1): Merker der Bereichsregeln und Zugriffsregeln, die nicht zu den Tabellen passen.
+                foreach (\CMS\Services\Content\Access\RuleFlags::mismatches($this->db) as $flag) {
+                    $missing[] = 'option:' . $flag;
                 }
             } catch (\Throwable) {
                 $missing[] = 'schema:unreadable';

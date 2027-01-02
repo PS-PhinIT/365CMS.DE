@@ -17,9 +17,10 @@ declare(strict_types=1);
 namespace CMS\Services\Content;
 
 use CMS\Auth;
-use CMS\Database;
 use CMS\Logger;
 use CMS\Security;
+use CMS\Services\AdminMenu\DelegatedAdminAccess;
+use CMS\Services\Content\Access\RightsSubject;
 use CMS\Services\ContentEditPermission;
 
 if (!defined('ABSPATH')) {
@@ -164,7 +165,7 @@ final class LivePreviewService
             return [413, 'Der Inhalt ist für die Live-Vorschau zu groß.'];
         }
         $auth = Auth::instance();
-        if (!$auth->isLoggedIn() || !$auth->isAdmin()) {
+        if (!$auth->isLoggedIn() || (!$auth->isAdmin() && !DelegatedAdminAccess::opensEditor($type === EditLockService::TYPE_PAGE ? 'pages' : 'posts'))) {
             return [403, 'Deine Anmeldung ist abgelaufen. Melde dich in einem neuen Tab an; dein Text bleibt im Editor.'];
         }
         if (!Security::instance()->verifyPersistentToken(self::text($post, 'csrf_token'), self::CSRF_ACTION)) {
@@ -178,10 +179,9 @@ final class LivePreviewService
                 ? null
                 : [403, 'Keine Berechtigung für diese Vorschau.'];
         }
-        $db = Database::instance();
-        $authorId = $db->get_var('SELECT COALESCE(author_id, 0) FROM ' . $db->getPrefix() . ($type === EditLockService::TYPE_PAGE ? 'pages' : 'posts') . ' WHERE id = ? LIMIT 1', [$id]);
+        $subject = RightsSubject::load($type, $id);
 
-        return $authorId !== null && ContentEditPermission::currentUserCanEdit($type, (int) $authorId)
+        return $subject !== null && ContentEditPermission::currentUserCanEdit($type, $subject->authorId, $subject)
             ? null
             : [404, 'Dieser Inhalt ist nicht verfügbar.'];
     }
