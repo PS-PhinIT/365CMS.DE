@@ -68,7 +68,7 @@ POST-Aktionen der Core-Seiten (jeweils mit CSRF-Token und anschließender Weiter
 | `/member` | Weiterleitung auf `/member/dashboard` bzw. bei `member_dashboard_enabled = 0` direkt auf `/member/profile` |
 | `/member/dashboard` | Dashboard; bei `member_dashboard_enabled = 0` Weiterleitung auf `/member/profile` |
 | `/dashboard` | nur wenn das aktive Theme `member/dashboard.php` mitbringt, sonst Weiterleitung auf die Startseite des Mitgliederbereichs |
-| `/member/<seite>` | `profile`, `security`, `notifications`, `messages`, `media`, `favorites`, `privacy`, `subscription`, `invoices` (Theme-Datei vor Core-Datei); `messages` und `media` leiten bei `onboarding.require_profile_completion` und leeren Pflichtfeldern auf das Profil |
+| `/member/<seite>` | `profile`, `security`, `notifications`, `messages`, `media`, `contents`, `favorites`, `privacy`, `subscription`, `invoices` (Theme-Datei vor Core-Datei); `messages` und `media` leiten bei `onboarding.require_profile_completion` und leeren Pflichtfeldern auf das Profil |
 | `/member/subscription/invoices` | Rechnungsliste des eigenen Kontos (Route aus `InvoiceHooks`, seit 4.1.0); ohne aktives Modul `subscription_member_area` Weiterleitung auf die Startseite des Mitgliederbereichs |
 | `/member/invoices/<id>` | PDF-Download einer eigenen Rechnung (`InvoiceHooks`): Eigentums- und SHA-256-Prüfung, sonst 404 |
 | `/member/invoices/<id>/xml` | seit 4.6.0: XML einer eigenen E-Rechnung mit denselben Prüfungen; 404, wenn die Rechnung kein XML hat |

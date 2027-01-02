@@ -132,7 +132,9 @@ use CMS\Auth;
 use CMS\CacheManager;
 use CMS\Database;
 use CMS\Logger;
+use CMS\Member\MemberI18n;
 use CMS\Security;
+use CMS\Services\Access\TrialService;
 use CMS\Services\CoreModuleService;
 use CMS\Services\Payments\EInvoice\EInvoiceCustomer;
 use CMS\SubscriptionManager;
@@ -517,7 +519,32 @@ $orderId = 0;
 $confirmationSent = false;
 $clientIp = Security::getClientIp();
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+// 4.6.2: Testphase ohne Zahlungsmittel. Eigenes Formular mit eigenem Token; es entsteht keine Bestellung. Ohne Testtage keine Abfrage.
+$trials = TrialService::getInstance();
+$trialText = static fn (string $key, array $values = []): string => MemberI18n::t('checkout.trial.' . $key, $values);
+$trialRequest = $_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'start_trial';
+if ($trialRequest) {
+    if (!Security::instance()->verifyToken(is_string($_POST['csrf_token'] ?? null) ? $_POST['csrf_token'] : '', 'checkout_trial')) {
+        $error = $trialText('csrf');
+    } elseif ($user === null) {
+        $error = $trialText('login');
+    } else {
+        $trialStarted = $trials->start((int) $user->id, $planId);
+        if ($trialStarted['success']) {
+            header('Location: /order?plan=' . $planId . '&billing=' . $billing . '&trial=started', true, 303);
+            exit;
+        }
+        $error = $trialText('error.' . $trialStarted['error']);
+    }
+}
+$trialDays = $trials->days($plan);
+// '' = darf testen, sonst der Grund; null ohne Testtage und für Gäste.
+$trialCheck = $trialDays > 0 && $user !== null ? ($trials->check((int) $user->id, [$plan])[$planId] ?? null) : null;
+$trialRunning = $trialCheck === TrialService::RUNNING ? $trials->current((int) $user->id) : null;
+$trialUntil = $trialRunning !== null ? MemberI18n::formatDate((string) $trialRunning->end_date, false) : '';
+$trialJustStarted = $trialRunning !== null && (int) $trialRunning->plan_id === $planId && ($_GET['trial'] ?? '') === 'started' && $_SERVER['REQUEST_METHOD'] !== 'POST';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$trialRequest) {
     if (!Security::instance()->verifyToken(is_string($_POST['csrf_token'] ?? null) ? $_POST['csrf_token'] : '', 'checkout_process')) {
         $error = 'Sicherheitsüberprüfung fehlgeschlagen. Bitte versuchen Sie es erneut.';
     } elseif (!Security::checkDbRateLimit($clientIp, 'checkout_order', 5, 3600)) {
@@ -703,6 +730,12 @@ ob_start();
                 <a href="/" class="btn btn-primary">Zurück zur Startseite</a>
             </div>
         </div>
+    <?php elseif ($trialJustStarted): ?>
+        <div class="checkout-trial" role="status">
+            <h1><?php echo htmlspecialchars((string) $plan['name']); ?></h1>
+            <p><?php echo htmlspecialchars($trialText('started', ['date' => $trialUntil])); ?></p>
+            <p><a href="<?php echo $coreModuleService->isModuleEnabled('subscription_member_area') ? '/member/subscription' : '/'; ?>" class="btn btn-primary"><?php echo htmlspecialchars($trialText($coreModuleService->isModuleEnabled('subscription_member_area') ? 'to_account' : 'to_site')); ?></a></p>
+        </div>
     <?php else: ?>
     
     <h1 style="margin-bottom: 30px;">Bestellung abschließen</h1>
@@ -713,6 +746,27 @@ ob_start();
         </div>
     <?php endif; ?>
 
+<?php if ($trialDays > 0 && ($user === null || in_array($trialCheck, ['', TrialService::UNVERIFIED], true) || $trialRunning !== null)): ?>
+        <section class="checkout-trial" aria-labelledby="checkout-trial-title">
+            <h2 id="checkout-trial-title"><?php echo htmlspecialchars($trialText('title')); ?></h2>
+            <?php if ($trialRunning !== null): ?>
+                <p><?php echo htmlspecialchars($trialText('running', ['date' => $trialUntil])); ?></p>
+            <?php elseif ($trialCheck === TrialService::UNVERIFIED): ?>
+                <p><?php echo htmlspecialchars($trialText('error.unverified')); ?></p>
+            <?php else: ?>
+                <p id="checkout-trial-end"><?php echo htmlspecialchars($trialText('ends', ['date' => MemberI18n::formatDate($trials->endOf($trialDays), false)]) . ' ' . $trialText('no_payment')); ?></p>
+                <?php if ($user === null): ?>
+                    <p><a href="/login?redirect=<?php echo urlencode('/order?plan=' . $planId . '&billing=' . $billing); ?>"><?php echo htmlspecialchars($trialText('login')); ?></a></p>
+                <?php else: ?>
+                    <form method="post" action="">
+                        <input type="hidden" name="action" value="start_trial">
+                        <input type="hidden" name="csrf_token" value="<?php echo Security::instance()->generateToken('checkout_trial'); ?>">
+                        <button type="submit" class="btn btn-secondary" aria-describedby="checkout-trial-end"><?php echo htmlspecialchars($trialText('button')); ?></button>
+                    </form>
+                <?php endif; ?>
+            <?php endif; ?>
+        </section>
+<?php endif; ?>
     <div class="checkout-grid">
         
         <!-- Left: Form -->
@@ -940,6 +994,15 @@ if (!$success) {
             . '.checkout-form-section.checkout-form-section.checkout-form-section{flex:999 1 420px;min-width:0}'
             . '.checkout-summary-section.checkout-summary-section.checkout-summary-section{flex:1 1 300px;min-width:0}'
             . '.checkout-grid input,.checkout-grid select{box-sizing:border-box;max-width:100%}'
+            . '</style>' . "\n";
+    }, 30);
+}
+
+if ($trialDays > 0) {
+    \CMS\Hooks::addAction('head', static function (): void {
+        echo '<style ' . Security::instance()->nonceAttr() . '>'
+            . '.checkout-trial{margin:0 0 24px;padding:20px 25px;background:#f8fafc;color:#1e293b;border:1px solid #cbd5e1;border-radius:8px}.checkout-trial h1,.checkout-trial h2{margin:0 0 8px;font-size:1.25rem;color:inherit}'
+            . '.checkout-trial p{margin:0 0 12px}.checkout-trial form{margin:0}.checkout-trial button{min-height:44px;padding:10px 20px;border:1px solid #1d4ed8;border-radius:6px;background:#fff;color:#1d4ed8;font:inherit;font-weight:600;cursor:pointer}'
             . '</style>' . "\n";
     }, 30);
 }

@@ -15,7 +15,6 @@ use CMS\Services\Access\AccessBulk;
 use CMS\Services\Access\AccessChange;
 use CMS\Services\Access\AccessEditor;
 use CMS\Services\Access\AccessSummary;
-use CMS\Services\Access\AccessText;
 use CMS\Services\AdminLists\ListRegistry;
 use CMS\Services\AdminLists\ListStateResolver;
 use CMS\Security;
@@ -432,9 +431,8 @@ final class ContentEntriesModule
                 'cancel' => $this->listUrl(false),
             ]);
         }
-        $rule = $action === AccessBulk::ACTION ? AccessSummary::parse($post[AccessEditor::FIELD]) : false;
         $result = match ($action) {
-            AccessBulk::ACTION => $rule === false ? ['success' => false, 'error' => AccessText::get('bulk.choose')] : AccessChange::assignMany($this->type->key, $ids, $rule, $this->userId),
+            AccessBulk::ACTION => AccessBulk::apply($this->type->key, $ids, $post, $this->userId),
             'trash' => $actions->trash($ids, $this->userId),
             'restore' => $actions->restore($ids, $this->userId),
             'delete_permanently' => $this->canManage ? $actions->delete($ids, $this->userId, !empty($post['confirmed'])) : ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'],

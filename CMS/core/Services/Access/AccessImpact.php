@@ -3,7 +3,8 @@
  * Wie viele Inhalte eine Änderung an Regel, Kategorie oder Vorgabe betrifft und wie viele dadurch für mehr Personen lesbar werden (4.6.1).
  *
  * Verglichen werden zwei Stände von Regeln, Kategorien und Vorgaben; gezählt wird je Tabelle in einer gruppierten Abfrage. Ausgenommene
- * Seiten und der Papierkorb zählen nicht, ebenso wenig einzelne Blöcke im Text; die nennt `AccessRuleRepository::usage()`.
+ * Seiten und der Papierkorb zählen nicht. Bei Inhalten mit Zeitangabe zählt jede neue Bedingung als Öffnen ({@see ContentAccess::admitsMore()}),
+ * denn sie bringt ihren eigenen Beginn mit. Nicht gezählt werden einzelne Blöcke im Text; die nennt `AccessRuleRepository::usage()`.
  *
  * @package CMSv2\Core\Services
  */
@@ -223,7 +224,7 @@ final readonly class AccessImpact
                     continue;
                 }
                 $affected += $group['count'];
-                $opens = $to === [] || ($to !== null && ($from === null || ($from !== [] && ContentAccess::admitsMore($from, $to))));
+                $opens = $to === [] || ($to !== null && ($from === null || ($from !== [] && ContentAccess::admitsMore($from, $to, $group['scheduled']))));
                 $opened += $opens && ContentStatus::isPublishing($group['status']) ? $group['count'] : 0;
             }
         }
@@ -280,7 +281,7 @@ final readonly class AccessImpact
     /**
      * Inhalte nach Angabe, Kategorie oder Typ und Status.
      *
-     * @return list<array{rule: int|null, category: int, type: string, status: string, count: int}>
+     * @return list<array{rule: int|null, category: int, type: string, status: string, scheduled: bool, count: int}>
      */
     private static function groups(string $type): array
     {
@@ -297,14 +298,16 @@ final readonly class AccessImpact
             $exempt = $repository->exemptPageIds();
             $where .= " AND slug NOT IN ('" . implode("', '", AccessRuleRepository::EXEMPT_SLUGS) . "')" . ($exempt !== [] ? ' AND id NOT IN (' . implode(', ', $exempt) . ')' : '');
         }
+        $scheduled = $repository->hasSchedule($type) ? '(COALESCE(' . AccessSchedule::AFTER . ', 0) > 0 OR ' . AccessSchedule::FOR . ' IS NOT NULL)' : '0';
         $groups = [];
-        foreach ($db->get_results("SELECT {$rule} AS rule_id, {$part} AS part, status, COUNT(*) AS n FROM {$table} WHERE {$where} GROUP BY rule_id, part, status") ?: [] as $row) {
+        foreach ($db->get_results("SELECT {$rule} AS rule_id, {$part} AS part, status, {$scheduled} AS scheduled, COUNT(*) AS n FROM {$table} WHERE {$where} GROUP BY rule_id, part, status, scheduled") ?: [] as $row) {
             $key = $part === 'content_type_id' ? ContentTypeRepository::getInstance()->find((int) $row->part)->key ?? '' : $type;
             $groups[] = [
                 'rule' => $row->rule_id === null ? null : (int) $row->rule_id,
                 'category' => $part === 'category_id' ? (int) $row->part : 0,
                 'type' => $key,
                 'status' => (string) $row->status,
+                'scheduled' => (int) $row->scheduled === 1,
                 'count' => (int) $row->n,
             ];
         }

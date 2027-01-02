@@ -14,7 +14,8 @@ if (!defined('ABSPATH')) {
 
 /**
  * Hinweis an der Stelle des gesperrten Textes (4.6.1): Text der Regel, ersatzweise ein allgemeiner Satz, dazu „Anmelden“ für Gäste und der
- * Knopf der Regel. Nur für die Einzelansicht; SEO, Feed und API verwenden ihn nicht. Listen zeigen das Kennzeichen aus badge().
+ * Knopf der Regel. Ist der Inhalt für ein Mitglied noch nicht oder nicht mehr frei (4.6.2), steht dort nur das Datum: Kaufen hilft ihm nicht.
+ * Nur für die Einzelansicht; SEO, Feed und API verwenden ihn nicht. Listen zeigen das Kennzeichen aus badge().
  */
 final class AccessNotice
 {
@@ -35,6 +36,10 @@ final class AccessNotice
         $row = is_object($row) ? get_object_vars($row) : $row;
         if (($row[ContentAccess::KEY_STATE] ?? AccessDecision::FULL) !== AccessDecision::TEASER) {
             return '';
+        }
+        $date = self::dated($row, 'notice', $locale);
+        if ($date !== '') {
+            return '<div class="' . self::CSS_CLASS . '" role="note">' . sprintf(self::LOCK, self::CSS_CLASS . '__icon') . '<p>' . self::escape($date) . '</p></div>';
         }
         $rule = AccessRuleRepository::getInstance()->find((int) ($row[ContentAccess::KEY_RULE] ?? 0));
         $guest = ContentAccess::isGuest();
@@ -57,7 +62,7 @@ final class AccessNotice
     }
 
     /**
-     * Kennzeichen „Für Mitglieder“ mit Schloss für Karten und Listen; leer, wenn die Person alles lesen darf.
+     * Kennzeichen „Für Mitglieder“, „Ab {Datum}“ oder „Nicht mehr frei“ mit Schloss für Karten und Listen; leer, wenn die Person alles lesen darf.
      *
      * @param array<string, mixed>|object $row Zeile aus ContentAccess::redactRows()
      */
@@ -67,7 +72,25 @@ final class AccessNotice
 
         return ($row[ContentAccess::KEY_STATE] ?? AccessDecision::FULL) === AccessDecision::FULL
             ? ''
-            : '<span class="' . self::BADGE_CLASS . '">' . sprintf(self::LOCK, self::BADGE_CLASS . '__icon') . self::escape(AccessText::get('badge', locale: $locale)) . '</span>';
+            : '<span class="' . self::BADGE_CLASS . '">' . sprintf(self::LOCK, self::BADGE_CLASS . '__icon') . self::escape(self::dated($row, 'badge', $locale) ?: AccessText::get('badge', locale: $locale)) . '</span>';
+    }
+
+    /**
+     * Satz zur Zeitangabe; leer, wenn der Inhalt aus einem anderen Grund gesperrt ist.
+     *
+     * @param array<string, mixed> $row
+     * @param string $place `notice` oder `badge`
+     */
+    private static function dated(array $row, string $place, string $locale): string
+    {
+        $date = (string) ($row[ContentAccess::KEY_OPENS] ?? '');
+
+        return match ($row[ContentAccess::KEY_REASON] ?? '') {
+            AccessDecision::SCHEDULED => AccessText::get($place . ($date === '' ? '_undated' : '_scheduled'), ['date' => AccessSchedule::date($date, locale: $locale)], $locale),
+            // Der letzte offene Tag, nicht der erste gesperrte.
+            AccessDecision::EXPIRED => AccessText::get($place . '_expired', ['date' => AccessSchedule::date((string) ($row[ContentAccess::KEY_CLOSES] ?? ''), -1, $locale)], $locale),
+            default => '',
+        };
     }
 
     /** Stylesheet für Hinweis und Kennzeichen im `<head>`, nur auf Websites mit Zugriffsregeln. Themes überschreiben es in ihrer eigenen Datei. */

@@ -60,7 +60,7 @@ T::run('Offene Seiten zeigen ihren Inhalt', static function () use ($a, $thema):
     $a->laufend();
     foreach ([
         '/' => '', '/blog' => 'Offener Beitrag', '/blog/offener-beitrag' => 'Offener Beitrag', '/search?q=Beitrag' => 'Suche', '/downloads' => 'Downloads', '/downloads/handbuch' => 'Handbuch', '/cookies' => 'Cookies', '/feed' => '<rss',
-        '/sitemap.xml' => '<sitemap', '/posts.xml' => '<urlset', '/forum' => 'Technik', '/forum/technik' => 'Drucker meldet Fehler', '/forum/thema/' . $thema . '-drucker' => 'Papierstau', '/member/dashboard' => 'Erika', '/member/favorites' => '', '/member/subscription' => '', '/en/' => '', '/en/cookies' => '',
+        '/sitemap.xml' => '<sitemap', '/posts.xml' => '<urlset', '/forum' => 'Technik', '/forum/technik' => 'Drucker meldet Fehler', '/forum/thema/' . $thema . '-drucker' => 'Papierstau', '/member/dashboard' => 'Erika', '/member/contents' => '', '/member/favorites' => '', '/member/subscription' => '', '/en/' => '', '/en/cookies' => '',
     ] as $weg => $inhalt) {
         $antwort = $a->holen($weg);
         T::same(200, $antwort['status'], $weg);

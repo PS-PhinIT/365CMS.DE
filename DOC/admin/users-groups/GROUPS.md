@@ -19,7 +19,7 @@ Gruppen fassen Benutzer zusammen (z. B. „Kunden Firma X“, „Beta-Tester“)
 |---|---|
 | Name, Slug | Slug wird aus dem Namen erzeugt, eindeutig |
 | Beschreibung | Freitext |
-| Paket (`plan_id`) | Nur existierende Pakete; leer = kein Paket |
+| Paket (`plan_id`) | Nur existierende Pakete; leer = kein Paket. Seit 4.6.2 merkt sich die Gruppe, seit wann das Paket zugeordnet ist (`plan_since`); der Zeitpunkt ändert sich nur mit dem Paket. Gibt es Zugriffsregeln, erklärt das Feld vor dem Speichern, ab wann die Tage zählen |
 | Aktiv (`is_active`) | Inaktive Gruppen vergeben keine Paketrechte |
 | Mitglieder | Zuordnung von Benutzern (`cms_user_group_members`). Der Dialog lädt sie zu je 50 über `/admin/groups?members=<id>&q=<Suche>&page=<n>` (JSON, seit 4.4.5) |
 

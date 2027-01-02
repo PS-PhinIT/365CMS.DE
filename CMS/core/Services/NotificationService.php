@@ -31,7 +31,7 @@ if (!defined('ABSPATH')) {
 final class NotificationService
 {
     /** Erlaubte Typen laut Schema (`notifications.type`). */
-    public const TYPES = ['system', 'message', 'comment', 'event'];
+    public const TYPES = ['system', 'message', 'comment', 'event', 'content'];
 
     /**
      * Präferenzschlüssel je Typ; `system` lässt sich nicht abbestellen (Sicherheits- und Kontohinweise).
@@ -40,6 +40,8 @@ final class NotificationService
         'message' => 'notify_messages',
         'comment' => 'notify_comments',
         'event' => 'notify_events',
+        // Neu freie Inhalte (4.6.2)
+        'content' => 'notify_contents',
     ];
 
     /** Typen der Community (`community.reply`, `community.moderation` …); höchstens 40 Zeichen (`notifications.type` VARCHAR(50)). */

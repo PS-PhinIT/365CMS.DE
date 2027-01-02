@@ -16,6 +16,7 @@ namespace CMS\Services\Exchange;
 use CMS\Database;
 use CMS\Services\Access\AccessChange;
 use CMS\Services\Access\AccessExchange;
+use CMS\Services\Access\AccessImpact;
 use CMS\Services\Access\AccessRule;
 use CMS\Services\Access\AccessRuleRepository;
 use CMS\Services\Access\AccessText;
@@ -122,7 +123,7 @@ final class AccessRuleExchangeProvider implements ExchangeProvider
         }
         [$conditions, $gone] = $this->local($record['conditions']);
         $overwrite = $existing !== null && $context->conflictStrategy === ImportContext::STRATEGY_OVERWRITE;
-        if ($overwrite && ContentAccess::admitsMore($existing->conditions, $conditions) && AccessText::usage($this->rules->usage($existing->id)) !== '') {
+        if ($overwrite && ((ContentAccess::admitsMore($existing->conditions, $conditions) && AccessText::usage($this->rules->usage($existing->id)) !== '') || AccessImpact::ofRule($existing->id, $conditions)->opened > 0)) {
             $context->map(AccessExchange::TYPE, $oldId, $existing->id);
 
             return new ImportResult(ImportResult::FAILED, $existing->id, AccessText::get('exchange.rule_opens'));

@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | FILELIST
-> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable | **Schema:** v37
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable | **Schema:** v38
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -27,13 +27,13 @@
 
 This file is the **readable structure map**. It answers: where does something live, what does the running CMS load, and which paths matter when you change code.
 
-Product version in code: `4.6.1` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v37`.
+Product version in code: `4.6.1` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v38`.
 
 **Deutsch**
 
 Diese Datei ist die **lesbare Strukturkarte**. Sie beantwortet: wo liegt etwas, was lädt das laufende CMS, und welche Pfade zählen bei Änderungen.
 
-Produktversion im Code: `4.6.1` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v37`.
+Produktversion im Code: `4.6.1` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v38`.
 
 ### 1.1 Workspace context | Workspace-Kontext
 
@@ -272,11 +272,11 @@ Die Ordner `cookieconsent`, `elfinder`, `filepond` und `msgraph` liegen in diese
 
 **English**
 
-Current pages include dashboard, favorites, invoices, media, messages, notifications, plugin-section, privacy, profile, security and subscription. The Community is loaded through the plugin-section registry, controller `member/includes/class-member-controller.php`, router `core/Routing/MemberRouter.php`, and Community services.
+Current pages include dashboard, contents, favorites, invoices, media, messages, notifications, plugin-section, privacy, profile, security and subscription. The Community is loaded through the plugin-section registry, controller `member/includes/class-member-controller.php`, router `core/Routing/MemberRouter.php`, and Community services.
 
 **Deutsch**
 
-Aktuelle Seiten sind Dashboard, Favoriten, Rechnungen, Medien, Nachrichten, Benachrichtigungen, Plugin-Bereich, Datenschutz, Profil, Sicherheit und Abo. Die Community wird über die Plugin-Section-Registry, `member/includes/class-member-controller.php`, `core/Routing/MemberRouter.php` und die Community-Dienste geladen.
+Aktuelle Seiten sind Dashboard, Deine Inhalte, Favoriten, Rechnungen, Medien, Nachrichten, Benachrichtigungen, Plugin-Bereich, Datenschutz, Profil, Sicherheit und Abo. Die Community wird über die Plugin-Section-Registry, `member/includes/class-member-controller.php`, `core/Routing/MemberRouter.php` und die Community-Dienste geladen.
 
 ---
 

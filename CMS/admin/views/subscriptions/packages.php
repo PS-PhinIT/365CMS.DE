@@ -175,6 +175,9 @@ $packageHistorySeverityMeta = static function (string $severity): array {
                                     <div class="col-6">Firmen: <strong><?= (int)($pkg['limit_companies'] ?? 0) < 0 ? '∞' : (int)($pkg['limit_companies'] ?? 0) ?></strong></div>
                                     <div class="col-6">Events: <strong><?= (int)($pkg['limit_events'] ?? 0) < 0 ? '∞' : (int)($pkg['limit_events'] ?? 0) ?></strong></div>
                                     <div class="col-6">Speaker: <strong><?= (int)($pkg['limit_speakers'] ?? 0) < 0 ? '∞' : (int)($pkg['limit_speakers'] ?? 0) ?></strong></div>
+                                    <?php if ((int) ($pkg['trial_days'] ?? 0) > 0): ?>
+                                    <div class="col-12">Testphase: <strong><?= (int) $pkg['trial_days'] === 1 ? '1 Tag' : (int) $pkg['trial_days'] . ' Tage' ?></strong></div>
+                                    <?php endif; ?>
                                     <div class="col-12">Speicher: <strong><?= number_format((float)($pkg['limit_storage_mb'] ?? 0), 0, ',', '.') ?> MB</strong></div>
                                 </div>
                                 <?php if (!empty($pkg['features_list'])): ?>
@@ -293,6 +296,12 @@ $packageHistorySeverityMeta = static function (string $severity): array {
                                     <div id="hint-order_unpaid_retention_days" class="form-hint">Stornierte, fehlgeschlagene und abgebrochene Online-Bestellungen ohne Zahlung und Rechnung. 0 = nie, sonst mindestens 14 Tage.</div>
                                 </div>
 
+                                <div class="col-12">
+                                    <label for="fld-membership_person_key_months" class="form-label">Testphasen gelöschter Konten merken (Monate)</label>
+                                    <input id="fld-membership_person_key_months" type="number" name="membership_person_key_months" class="form-control" min="0" max="<?= \CMS\Services\Retention\PersonKeyRetention::MAX_MONTHS ?>" required value="<?= (int)($settings['membership_person_key_months'] ?? \CMS\Services\Retention\PersonKeyRetention::DEFAULT_MONTHS) ?>" aria-describedby="hint-membership_person_key_months">
+                                    <div id="hint-membership_person_key_months" class="form-hint">Nach dem Löschen eines Kontos bleibt so lange ein Prüfwert der E-Mail-Adresse. Er verhindert eine zweite Testphase und gehört in Deine Datenschutzerklärung. 0 = sofort löschen.</div>
+                                </div>
+
                                 <div class="col-md-4">
                                     <label for="fld-tax_rate" class="form-label">Steuersatz (%)</label>
                                     <input id="fld-tax_rate" type="number" name="tax_rate" class="form-control" required min="0" max="100" value="<?= (int)($settings['tax_rate'] ?? 19) ?>" aria-describedby="hint-tax_rate">
@@ -395,6 +404,13 @@ $packageHistorySeverityMeta = static function (string $severity): array {
                         <div class="col-md-4">
                             <label for="pkg-sort_order" class="form-label">Sortierung</label>
                             <input type="number" name="sort_order" id="pkg-sort_order" class="form-control" min="0" value="0" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label for="pkg-trial_days" class="form-label">Testtage</label>
+                            <input type="number" name="trial_days" id="pkg-trial_days" class="form-control" min="0" max="<?= \CMS\Services\Access\TrialService::MAX_DAYS ?>" value="0" required aria-describedby="pkg-trial_days-help">
+                        </div>
+                        <div class="col-md-8">
+                            <div class="form-hint" id="pkg-trial_days-help">0 bietet keine Testphase an. Sonst testen Mitglieder das Paket ohne Zahlungsdaten, und die Testphase endet von selbst. Jede Person kann auf dieser Website einmal testen und braucht eine bestätigte E-Mail-Adresse. Wer sich mit einem neuen Postfach neu anmeldet, kann noch einmal testen.</div>
                         </div>
                         <div class="col-12">
                             <label for="pkg-description" class="form-label">Beschreibung</label>

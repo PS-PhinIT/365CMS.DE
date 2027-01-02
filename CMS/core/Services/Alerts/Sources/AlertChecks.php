@@ -46,6 +46,8 @@ final class AlertChecks
             ApprovalOverdueCheck::create($db),
             // Merker der Bereichsregeln und Zugriffsregeln (4.6.1).
             RuleFlagCheck::create($db),
+            // Testphasen und Nachricht über neu freie Inhalte (4.6.2).
+            MembershipRunCheck::create(),
         ];
     }
 

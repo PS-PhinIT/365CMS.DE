@@ -17,11 +17,11 @@ use CMS\CacheManager;
 use CMS\AuditLogger;
 use CMS\Logger;
 use CMS\PageManager;
+use CMS\Services\Access\AccessBulk;
 use CMS\Services\Access\AccessChange;
 use CMS\Services\Access\AccessEditor;
 use CMS\Services\Access\AccessRefused;
 use CMS\Services\Access\AccessSummary;
-use CMS\Services\Access\AccessText;
 use CMS\Services\Access\BlockRules;
 use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\Media\TemporaryUploads;
@@ -1872,9 +1872,7 @@ class PagesModule
         $ids = $existingIds;
         if ($action === 'set_access') {
             // Die Regel gehört nicht zur Arbeitsfassung; wer lockern darf, prüft AccessChange je Seite (4.6.1).
-            $rule = AccessSummary::parse($payload[AccessEditor::FIELD] ?? null);
-
-            return $rule === false ? ['success' => false, 'error' => AccessText::get('bulk.choose')] : AccessChange::assignMany('page', $ids, $rule, $this->currentUserId());
+            return AccessBulk::apply('page', $ids, $payload, $this->currentUserId());
         }
 
         return ApprovalRunService::exclusive(

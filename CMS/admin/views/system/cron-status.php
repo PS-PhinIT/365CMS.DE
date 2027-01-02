@@ -163,6 +163,34 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
 			</div>
 		</div>
 
+		<?php if (!empty($cron['membership_runs'])): ?>
+			<div class="card mb-4">
+				<div class="card-header">
+					<h2 class="card-title">Mitgliedschaft</h2>
+				</div>
+				<div class="table-responsive">
+					<table class="table table-vcenter card-table">
+						<thead>
+						<tr>
+							<th scope="col">Lauf</th>
+							<th scope="col">Zuletzt</th>
+							<th scope="col">Ergebnis</th>
+						</tr>
+						</thead>
+						<tbody>
+						<?php foreach ($cron['membership_runs'] as $runName => $run): ?>
+							<tr>
+								<td><?php echo htmlspecialchars($run['label']); ?></td>
+								<td class="text-nowrap"><?php echo date('d.m.Y H:i', $run['at']); ?></td>
+								<td><span class="badge <?php echo $run['ok'] ? 'bg-green-lt text-green' : 'bg-red-lt text-red'; ?>"><?php echo $run['ok'] ? 'In Ordnung' : 'Mit Fehlern'; ?></span> <?php echo htmlspecialchars(\CMS\Services\Access\MembershipRuns::describe($runName, $run)); ?></td>
+							</tr>
+						<?php endforeach; ?>
+						</tbody>
+					</table>
+				</div>
+			</div>
+		<?php endif; ?>
+
 		<?php if ($trendRanges !== []): ?>
 			<div class="card mb-4">
 				<div class="card-header">

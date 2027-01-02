@@ -25,6 +25,7 @@ use CMS\SchemaManager;
 use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Schema\SchemaV29;
 use CMS\Services\Schema\SchemaV37;
+use CMS\Services\Schema\SchemaV38;
 
 T::$verbose = in_array('-v', $argv ?? [], true);
 $queries = SchemaManager::getSchemaQueries('cms_', 'utf8mb4');
@@ -37,7 +38,8 @@ T::run('Definitionen', static function () use ($queries): void {
     T::same(V37_TABLES, SchemaManager::FEATURE_TABLES_V37, 'vier Tabellen');
     foreach (SchemaV37::COLUMNS as $table => $columns) {
         preg_match_all('/^\s+([a-z0-9_]+) ([A-Z].*?),?$/m', $queries[$table], $found);
-        T::same($columns, array_slice(array_combine($found[1], $found[2]), -1), "{$table}: dieselbe Spalte am Ende");
+        $late = count(SchemaV38::COLUMNS[$table] ?? []); // v38 (4.6.2) hängt weitere Spalten an.
+        T::same($columns, array_slice(array_combine($found[1], $found[2]), -1 - $late, 1), "{$table}: dieselbe Spalte am Ende des Stands v37");
         T::check(str_contains($queries[$table], SchemaV37::INDEXES[$table] . ' (access_rule_id)'), "{$table}: Index");
         T::check(in_array('access_rule_id', SchemaManager::REQUIRED_COLUMNS[$table], true), "{$table}: Integritätsprüfung kennt die Spalte");
         T::same(['access_rule_id'], SchemaManager::REQUIRED_INDEXES[$table][SchemaV37::INDEXES[$table]] ?? null, "{$table}: und den Index");
@@ -107,13 +109,13 @@ $clearCache = static function () use ($site): void {
 };
 $marker = static fn (string $version): int|false => $pdo->exec("UPDATE cms_settings SET option_value = '{$version}' WHERE option_name = 'db_schema_version'");
 $stored = static fn (): mixed => $one("SELECT option_value FROM cms_settings WHERE option_name = 'db_schema_version'");
-/** Stand vor dem Datenbank-Update. */
+/** Stand vor dem Datenbank-Update; an denselben Tabellen auch ohne die Spalten von v38, die dahinter stehen. */
 $drop = static function () use ($pdo): void {
     foreach (V37_TABLES as $table) {
         $pdo->exec("DROP TABLE cms_{$table}");
     }
     foreach (SchemaV37::INDEXES as $table => $index) {
-        $pdo->exec("ALTER TABLE cms_{$table} DROP INDEX {$index}, DROP COLUMN access_rule_id");
+        $pdo->exec("ALTER TABLE cms_{$table} DROP INDEX {$index}, DROP COLUMN access_rule_id" . implode('', array_map(static fn (string $column): string => ", DROP COLUMN {$column}", array_keys(SchemaV38::COLUMNS[$table] ?? []))));
     }
 };
 $insert = static function (string $table, array $values) use ($pdo): int {
@@ -144,7 +146,7 @@ T::run('Neuinstallation und Update von v36', static function () use ($site, $pdo
     T::same([SchemaManager::SCHEMA_VERSION, $settings], [$stored(), $one('SELECT COUNT(*) FROM cms_settings')], 'Marke gehoben, keine neuen Einstellungen');
     $after = $rows();
     ksort($after[0]);
-    $expected = $before[0] + ['access_rule_id' => null];
+    $expected = ['access_rule_id' => null, 'access_after_days' => null, 'access_for_days' => null] + $before[0];
     ksort($expected);
     T::same([$expected, $before[1] + ['access_rule_id' => null]], $after, 'vorhandene Inhalte unverändert, sie erben');
 
@@ -235,6 +237,7 @@ T::run('Große Tabellen: erst im Datenbank-Update', static function () use ($sit
     T::same([200, 200], $pages(), 'die Verwaltung auch');
     $result = $run('$db = CMS\Database::instance(); echo json_encode([CMS\Services\Schema\SchemaV37::migrate($db, false), CMS\Services\Schema\SchemaV37::migrate($db, true), CMS\Services\Schema\SchemaV37::migrate($db, true)]);');
     T::same([['posts.access_rule_id' => 'deferred'], ['posts.access_rule_id' => 'done', 'posts.idx_posts_access_rule' => 'done'], []], $result, 'im Aufruf der Website aufgeschoben, im Update ergänzt');
+    $run('echo json_encode(CMS\Services\Schema\SchemaV38::migrate(CMS\Database::instance(), true));'); // Die Spalten von v38 folgen in einem eigenen Schritt.
     $pdo->exec("DELETE FROM cms_posts WHERE slug LIKE 'viele-%'");
     T::same($fresh, $structure(), 'vollständige Struktur');
 });

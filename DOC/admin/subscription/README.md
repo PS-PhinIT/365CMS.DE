@@ -21,13 +21,14 @@ Die Gruppe erscheint nur, wenn das Core-Modul `subscriptions` aktiv ist (`/admin
 ### Typischer Ablauf
 
 1. **Pakete anlegen**: `seed_defaults` oder eigene Pakete mit Preisen, Limits und Plugin-Freigaben.
-2. **Abrechnung konfigurieren**: Steuer, Rechnungsnummern, Testphase, AGB-/Widerrufsseite (ebenfalls auf `/admin/packages`).
+2. **Abrechnung konfigurieren**: Steuer, Zahlungsarten, AGB-/Widerrufsseite (ebenfalls auf `/admin/packages`). Rechnungsnummern stellst Du unter `/admin/invoices` ein, Testtage am Paket.
 3. **Schalter setzen**: Limits, Member-Bereich, Bestellungen, öffentliche Preise, Standardpaket (`/admin/subscription-settings`).
 4. **Bestellungen bearbeiten**: Checkout erzeugt `pending`-Bestellungen. Online-Zahlungen (Stripe, Mollie) setzen `paid` und weisen das Abo automatisch zu, die Rechnung entsteht dabei automatisch; bei Zahlart Rechnung nach Zahlungseingang Status `paid` setzen, Abo zuweisen (`/admin/orders`) und die Rechnung unter `/admin/invoices` erstellen.
 5. **Gruppen nutzen**: Paket einer Gruppe zuordnen, um mehreren Benutzern gemeinsam Rechte zu geben ([../users-groups/GROUPS.md](../users-groups/GROUPS.md)).
 
 ### Verwandte Dokumente
 
+- Zeitangaben, Pause und Testphase, Hilfe für Betreiber und Mitglieder: [MEMBERSHIP.md](MEMBERSHIP.md)
 - Mitgliedersicht: [../../member/MEMBER-ROUTES.md](../../member/MEMBER-ROUTES.md)
 - Plugin-Integration: [../../plugins/PLUGIN-DEVELOPMENT.md](../../plugins/PLUGIN-DEVELOPMENT.md)
 - Datenbank: [../../core/DATABASE-SCHEMA.md](../../core/DATABASE-SCHEMA.md)

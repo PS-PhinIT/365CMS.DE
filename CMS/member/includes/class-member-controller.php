@@ -19,6 +19,7 @@ use CMS\Member\MemberSanitizer;
 use CMS\Member\PluginDashboardRegistry;
 use CMS\Routing\SsoRouter;
 use CMS\Services\CmsAuthPageService;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\CoreModuleService;
 use CMS\Services\MediaService;
 use CMS\Services\MemberContentService;
@@ -525,6 +526,11 @@ final class MemberController
 
         if (!empty($settings['dashboard_enabled'])) {
             array_unshift($items, ['slug' => 'dashboard', 'label' => MemberI18n::t('member.nav.dashboard'), 'icon' => '🏠', 'url' => '/member/dashboard', 'category' => 'core', 'priority' => 0]);
+        }
+
+        // Ohne Zugriffsregel stehen alle Inhalte allen offen, die Seite wäre leer (4.6.2).
+        if (RuleFlags::hasAccessRules()) {
+            $items[] = ['slug' => 'contents', 'label' => MemberI18n::t('member.nav.contents'), 'icon' => '📚', 'url' => '/member/contents', 'category' => 'content', 'priority' => 5];
         }
 
         if (!empty($settings['subscription_visible']) && CoreModuleService::getInstance()->isModuleEnabled('subscription_member_area')) {
@@ -1490,6 +1496,11 @@ final class MemberController
         // Wird der Newsletter über sein Widget verwaltet, fehlt der Schalter im Formular: Wert beibehalten.
         if ($this->getNewsletterSectionPath() !== null) {
             $preferences['email_marketing'] = !empty($current['email_marketing']);
+        }
+        // Ohne die tägliche Sammelnachricht stehen diese Schalter nicht im Formular.
+        if (!\CMS\Services\Access\MemberDigest::isEnabled()) {
+            $preferences['email_contents'] = !empty($current['email_contents']);
+            $preferences['notify_contents'] = !empty($current['notify_contents']);
         }
         $preferences['notification_frequency'] = (string)($_POST['notification_frequency'] ?? 'immediate');
 

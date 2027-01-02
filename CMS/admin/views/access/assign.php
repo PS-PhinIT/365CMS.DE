@@ -1,6 +1,6 @@
 <?php
 /**
- * Sammelaktion „Zugriff setzen“ (4.6.1): Wahl der Regel für die in der Liste gewählten Inhalte, siehe CMS\Services\Access\AccessBulk.
+ * Sammelaktion „Zugriff setzen“ (4.6.1): Wahl der Regel und der Zeitangabe (4.6.2) für die in der Liste gewählten Inhalte, siehe CMS\Services\Access\AccessBulk.
  *
  * @var array<string, mixed> $data
  * @var array<string, mixed>|null $alert
@@ -10,7 +10,9 @@
 
 declare(strict_types=1);
 
+use CMS\Services\Access\AccessBulk;
 use CMS\Services\Access\AccessEditor;
+use CMS\Services\Access\AccessSchedule;
 use CMS\Services\Access\AccessText;
 
 if (!defined('ABSPATH')) {
@@ -46,6 +48,29 @@ $aaE = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT
                         </label>
                     <?php endforeach; ?>
                 </fieldset>
+                <?php if ($data['schedule']): ?>
+                    <fieldset class="mt-3" aria-describedby="accessAssignScheduleHint">
+                        <legend class="form-label"><?= $aaE(AccessText::get('schedule.title')) ?></legend>
+                        <label class="form-check">
+                            <input type="checkbox" class="form-check-input" name="<?= AccessBulk::FIELD_SCHEDULE ?>" value="1">
+                            <span class="form-check-label"><?= $aaE(AccessText::get('bulk.schedule')) ?></span>
+                        </label>
+                        <div class="row g-2">
+                            <div class="col-6 col-md-3">
+                                <label class="form-label" for="accessAssignAfter"><?= $aaE(AccessText::get('schedule.after')) ?></label>
+                                <input type="number" class="form-control" id="accessAssignAfter" name="<?= AccessEditor::FIELD_AFTER ?>" min="0" max="<?= AccessSchedule::MAX_DAYS ?>" step="1" inputmode="numeric" placeholder="0">
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <label class="form-label" for="accessAssignFor"><?= $aaE(AccessText::get('schedule.for')) ?></label>
+                                <input type="number" class="form-control" id="accessAssignFor" name="<?= AccessEditor::FIELD_FOR ?>" min="1" max="<?= AccessSchedule::MAX_DAYS ?>" step="1" inputmode="numeric" placeholder="<?= $aaE(AccessText::get('schedule.for_empty')) ?>">
+                            </div>
+                        </div>
+                        <div class="form-hint" id="accessAssignScheduleHint">
+                            <p class="mb-1"><?= $aaE(AccessText::get('schedule.hint')) ?></p>
+                            <p class="mb-3"><?= $aaE(AccessText::get('bulk.schedule_hint')) ?></p>
+                        </div>
+                    </fieldset>
+                <?php endif; ?>
                 <p class="form-hint mb-0" id="accessAssignHint"><?= $aaE(AccessText::get('bulk.hint')) ?></p>
             </div>
             <div class="card-footer d-flex flex-wrap gap-2">

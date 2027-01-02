@@ -1460,6 +1460,8 @@ class LegalSitesModule
             $html .= '<p>Rechnungen und die zugehörigen Bestelldaten bewahren wir aufgrund handels- und steuerrechtlicher Pflichten (§ 147 AO, § 14b UStG, § 257 HGB) acht Jahre ab Ende des Kalenderjahres der Ausstellung auf (Art. 6 Abs. 1 lit. c DSGVO). Bis zum Ablauf dieser Frist können wir sie nicht löschen; auf Ihren Antrag schränken wir die Verarbeitung ein (Sperrung), sodass die Daten nur noch zur Erfüllung der Aufbewahrungspflicht genutzt werden. Eine Auskunft umfasst auch Ihre Rechnungen.</p>';
         }
 
+        $html .= $this->buildTrialPrivacySection();
+
         $html .= '<h3>12. Rechtsgrundlagen</h3><p>Die Verarbeitung personenbezogener Daten erfolgt je nach Sachverhalt auf Grundlage Ihrer Einwilligung, zur Vertragserfüllung, zur Erfüllung rechtlicher Verpflichtungen oder auf Grundlage berechtigter Interessen, sofern diese den Schutz Ihrer Rechte und Freiheiten nicht überwiegen.</p>';
         $html .= '<h3>13. Speicherdauer</h3><p>Personenbezogene Daten werden nur so lange gespeichert, wie dies für den jeweiligen Verarbeitungszweck erforderlich ist oder gesetzliche Aufbewahrungspflichten bestehen.</p>';
         $html .= '<h3>14. Ihre Rechte</h3><p>Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit sowie Widerspruch gegen bestimmte Verarbeitungen. Bereits erteilte Einwilligungen können jederzeit mit Wirkung für die Zukunft widerrufen werden.</p>';
@@ -1515,6 +1517,34 @@ class LegalSitesModule
         return $mode === \CMS\Services\Payments\InvoiceService::EINVOICE_OFF ? '' : '<p>Bei einer Bestellung fragen wir, ob Sie als Unternehmen oder als Privatperson bestellen. '
             . 'Danach richtet sich das Format der Rechnung. Von Unternehmen speichern wir zusätzlich die Firma und, falls angegeben, die USt-IdNr., eine Referenz für die Rechnung (bei Behörden die Leitweg-ID) '
             . 'und das gewünschte Rechnungsformat. Firma, USt-IdNr. und Referenz stehen auf der Rechnung und bei elektronischen Rechnungen auch in der XML-Datei.</p>';
+    }
+
+    /**
+     * Testphase (4.6.2): solange ein Paket Testtage anbietet, und danach, bis der letzte Prüfwert gelöscht ist. Ein Fehler, etwa vor dem
+     * Datenbank-Update, lässt den Abschnitt weg.
+     */
+    private function buildTrialPrivacySection(): string
+    {
+        try {
+            $modules = \CMS\Services\CoreModuleService::getInstance();
+            $offered = $modules->isModuleEnabled('subscriptions') && $modules->isModuleEnabled('subscription_ordering') && $this->db->get_var(
+                "SELECT id FROM {$this->prefix}subscription_plans WHERE is_active = 1 AND trial_days > 0 AND (price_monthly > 0 OR price_yearly > 0) LIMIT 1"
+            ) !== null;
+            if (!$offered && $this->db->get_var("SELECT id FROM {$this->prefix}trial_uses WHERE person_key IS NOT NULL LIMIT 1") === null) {
+                return '';
+            }
+            $months = \CMS\Services\Retention\PersonKeyRetention::months();
+        } catch (\Throwable) {
+            return '';
+        }
+        $period = $months === 0
+            ? 'Löschen Sie Ihr Konto, löschen wir auch den Prüfwert.'
+            : 'Löschen Sie Ihr Konto, bleibt der Prüfwert noch ' . ($months === 1 ? 'einen Monat' : $months . ' Monate') . ' gespeichert, ohne Verbindung zu Ihrem früheren Konto. Danach löschen wir ihn.';
+
+        return '<h3>11a. Kostenlose Testphase</h3><p>Wenn Sie eine kostenlose Testphase beginnen, speichern wir das Paket, den Beginn und das Ende. Zahlungsdaten fragen wir dafür nicht ab. '
+            . 'Vor dem Ende erinnern wir Sie per E-Mail.</p>'
+            . '<p>Jede Person kann einmal testen. Dafür speichern wir einen Prüfwert, den wir aus Ihrer E-Mail-Adresse mit einem geheimen Schlüssel berechnen. Die Adresse lässt sich daraus nicht ablesen. '
+            . $period . ' Rechtsgrundlagen sind die Durchführung der Testphase (Art. 6 Abs. 1 lit. b DSGVO) und unser berechtigtes Interesse, mehrfache Testphasen zu verhindern (Art. 6 Abs. 1 lit. f DSGVO).</p>';
     }
 
     private function buildMinimalPrivacyModeSection(array $profile): string

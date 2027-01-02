@@ -32,6 +32,7 @@ Erasure requests (`type = deletion` in `cms_privacy_requests`) are handled by `C
 | Benutzerkonto | gelöscht |
 | `cms_user_meta` (inkl. MFA-Daten), Nachrichten, Favoriten, Benachrichtigungen | per `ON DELETE CASCADE` mitgelöscht |
 | Sitzungsregister, Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos samt Nutzung, Gruppenzuordnung, KI-Nutzung | ohne Fremdschlüssel, werden beim endgültigen Löschen ausdrücklich gelöscht |
+| Genutzte Testphase (`cms_trial_uses`, seit 4.6.2) | Konto und Abo werden entfernt. Der Prüfwert der E-Mail-Adresse bleibt ab Werk 12 Monate, damit dasselbe Postfach nicht noch einmal testet, und wird dann geleert; die Frist ist einstellbar ([MEMBERSHIP.md](../subscription/MEMBERSHIP.md#daten-und-fristen)) |
 | Kontobezogene Theme-Anpassungen, offene Passwort-Links und Anmeldeversuche des Kontos (über Adresse, Benutzername und kontobezogene Sperrschlüssel, seit 4.3.6) | gelöscht |
 | Seitenaufrufe, Core Web Vitals und Funktionsnutzung (seit 4.3.6) | die Zeile bleibt für die Statistik, der Kontobezug (`user_id`) wird entfernt |
 | Uploads unter `uploads/member/user-<id>/` und Editor-Bilder unter `uploads/editorjs/user-<id>/` (seit 4.3.6) | Ordner samt Dateien und Medienzeilen gelöscht, unumkehrbar. Beiträge, die solche Bilder einbinden, zeigen an ihrer Stelle „Bild entfernt“ |
@@ -43,7 +44,7 @@ Erasure requests (`type = deletion` in `cms_privacy_requests`) are handled by `C
 | Bestellungen ohne Zahlung und ohne Rechnung (seit 4.4.6) | gelöscht, auch Bestellungen ohne Konto mit der geprüften Adresse: storniert oder fehlgeschlagen sofort, mit begonnener Online-Zahlung ab 14 Tagen. Offene Käufe auf Rechnung, laufende Online-Zahlungen und ungeklärte Zahlungen bleiben; die Meldung nennt ihre Anzahl, damit Du sie unter `/admin/orders` prüfst |
 | Rechnungen (`cms_invoices`) | bleiben mit Sperrvermerk; seit 4.4.6 auch Rechnungen ohne Konto, deren Bestellung die geprüfte Adresse trägt |
 | Bestätigte Alarme (seit 4.3.0) | der Alarm bleibt, der Bezug zum bestätigenden Konto wird entfernt |
-| Wartende Mails an die Person: Newsletter, Feed-Zusammenfassung, Forenbenachrichtigungen (seit 4.4.6) | aus der Mail-Warteschlange entfernt |
+| Wartende Mails an die Person: Newsletter, Feed-Zusammenfassung, Forenbenachrichtigungen (seit 4.4.6), Erinnerung an das Ende der Testphase und Nachricht über neu freie Inhalte (seit 4.6.2) | aus der Mail-Warteschlange entfernt |
 | Logs (Audit, 404, Mail) | werden nach ihren eigenen Aufbewahrungsregeln bereinigt |
 | Protokolle als Nachweis (Sicherheitsprotokoll, Audit-Protokoll, Freigabe-Verlauf des Redaktions-Workflows) | bleiben bis zu ihrer Frist unter *Einstellungen → Löschfristen*; sie belegen Sicherheitsereignisse und Entscheidungen und werden nicht je Person gelöscht. Das Audit-Protokoll hat ab Werk keine Frist. Die Auskunft enthält seit 4.4.6 die Einträge zum Konto aus Audit- und Sicherheitsprotokoll (`activity_log`, `security_log`) |
 

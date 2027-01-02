@@ -12,7 +12,11 @@ if (!defined('ABSPATH')) {
 use CMS\Auth;
 use CMS\AuditLogger;
 use CMS\Logger;
+use CMS\Services\Access\MemberDigest;
+use CMS\Services\Access\MembershipClock;
+use CMS\Services\Access\MembershipRuns;
 use CMS\Services\Payments\UnpaidOrders;
+use CMS\Services\Retention\PersonKeyRetention;
 
 final class SubscriptionSettingsViewData
 {
@@ -85,6 +89,7 @@ class SubscriptionSettingsModule
         'terms_page_id'              => '0',
         'cancellation_page_id'       => '0',
         UnpaidOrders::OPTION_DAYS => '0',
+        PersonKeyRetention::OPTION => '12',
     ];
 
     /** @var array<string, string> */
@@ -95,6 +100,8 @@ class SubscriptionSettingsModule
         'subscription_ordering_enabled'     => '1',
         'subscription_public_pricing_enabled' => '1',
         'subscription_disabled_notice'      => 'Die Aboverwaltung ist derzeit deaktiviert. Es gelten aktuell keine Limits.',
+        MembershipClock::RESTART_OPTION      => '0',
+        MemberDigest::OPTION                 => '0',
     ];
 
     public function __construct()
@@ -136,8 +143,9 @@ class SubscriptionSettingsModule
 
         try {
             $settings = $this->buildGeneralSettingsPayload($post);
+            $digest = $this->getSettingsMap([MemberDigest::OPTION => '0'])[MemberDigest::OPTION];
 
-            return $this->storeSettingsWithAudit(
+            $result = $this->storeSettingsWithAudit(
                 $settings,
                 'subscriptions.settings.save',
                 'Aboverwaltung-Einstellungen gespeichert',
@@ -146,9 +154,18 @@ class SubscriptionSettingsModule
                     'member_area_enabled' => $settings['subscription_member_area_enabled'],
                     'ordering_enabled' => $settings['subscription_ordering_enabled'],
                     'default_plan_id' => $settings['subscription_default_plan_id'],
+                    'clock_restart_on_change' => $settings[MembershipClock::RESTART_OPTION],
+                    'contents_digest' => $settings[MemberDigest::OPTION],
                 ],
                 'Aboverwaltung-Einstellungen gespeichert.'
             );
+            if ($settings[MemberDigest::OPTION] !== $digest) {
+                // Beim Einschalten zählt erst, was ab jetzt frei wird.
+                MemberDigest::reset();
+                MembershipRuns::forget(MembershipRuns::CONTENTS);
+            }
+
+            return $result;
         } catch (\Throwable $e) {
             return $this->failResult('subscriptions.settings.save_failed', 'Aboverwaltung-Einstellungen konnten nicht gespeichert werden.', $e);
         }
@@ -170,7 +187,7 @@ class SubscriptionSettingsModule
                 $this->getSettingsMap(['notification_email' => ''])['notification_email']
             );
 
-            return $this->storeSettingsWithAudit(
+            $result = $this->storeSettingsWithAudit(
                 $settings,
                 'subscriptions.package_settings.save',
                 'Paket- und Abo-Einstellungen gespeichert',
@@ -181,9 +198,16 @@ class SubscriptionSettingsModule
                     'terms_page_id' => $settings['terms_page_id'],
                     'cancellation_page_id' => $settings['cancellation_page_id'],
                     'notification_email' => $settings['notification_email'] !== '' ? 'configured' : 'empty',
+                    'person_key_months' => $settings[PersonKeyRetention::OPTION],
                 ],
                 'Paket- und Abo-Einstellungen gespeichert.' . $rejected->note()
             );
+            if ($settings[PersonKeyRetention::OPTION] === '0') {
+                // 0 = sofort: auch die Prüfwerte schon gelöschter Konten.
+                PersonKeyRetention::prune();
+            }
+
+            return $result;
         } catch (\Throwable $e) {
             return $this->failResult('subscriptions.package_settings.save_failed', 'Paket- und Abo-Einstellungen konnten nicht gespeichert werden.', $e);
         }
@@ -200,6 +224,8 @@ class SubscriptionSettingsModule
             'subscription_public_pricing_enabled' => isset($post['subscription_public_pricing_enabled']) ? '1' : '0',
             'subscription_default_plan_id' => $this->sanitizeExistingId($post['subscription_default_plan_id'] ?? 0, $planIds),
             'subscription_disabled_notice' => $this->sanitizeText((string)($post['subscription_disabled_notice'] ?? self::GENERAL_SETTINGS_KEYS['subscription_disabled_notice']), self::MAX_NOTICE_LENGTH, self::GENERAL_SETTINGS_KEYS['subscription_disabled_notice']),
+            MembershipClock::RESTART_OPTION => isset($post[MembershipClock::RESTART_OPTION]) ? '1' : '0',
+            MemberDigest::OPTION => isset($post[MemberDigest::OPTION]) ? '1' : '0',
         ];
     }
 
@@ -222,6 +248,7 @@ class SubscriptionSettingsModule
             'terms_page_id' => $this->sanitizeExistingId($post['terms_page_id'] ?? 0, $pageIds),
             'cancellation_page_id' => $this->sanitizeExistingId($post['cancellation_page_id'] ?? 0, $pageIds),
             UnpaidOrders::OPTION_DAYS => (string) ($unpaidDays > 0 ? max(UnpaidOrders::MIN_DAYS, $unpaidDays) : 0),
+            PersonKeyRetention::OPTION => $number(PersonKeyRetention::OPTION, 'Prüfwert gelöschter Konten löschen', 0, PersonKeyRetention::MAX_MONTHS),
         ];
     }
 

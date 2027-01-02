@@ -33,6 +33,10 @@ final readonly class AccessDecision
     public const CONDITION = 'condition';
     /** Keine Bedingung ist erfüllt. */
     public const UNMET = 'unmet';
+    /** Eine Bedingung ist erfüllt, der Inhalt ist für die Person aber noch nicht frei; `opensAt` nennt das Datum (4.6.2). */
+    public const SCHEDULED = 'scheduled';
+    /** Eine Bedingung ist erfüllt, die Zeit dafür ist abgelaufen (4.6.2). */
+    public const EXPIRED = 'expired';
     /** Die Regel fehlt, hat keine Bedingung oder eine unbekannte. */
     public const INVALID_RULE = 'invalid_rule';
     /** Regeln, Kategorien oder der Inhalt lassen sich nicht lesen. */
@@ -45,8 +49,8 @@ final readonly class AccessDecision
     /**
      * @param string $state einer von STATES
      * @param int|null $ruleId wirksame Regel; null = keine oder unbekannt
-     * @param string $opensAt ab 4.6.2: frühestes Datum, an dem der Inhalt aufgeht; bis dahin leer
-     * @param string $closesAt ab 4.6.2: Datum, an dem er zugeht; bis dahin leer
+     * @param string $opensAt ab 4.6.2, nur bei SCHEDULED: frühestes Datum (`Y-m-d`), an dem der Inhalt aufgeht; '' = unbekannt
+     * @param string $closesAt ab 4.6.2: erster Tag (`Y-m-d`), an dem der offene Inhalt zu ist oder der abgelaufene zu war; '' = kein Ende
      */
     public function __construct(
         public string $state,

@@ -13,6 +13,8 @@ use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Http\BulkAction;
 use CMS\Logger;
+use CMS\Services\Access\Membership;
+use CMS\Services\Access\TrialService;
 use CMS\Services\AdminLists\ListRegistry;
 
 final class OrdersDashboardData
@@ -94,6 +96,8 @@ class OrdersModule
     private const array ALLOWED_BILLING_CYCLES = ['monthly', 'yearly', 'lifetime'];
     private const int ASSIGNMENTS_PER_PAGE = 50;
     private const string LIST_ORDER = 'o.created_at DESC, o.id DESC';
+    /** Einträge im Audit-Log, die am Abo hängen; die übrigen zu `subscription` nennen das Paket. */
+    private const array ASSIGNMENT_ACTIONS = ['subscription.assignment.ended', 'subscription.trial.extended', 'subscription.paused', 'subscription.resumed', 'subscription.begin.changed'];
     private const string ASSIGNMENT_ORDER = 'us.created_at DESC, us.id DESC';
     private const int MAX_USERS = 500;
     private const int USER_SEARCH_LIMIT = 50;
@@ -395,6 +399,93 @@ class OrdersModule
             return OrdersActionResult::success('Das Abo ist beendet. Für das Konto gelten wieder die Regeln ohne Paket.');
         } catch (\Throwable $e) {
             return $this->failResult('orders.end_subscription_failed', 'Das Abo konnte nicht beendet werden.', $e, ['subscription_id' => $id]);
+        }
+    }
+
+    /** Laufende Testphase um Tage verlängern (4.6.2). */
+    public function extendTrial(int $id, int $days): OrdersActionResult
+    {
+        if (!$this->canAccess()) {
+            return OrdersActionResult::failure('Zugriff verweigert.');
+        }
+
+        try {
+            $result = TrialService::getInstance()->extend($id, $days);
+            if (!$result['success']) {
+                return OrdersActionResult::failure($result['error']);
+            }
+            $end = date('d.m.Y', (int) strtotime($result['ends_at']));
+            AuditLogger::instance()->log(
+                AuditLogger::CAT_SYSTEM,
+                'subscription.trial.extended',
+                'Testphase #' . $id . ' verlängert, endet am ' . $end . '.',
+                'subscription',
+                $id,
+                ['user_id' => $result['user_id'], 'plan_id' => $result['plan_id'], 'days' => $days],
+                'info'
+            );
+
+            return OrdersActionResult::success('Die Testphase endet jetzt am ' . $end . '.');
+        } catch (\Throwable $e) {
+            return $this->failResult('orders.extend_trial_failed', 'Die Testphase konnte nicht verlängert werden.', $e, ['subscription_id' => $id]);
+        }
+    }
+
+    /** Abo pausieren (4.6.2): kein Zugang, Laufzeit und gezählte Tage stehen. */
+    public function pauseSubscription(int $id): OrdersActionResult
+    {
+        if (!$this->canAccess()) {
+            return $this->denyResult();
+        }
+
+        try {
+            $result = \CMS\SubscriptionManager::instance()->pauseSubscription($id);
+            if (!$result['success']) {
+                return OrdersActionResult::failure($result['error'] ?? 'Das Abo konnte nicht pausiert werden.');
+            }
+            AuditLogger::instance()->log(
+                AuditLogger::CAT_SYSTEM,
+                'subscription.paused',
+                'Abonnement #' . $id . ' pausiert.',
+                'subscription',
+                $id,
+                ['user_id' => $result['user_id'] ?? 0, 'plan_id' => $result['plan_id'] ?? 0],
+                'warning'
+            );
+
+            return OrdersActionResult::success('Das Abo ist pausiert. Bis zum Fortsetzen hat das Konto keinen Zugang über dieses Paket.');
+        } catch (\Throwable $e) {
+            return $this->failResult('orders.pause_subscription_failed', 'Das Abo konnte nicht pausiert werden.', $e, ['subscription_id' => $id]);
+        }
+    }
+
+    /** Pausiertes Abo fortsetzen (4.6.2); die Laufzeit verlängert sich um die Pause. */
+    public function resumeSubscription(int $id): OrdersActionResult
+    {
+        if (!$this->canAccess()) {
+            return $this->denyResult();
+        }
+
+        try {
+            $result = \CMS\SubscriptionManager::instance()->resumeSubscription($id);
+            if (!$result['success']) {
+                return OrdersActionResult::failure($result['error'] ?? 'Das Abo konnte nicht fortgesetzt werden.');
+            }
+            $end = (string) ($result['end_date'] ?? '');
+            $end = $end === '' ? '' : date('d.m.Y', (int) strtotime($end));
+            AuditLogger::instance()->log(
+                AuditLogger::CAT_SYSTEM,
+                'subscription.resumed',
+                'Abonnement #' . $id . ' fortgesetzt' . ($end !== '' ? ', läuft bis ' . $end : '') . '.',
+                'subscription',
+                $id,
+                ['user_id' => $result['user_id'] ?? 0, 'plan_id' => $result['plan_id'] ?? 0],
+                'info'
+            );
+
+            return OrdersActionResult::success($end !== '' ? 'Das Abo läuft weiter, jetzt bis ' . $end . '.' : 'Das Abo läuft weiter.');
+        } catch (\Throwable $e) {
+            return $this->failResult('orders.resume_subscription_failed', 'Das Abo konnte nicht fortgesetzt werden.', $e, ['subscription_id' => $id]);
         }
     }
 
@@ -794,6 +885,7 @@ class OrdersModule
 
         $clauses = [];
         $params = [];
+        $assignmentActions = "'" . implode("', '", self::ASSIGNMENT_ACTIONS) . "'";
 
         if ($orderIds !== []) {
             $clauses[] = "(entity_type = 'order' AND entity_id IN (" . implode(', ', array_fill(0, count($orderIds), '?')) . '))';
@@ -801,7 +893,9 @@ class OrdersModule
         }
 
         if ($planIds !== []) {
-            $clauses[] = "(entity_type = 'subscription' AND entity_id IN (" . implode(', ', array_fill(0, count($planIds), '?')) . "))";
+            $clauses[] = "(entity_type = 'subscription' AND action NOT IN (" . $assignmentActions . ') AND entity_id IN (' . implode(', ', array_fill(0, count($planIds), '?')) . '))';
+            array_push($params, ...array_values($planIds));
+            $clauses[] = "(entity_type = 'subscription' AND action IN (" . $assignmentActions . ") AND entity_id IN (SELECT id FROM {$this->prefix}user_subscriptions WHERE plan_id IN (" . implode(', ', array_fill(0, count($planIds), '?')) . ')))';
             array_push($params, ...array_values($planIds));
         }
 
@@ -848,6 +942,9 @@ class OrdersModule
         if ($entityType === 'order' && $entityId > 0) {
             $subject = 'Bestellung ' . ($orderLabels[$entityId] ?? ('#' . $entityId));
         } elseif ($entityType === 'subscription' && $entityId > 0) {
+            if (in_array($action, self::ASSIGNMENT_ACTIONS, true)) {
+                $entityId = (int) ($metadata['plan_id'] ?? 0);
+            }
             $subject = $planLabels[$entityId] ?? ('Paket #' . $entityId);
         } elseif (isset($metadata['status_filter'])) {
             $subject = 'Export ' . ((string) $metadata['status_filter'] !== 'all' ? '(' . (string) $metadata['status_filter'] . ')' : '(alle)');
@@ -881,6 +978,11 @@ class OrdersModule
             'order.deleted' => 'Bestellung gelöscht',
             'subscription.assignment.created' => 'Paket zugewiesen',
             'subscription.assignment.failed' => 'Zuweisung fehlgeschlagen',
+            'subscription.assignment.ended' => 'Abo beendet',
+            'subscription.trial.extended' => 'Testphase verlängert',
+            'subscription.paused' => 'Abo pausiert',
+            'subscription.resumed' => 'Abo fortgesetzt',
+            'subscription.begin.changed' => 'Beginn geändert',
             'orders.export.csv' => 'Orders exportiert',
             'subscription.usage.export.csv' => 'Paketnutzung exportiert',
             'orders.export.failed' => 'Export fehlgeschlagen',
@@ -1140,16 +1242,14 @@ class OrdersModule
                     sp.limit_storage_mb
              FROM {$this->prefix}subscription_usage su
              LEFT JOIN {$this->prefix}users u ON u.id = su.user_id
-             LEFT JOIN (
-                 SELECT latest.*
+             LEFT JOIN {$this->prefix}user_subscriptions us ON us.id = (
+                 SELECT latest.id
                  FROM {$this->prefix}user_subscriptions latest
-                 INNER JOIN (
-                     SELECT user_id, MAX(id) AS latest_id
-                     FROM {$this->prefix}user_subscriptions
-                     WHERE status IN ('active', 'trial')
-                     GROUP BY user_id
-                 ) current_subscription ON current_subscription.latest_id = latest.id
-             ) us ON us.user_id = su.user_id
+                 LEFT JOIN {$this->prefix}subscription_plans plan ON plan.id = latest.plan_id
+                 WHERE latest.user_id = su.user_id AND latest.status IN ('active', 'trial', 'suspended')
+                 ORDER BY latest.status <> 'suspended' DESC, " . Membership::rankSql('latest', 'plan') . " DESC, latest.id DESC
+                 LIMIT 1
+             )
              LEFT JOIN {$this->prefix}subscription_plans sp ON sp.id = us.plan_id
              {$after}
              ORDER BY su.user_id ASC, su.resource_type ASC

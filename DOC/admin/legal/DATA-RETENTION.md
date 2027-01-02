@@ -48,6 +48,7 @@ where the data lives; comment IP retention is configured on this page.
 | Newsletter: unbestätigte Anmeldungen | `newsletter.pending` | 14 Tage | Löschen | Newsletter → Einstellungen |
 | Rechnungen | `invoices.archive` | keine automatische Löschung (8 Jahre Aufbewahrung, § 147 AO, § 14b UStG) | DSGVO-Löschungen setzen einen Sperrvermerk | nur Anzeige |
 | Nie bezahlte Bestellungen (4.4.6) | `orders.unpaid` | aus; mindestens 14 Tage | Löschen: storniert, fehlgeschlagen oder als Online-Zahlung abgebrochen, ohne Zahlung und ohne Rechnung; offene Käufe auf Rechnung bleiben | *Abos → Pakete* |
+| Testphasen gelöschter Konten (4.6.2) | `membership.person_key` | 12 Monate ab dem Löschen des Kontos, einstellbar 0 bis 60; 0 = sofort mit dem Konto | Anonymisieren: Der Prüfwert der E-Mail-Adresse (`trial_uses.person_key`) wird geleert, Paket und Zeitraum bleiben ohne Bezug zur Person. Bestehende Konten sind nicht betroffen ([MEMBERSHIP.md](../subscription/MEMBERSHIP.md#daten-und-fristen)) | *Abos → Pakete* |
 | Community: IP-Kennung | `community.ip_hash` | `ip_hash_days`, Standard 30 | Anonymisieren (`ip_hash = NULL`) | Community-Verwaltung → Einstellungen |
 | Community: Lesestatus | `community.read_states` | 180 Tage | Löschen | Community |
 | Community: verwaiste Uploads | `community.orphan_uploads` | 24 Stunden | Zeile und Datei löschen | Community |

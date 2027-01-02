@@ -80,6 +80,12 @@ Umgesetzt in `CMS/core/Services/EmailChangeService.php`.
 
 **Überall abmelden** (`action=revoke_sessions`) meldet den Benutzer auf allen Geräten ab und macht ausgestellte API-Tokens (Access und Refresh) ungültig, ohne das Passwort zu ändern, etwa bei Verdacht auf eine übernommene Sitzung. `Auth::revokeAllSessions()` erhöht dazu die Token-Version (`user_meta` `auth_token_version`) und löscht die Sitzungszeilen; Audit-Eintrag `sessions_revoked`. Ein neues Passwort beendet die anderen Sitzungen weiterhin automatisch.
 
+### Beginn der Mitgliedschaft (seit 4.6.2)
+
+Auf Websites mit Zugriffsregeln zeigt die Bearbeitungsansicht, seit wann eigene Abos, Gruppen und Pakete über Gruppen zählen und welcher Tag heute ist. Danach richten sich Inhalte, die erst ab einem bestimmten Tag frei sind ([CONTENT-ACCESS.md](../../core/CONTENT-ACCESS.md#beginn-und-tage-seit-462)).
+
+Den Beginn eines eigenen Abos kannst Du ändern (`action=change_begin`). Er darf nicht in der Zukunft liegen, bei einem pausierten Abo nicht nach dem Beginn der Pause. Eine Begründung mit mindestens 5 Zeichen ist Pflicht; sie steht mit altem und neuem Tag im Audit-Log (`subscription.begin.changed`). Laufzeit und Preis bleiben. Gruppen und Registrierung lassen sich hier nicht ändern.
+
 ### Als Benutzer ansehen (seit 4.5.4)
 
 Ist die Funktion eingeschaltet, steht bei aktiven Mitgliedern *Ansehen* in der Liste und *Als Benutzer ansehen* im Konto. Du siehst die Website dann 15 Minuten lang wie das Mitglied, ohne etwas ändern zu können. Einzelheiten und Datenschutz: [VIEW-AS.md](VIEW-AS.md).

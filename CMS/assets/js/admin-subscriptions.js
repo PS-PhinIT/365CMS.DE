@@ -81,6 +81,7 @@
         const packageLimitSpeakers = document.getElementById('pkg-limit_speakers');
         const packageLimitStorage = document.getElementById('pkg-limit_storage_mb');
         const packageSortOrder = document.getElementById('pkg-sort_order');
+        const packageTrialDays = document.getElementById('pkg-trial_days');
         const packageIsActive = document.getElementById('pkg-is_active');
         const packageIsFeatured = document.getElementById('pkg-is_featured');
 
@@ -131,6 +132,9 @@
             }
             if (packageSortOrder) {
                 packageSortOrder.value = '0';
+            }
+            if (packageTrialDays) {
+                packageTrialDays.value = '0';
             }
             if (packageIsActive) {
                 packageIsActive.checked = true;
@@ -215,6 +219,9 @@
                 }
                 if (packageSortOrder) {
                     packageSortOrder.value = pkg.sort_order || 0;
+                }
+                if (packageTrialDays) {
+                    packageTrialDays.value = pkg.trial_days || 0;
                 }
                 if (packageIsActive) {
                     packageIsActive.checked = !!parseInt(pkg.is_active, 10);

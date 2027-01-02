@@ -59,6 +59,10 @@ So lässt sich der Checkout nicht mehr nutzen, um im Namen der Website beliebige
 
 Checkout-Felder werden mit `cms_checkout_post_string(string $key, int $maxLength = 190)` aus `$_POST` gelesen. Der Helfer akzeptiert nur Zeichenketten; Arrays oder andere Typen werden zu `''`, Steuerzeichen entfernt, Außenraum getrimmt und die Ausgabe auf die jeweilige Feldgrenze gekürzt. Dadurch führen manipulierte Arrays wie `first_name[]=x` zu einer Validierungsablehnung statt zu einem `TypeError`.
 
+### Testphase (seit 4.6.2)
+
+Bietet das Paket Testtage an, steht über dem Bestellformular „Kostenlos testen“ mit dem Enddatum. Das Formular hat ein eigenes CSRF-Token (`checkout_trial`) und schickt `action=start_trial`; es legt keine Bestellung an und zählt nicht zur Grenze je IP-Adresse. Gäste sehen den Link zur Anmeldung. Regeln: [PACKAGES.md](PACKAGES.md#testphase-seit-462).
+
 > Die Router-Route `GET|POST /order` (`PublicRouter::renderOrder()`/`handleOrder()`) bindet eine optionale `CMS/member/order_public.php` ein. Fehlt sie (Standard), leitet `/order` seit 3.4.12 auf `/orders.php` weiter (GET 302, POST 307, Query-String bleibt erhalten). Vorher lieferte die Route 404.
 
 ### Erzeugung der Bestellnummer
@@ -91,10 +95,13 @@ Schlägt nur das nachträgliche Setzen der endgültigen Nummer fehl, bleibt die 
 
 | `action` | Parameter | Wirkung |
 |---|---|---|
-| `assign_subscription` | `user_id`, `plan_id`, `billing_cycle` (`monthly`, `yearly`, `lifetime`) | `SubscriptionManager::assignSubscription()`: setzt ein bestehendes aktives Abo auf `cancelled` und legt ein neues aktives Abo an |
+| `assign_subscription` | `user_id`, `plan_id`, `billing_cycle` (`monthly`, `yearly`, `lifetime`) | `SubscriptionManager::assignSubscription()`: setzt ein bestehendes aktives Abo, seit 4.6.2 auch eine Testphase und ein pausiertes Abo, auf `cancelled` und legt ein neues aktives Abo an |
 | `update_status` | `id`, `status` | Bestellstatus ändern. Seit 4.3.3 hält ein manuelles „bezahlt“ (etwa nach Überweisung) einmalig die Zahlungszeit `paid_at` fest (Ortszeit); ein bereits gesetztes `paid_at` bleibt. Fehlt es bei einer älteren bezahlten Bestellung, trägt der Wechsel weg von „bezahlt“ das Bestelldatum ein (seit 4.4.6). Erstattungen und die Vorlage für Folgebestellungen ordnen nach dieser Zeit (siehe [PAYMENTS.md](PAYMENTS.md)). „Erstattet“ und „storniert“ ändern nur die Bestellung; seit 4.4.6 nennt die Meldung, was offen bleibt (Rechnung stornieren, Abo beenden, Betrag beim Anbieter erstatten). Meldet der Anbieter danach die Erstattung, holt das CMS Stornorechnung und Abo-Ende selbst nach |
 | `delete` | `id` | Bestellung löschen; abgelehnt, solange eine gültige Rechnung dazu besteht (seit 4.4.4) oder der Checkout beim Anbieter noch bezahlt werden kann (seit 4.4.6): bis der Anbieter ihn als abgelaufen oder gescheitert meldet, längstens 14 Tage nach der Bestellung. Bis dahin stornieren statt löschen |
-| `end_subscription` | `id` der Zuweisung | Abo sofort beenden, auch die wiederkehrende Zahlung beim Anbieter. Scheitert das dort, bleibt das Abo aktiv (seit 4.4.4) |
+| `end_subscription` | `id` der Zuweisung | Abo sofort beenden, auch die wiederkehrende Zahlung beim Anbieter. Scheitert das dort, bleibt das Abo aktiv (seit 4.4.4). Seit 4.6.2 auch für Testphasen und pausierte Abos |
+| `extend_trial` | `id` der Zuweisung, `days` (1 bis 365) | Laufende Testphase um so viele Tage verlängern (seit 4.6.2). Die Erinnerung kommt danach mit dem neuen Datum. Eintrag im Audit-Log: `subscription.trial.extended`. „Testphase beenden“ nutzt `end_subscription` |
+| `pause_subscription` | `id` der Zuweisung | Abo pausieren (seit 4.6.2): kein Zugang über dieses Paket, die Laufzeit steht. Nicht bei Abbuchung durch den Zahlungsanbieter (die Zeile nennt den Grund), nicht für Testphasen und abgelaufene Abos. Audit-Log: `subscription.paused` |
+| `resume_subscription` | `id` der Zuweisung | Pausiertes Abo fortsetzen (seit 4.6.2): Ende und Beginn verschieben sich um die Dauer der Pause. Audit-Log: `subscription.resumed` |
 
 Seit 4.5.1 setzt `bulk` mehrere Bestellungen auf „Storniert“ oder „Fehlgeschlagen“ ([Mehrfachauswahl](../BULK-ACTIONS.md)). Bezahlte Bestellungen sind gesperrt, weil danach Schritte offen sein können. Zahlung, Erstattung und Löschen gehen nur einzeln.
 

@@ -139,9 +139,9 @@ $full = $export();
 $bySlug = static fn (string $type, string $slug): array => array_values(array_filter($records($full, $type), static fn (array $record): bool => $record['slug'] === $slug))[0];
 
 $section('Paket nennt Regeln beim Namen', static function (Closure $same) use ($records, $full, $bySlug, $premium, $team): void {
-    $same(['own' => $team, 'effective' => $team, 'names' => [$team => 'Team']], $bySlug('post', 'eigene')['access'], 'eigene Regel');
-    $same(['own' => null, 'effective' => $premium, 'names' => [$premium => 'Nur Premium']], $bySlug('post', 'geerbt')['access'], 'geerbt über die Oberkategorie');
-    $same(['own' => 0, 'effective' => 0, 'names' => []], $bySlug('post', 'ausnahme')['access'], 'öffentliche Ausnahme');
+    $same(['own' => $team, 'effective' => $team, 'after' => null, 'for' => null, 'names' => [$team => 'Team']], $bySlug('post', 'eigene')['access'], 'eigene Regel');
+    $same(['own' => null, 'effective' => $premium, 'after' => null, 'for' => null, 'names' => [$premium => 'Nur Premium']], $bySlug('post', 'geerbt')['access'], 'geerbt über die Oberkategorie');
+    $same(['own' => 0, 'effective' => 0, 'after' => null, 'for' => null, 'names' => []], $bySlug('post', 'ausnahme')['access'], 'öffentliche Ausnahme');
     $same([$premium => 'Nur Premium', $team => 'Team'], $bySlug('post', 'bloecke')['access']['names'], 'Regeln der Blöcke');
     $same(['Nur Premium', 'Team', 'Angemeldete'], array_column($records($full, 'access_rule'), 'name'), 'drei Regeln');
     $same([['kind' => 'plan', 'value' => 'premium', 'name' => 'Premium']], $records($full, 'access_rule')[0]['conditions'], 'Paket mit Kennung statt Nummer');

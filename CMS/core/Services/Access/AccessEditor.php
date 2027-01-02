@@ -2,7 +2,7 @@
 /**
  * Karte „Zugriff“ in den Editoren von Beitrag, Seite und Eintrag (4.6.1).
  *
- * Die Regel gilt sofort und gehört nicht zur Arbeitsfassung. Das Formular schickt die gewählte Angabe und die, mit der es geladen wurde;
+ * Regel und Zeitangabe gelten sofort und gehören nicht zur Arbeitsfassung. Das Formular schickt die gewählte Angabe und die, mit der es geladen wurde;
  * sind beide gleich, bleibt die gespeicherte. Autospeichern ändert den Zugriff nicht.
  *
  * Kein Inhalt soll kurz offenstehen: Bei einem neuen kommt die Regel in dieselbe Transaktion ({@see applyNew()}), Verschärfen geht dem
@@ -34,6 +34,16 @@ final class AccessEditor
     /** Angabe beim Laden des Formulars */
     public const FIELD_LOADED = 'access_rule_loaded';
 
+    /** Zeitangabe (4.6.2): frei ab Tag, frei für Tage */
+    public const FIELD_AFTER = 'access_after';
+    public const FIELD_FOR = 'access_for';
+
+    /** Zeitangabe beim Laden des Formulars */
+    public const FIELD_AFTER_LOADED = 'access_after_loaded';
+    public const FIELD_FOR_LOADED = 'access_for_loaded';
+
+    private const FIELDS = [self::FIELD, self::FIELD_LOADED, self::FIELD_AFTER, self::FIELD_FOR, self::FIELD_AFTER_LOADED, self::FIELD_FOR_LOADED];
+
     private function __construct()
     {
     }
@@ -51,14 +61,23 @@ final class AccessEditor
     public static function save(string $type, int $id, array $post, int $userId, \Closure $save, \Closure $mayEdit): array
     {
         $chosen = array_key_exists(self::FIELD, $post) ? AccessSummary::parse($post[self::FIELD]) : false;
+        $schedule = self::schedule($post);
+        if ($schedule === false) {
+            return ['success' => false, 'error' => AccessText::get('schedule.invalid', ['max' => AccessSchedule::MAX_DAYS])];
+        }
         if ($id <= 0) {
-            $refused = $chosen === null || $chosen === false ? null : self::newRefusal($type, $post, $userId, $chosen);
+            $chosen = $chosen === null ? false : $chosen;
+            $refused = $chosen === false && !$schedule?->isSet() ? null : self::newRefusal($type, $post, $userId, $chosen, $schedule);
 
             return $refused ?? $save($post);
         }
         $loaded = AccessSummary::parse($post[self::FIELD_LOADED] ?? null);
-        $form = array_diff_key($post, [self::FIELD => 1, self::FIELD_LOADED => 1]);
-        if ($chosen === false || $loaded === false || $chosen === $loaded) {
+        $loadedSchedule = self::schedule($post, true) ?: null;
+        $form = array_diff_key($post, array_flip(self::FIELDS));
+        // Was sich gegenüber dem geladenen Formular nicht geändert hat, bleibt, wie es gespeichert ist.
+        $chosen = $loaded === false || $chosen === $loaded ? false : $chosen;
+        $schedule = $schedule === null || $loadedSchedule === null || $schedule->equals($loadedSchedule) ? null : $schedule;
+        if ($chosen === false && $schedule === null) {
             return $save($form);
         }
         $row = AccessChange::row($type, $id);
@@ -66,35 +85,39 @@ final class AccessEditor
             return $save($form);
         }
         $current = $row['access_rule_id'] === null ? null : (int) $row['access_rule_id'];
-        if ($current === $chosen) {
+        $currentSchedule = AccessSchedule::ofRow($row);
+        $chosen = $current === $chosen ? false : $chosen;
+        $schedule = $schedule?->equals($currentSchedule) ? null : $schedule;
+        if ($chosen === false && $schedule === null) {
             return $save($form);
         }
-        if ($current !== $loaded) {
+        if (($chosen !== false && $current !== $loaded) || ($schedule !== null && !$currentSchedule->equals($loadedSchedule))) {
             return ['success' => false, 'error' => AccessText::get('card.conflict')];
         }
-        $refused = AccessChange::assignRefusal($userId, $type, $row, $chosen) ?? self::targetRefusal($type, $row, $chosen);
+        $refused = AccessChange::assignRefusal($userId, $type, $row, $chosen, $schedule) ?? self::targetRefusal($type, $row, $chosen, $schedule);
         if ($refused !== null) {
             return $refused;
         }
-        if (!self::opens($type, $row, $chosen)) {
-            $assigned = AccessChange::assign($type, [$id], $chosen, $userId);
+        $note = AccessText::get('card.saved', ['rule' => AccessSummary::changeLabel($chosen, $schedule)]);
+        if (!AccessChange::loosens($type, $row, AccessChange::changed($row, $chosen, $schedule))) {
+            $assigned = AccessChange::assign($type, [$id], $chosen, $userId, $schedule);
 
-            return $assigned['success'] ? self::withNote($save($form), AccessText::get('card.saved', ['rule' => AccessSummary::optionLabel($chosen)])) : $assigned;
+            return $assigned['success'] ? self::withNote($save($form), $note) : $assigned;
         }
         $result = $save($form);
         if (empty($result['success'])) {
             return $result;
         }
         // Das Speichern kann Kategorie und Person geändert haben: am neuen Stand noch einmal prüfen.
-        $assigned = AccessChange::assign($type, [$id], $chosen, $userId);
+        $assigned = AccessChange::assign($type, [$id], $chosen, $userId, $schedule);
 
         return $assigned['success']
-            ? self::withNote($result, AccessText::get('card.saved', ['rule' => AccessSummary::optionLabel($chosen)]))
+            ? self::withNote($result, $note)
             : ['type' => 'warning'] + self::withNote($result, (string) $assigned['error']);
     }
 
     /**
-     * Regel an einem eben angelegten Inhalt setzen, in der Transaktion des Anlegens.
+     * Regel und Zeitangabe an einem eben angelegten Inhalt setzen, in der Transaktion des Anlegens.
      *
      * @param array<string, mixed> $post Formular
      * @throws AccessRefused wenn das Konto sie nicht setzen darf; nichts bleibt angelegt
@@ -102,10 +125,13 @@ final class AccessEditor
     public static function applyNew(string $type, int $id, array $post, int $userId): void
     {
         $chosen = array_key_exists(self::FIELD, $post) ? AccessSummary::parse($post[self::FIELD]) : null;
-        if ($chosen === null || $chosen === false || $id <= 0) {
+        $chosen = $chosen === null ? false : $chosen;
+        $schedule = self::schedule($post) ?: null;
+        $schedule = $schedule?->isSet() ? $schedule : null;
+        if (($chosen === false && $schedule === null) || $id <= 0) {
             return;
         }
-        $result = AccessChange::assign($type, [$id], $chosen, $userId);
+        $result = AccessChange::assign($type, [$id], $chosen, $userId, $schedule);
         if (!$result['success']) {
             throw new AccessRefused((string) $result['error']);
         }
@@ -117,11 +143,12 @@ final class AccessEditor
      * @param string $type `post`, `page` oder Schlüssel eines Inhaltstyps
      * @param int $id 0 = neuer Inhalt
      * @param array<string, mixed>|null $post abgelehnte Eingaben
-     * @return array{state: string, source: string, lines: list<string>, hints: list<string>, options: array<array-key, string>, blocked: list<string>, selected: string, loaded: string, locked: string, teaser: array{title: string, excerpt: string, image: string, notice: string}|null, manage: bool}
+     * @return array{state: string, source: string, lines: list<string>, hints: list<string>, options: array<array-key, string>, blocked: list<string>, selected: string, loaded: string, locked: string, teaser: array{title: string, excerpt: string, image: string, notice: string}|null, manage: bool, schedule: array{after: string, for: string, after_loaded: string, for_loaded: string, hint: string, example: string, note: string}|null}
+     *     `schedule` ist null ohne die Spalten der Zeitangabe; `example` nennt die Wirkung für ein Mitglied seit heute
      */
     public static function card(string $type, int $id, int $userId, ?array $post = null): array
     {
-        $card = ['state' => AccessText::get('option.public'), 'source' => '', 'lines' => [], 'hints' => [], 'options' => [], 'blocked' => [], 'selected' => '', 'loaded' => '', 'locked' => '', 'teaser' => null, 'manage' => AccessChange::canManagePage()];
+        $card = ['state' => AccessText::get('option.public'), 'source' => '', 'lines' => [], 'hints' => [], 'options' => [], 'blocked' => [], 'selected' => '', 'loaded' => '', 'locked' => '', 'teaser' => null, 'manage' => AccessChange::canManagePage(), 'schedule' => null];
         if (!RuleFlags::hasAccessRules()) {
             $card['lines'][] = AccessText::get('card.no_rules');
 
@@ -187,6 +214,9 @@ final class AccessEditor
         $card['loaded'] = $loaded;
         $chosen = $post !== null && isset($post[self::FIELD]) && is_string($post[self::FIELD]) ? $post[self::FIELD] : $loaded;
         $card['selected'] = isset($card['options'][$chosen]) ? $chosen : $loaded;
+        if (AccessRuleRepository::getInstance()->hasSchedule($type)) {
+            $card['schedule'] = self::scheduleFields(AccessSchedule::ofRow($row), $rule, $post);
+        }
 
         return $card;
     }
@@ -211,7 +241,7 @@ final class AccessEditor
      * @param array<string, mixed> $post
      * @return array<string, mixed>|null
      */
-    private static function newRefusal(string $type, array $post, int $userId, int $ruleId): ?array
+    private static function newRefusal(string $type, array $post, int $userId, int|false $ruleId, ?AccessSchedule $schedule): ?array
     {
         $number = static fn (mixed $value): int => is_scalar($value) ? max(0, (int) $value) : 0;
         $category = $number($post['category_id'] ?? 0);
@@ -220,15 +250,16 @@ final class AccessEditor
         }
         $row = ['author_id' => $userId, 'category_id' => $category, 'slug' => is_string($post['slug'] ?? null) ? $post['slug'] : '', 'access_rule_id' => null];
 
-        return AccessChange::assignRefusal($userId, $type, $row, $ruleId) ?? self::targetRefusal($type, $row, $ruleId);
+        return AccessChange::assignRefusal($userId, $type, $row, $ruleId, $schedule) ?? self::targetRefusal($type, $row, $ruleId, $schedule);
     }
 
     /** @param array<string, mixed> $row @return array{success: false, error: string}|null */
-    private static function targetRefusal(string $type, array $row, ?int $ruleId): ?array
+    private static function targetRefusal(string $type, array $row, int|null|false $ruleId, ?AccessSchedule $schedule): ?array
     {
         $repository = AccessRuleRepository::getInstance();
         $error = match (true) {
             !$repository->hasColumn($type) => 'error.column',
+            $schedule?->isSet() && !$repository->hasSchedule($type) => 'schedule.column',
             (int) $ruleId > 0 && $repository->find((int) $ruleId) === null => 'error.gone',
             $ruleId !== null && $type === ContentWorkflow::TYPE_PAGE && $repository->isExemptPage((int) ($row['id'] ?? 0), (string) $row['slug']) => 'error.exempt',
             default => null,
@@ -237,10 +268,55 @@ final class AccessEditor
         return $error === null ? null : ['success' => false, 'error' => AccessText::get($error)];
     }
 
-    /** @param array<string, mixed> $row */
-    private static function opens(string $type, array $row, ?int $ruleId): bool
+    /**
+     * Zeitangabe aus dem Formular.
+     *
+     * @param array<string, mixed> $post
+     * @return AccessSchedule|false|null null: Die Felder fehlen; false: kein gültiger Wert
+     */
+    private static function schedule(array $post, bool $loaded = false): AccessSchedule|false|null
     {
-        return ContentAccess::isLoosening(AccessChange::origin($type, $row)['rule'], AccessChange::origin($type, ['access_rule_id' => $ruleId] + $row)['rule']);
+        [$after, $for] = $loaded ? [self::FIELD_AFTER_LOADED, self::FIELD_FOR_LOADED] : [self::FIELD_AFTER, self::FIELD_FOR];
+
+        return array_key_exists($after, $post) && array_key_exists($for, $post) ? AccessSchedule::parse($post[$after], $post[$for]) ?? false : null;
+    }
+
+    /**
+     * @param array<string, mixed>|null $post abgelehnte Eingaben
+     * @return array{after: string, for: string, after_loaded: string, for_loaded: string, hint: string, example: string, note: string}
+     */
+    private static function scheduleFields(AccessSchedule $stored, ?AccessRule $rule, ?array $post): array
+    {
+        $value = static fn (string $name, string $stored): string => is_string($post[$name] ?? null) ? mb_substr($post[$name], 0, 10) : $stored;
+        $after = $stored->after > 0 ? (string) $stored->after : '';
+        $for = (string) $stored->for;
+        $works = $rule !== null && $rule->valid && $rule->hasBegin();
+
+        return [
+            'after' => $value(self::FIELD_AFTER, $after),
+            'for' => $value(self::FIELD_FOR, $for),
+            'after_loaded' => $after,
+            'for_loaded' => $for,
+            'hint' => AccessText::get('schedule.hint') . ' ' . AccessText::get('schedule.immediate'),
+            'example' => $stored->isSet() && $works ? self::example($stored, date('Y-m-d')) : '',
+            'note' => match (true) {
+                $works => '',
+                $rule !== null && $rule->valid => AccessText::get('schedule.only_roles'),
+                default => $stored->isSet() ? AccessText::get('schedule.needs_rule') : '',
+            },
+        ];
+    }
+
+    /** „Mitglied seit 01.03.2026: frei ab 08.03.2026, frei bis 06.04.2026.“ @param string $since `Y-m-d` */
+    public static function example(AccessSchedule $schedule, string $since): string
+    {
+        $term = new MembershipTerm(MembershipTerm::ACCOUNT, 0, $since . ' 00:00:00', null);
+
+        return AccessText::get($schedule->for === null ? 'schedule.example' : 'schedule.example_until', [
+            'since' => AccessSchedule::date($since),
+            'from' => AccessSchedule::date((string) $term->dateOfDay($schedule->after)),
+            'until' => $schedule->for === null ? '' : AccessSchedule::date((string) $term->dateOfDay($schedule->after + $schedule->for - 1)),
+        ]);
     }
 
     /** @param array<string, mixed> $result @return array<string, mixed> */

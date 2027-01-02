@@ -32,6 +32,7 @@ $cmsFunctionFiles = [
     __DIR__ . '/functions/sponsored-content.php',
     __DIR__ . '/functions/custom-fields.php',
     __DIR__ . '/functions/content-access.php',
+    __DIR__ . '/functions/membership.php',
 ];
 
 foreach ($cmsFunctionFiles as $cmsFunctionFile) {

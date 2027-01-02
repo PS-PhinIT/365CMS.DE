@@ -152,6 +152,16 @@ final class FixedTextTranslator
         'Mit Backup-Code anmelden' => 'Sign in with a backup code',
         'Gib das Passwort deines Firmenkontos ein.' => 'Enter the password of your company account.',
 
+        // Abo im Mitgliederbereich
+        'Die Testphase ist gekündigt und läuft bis zu ihrem Ende.' => 'The trial has been cancelled and runs until it ends.',
+        'Die Testphase ist bereits gekündigt.' => 'The trial has already been cancelled.',
+        'Das Abo ist gekündigt. Nach der Pause läuft es bis zum Ende der bezahlten Periode.' => 'The subscription has been cancelled. After the pause it runs until the end of the paid period.',
+        'Das Abo ist gekündigt und läuft bis zum Ende der bezahlten Periode.' => 'The subscription has been cancelled and runs until the end of the paid period.',
+        'Das Abo ist bereits gekündigt.' => 'The subscription has already been cancelled.',
+        'Die Kündigung beim Zahlungsanbieter ist fehlgeschlagen. Bitte versuche es später erneut oder wende dich an uns.' => 'The cancellation at the payment provider failed. Please try again later or contact us.',
+        'Kein aktives Abo.' => 'No active subscription.',
+        'Dieses Paket hat keine Laufzeit und muss nicht gekündigt werden.' => 'This package has no term and does not need to be cancelled.',
+
         // Abgelaufenes Formular im Mitgliederbereich
         'Formular abgelaufen' => 'Form expired',
         'Formular schon abgesendet' => 'Form already sent',

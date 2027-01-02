@@ -52,6 +52,9 @@ class MemberService
         'notify_messages'        => true,
         'notify_comments'        => true,
         'notify_events'          => true,
+        // Neu freie Inhalte (4.6.2); Schalter nur, solange die Sammelnachricht läuft
+        'email_contents'         => true,
+        'notify_contents'        => true,
     ];
 
     private const PUBLIC_PROFILE_FIELDS = [
@@ -911,8 +914,9 @@ class MemberService
         }
 
         try {
+            // Alle Spalten: `trial_days` (4.6.2) fehlt vor dem Datenbank-Update.
             return (array)$this->db->get_results(
-                "SELECT id, name, slug, description, price_monthly, price_yearly, is_active, sort_order
+                "SELECT *
                  FROM {$this->prefix}subscription_plans
                  WHERE is_active = 1
                  ORDER BY sort_order ASC, price_monthly ASC"

@@ -6,7 +6,7 @@
  * Personen lesbar und verlangt dasselbe wie Veröffentlichen, auch ohne Freigabepflicht und in jedem Status. Gelten für den Typ
  * Freigabestufen, lockert nur, wer Zugriffsregeln verwaltet: Eine Stufe sähe die Änderung nicht.
  *
- * Auch ein Wechsel der Hauptkategorie kann lockern. Ohne Zugriffsregel auf der Website stellt diese Klasse keine Abfrage.
+ * Auch die Zeitangabe zählt (4.6.2): früher, länger oder ohne Zeitangabe lockert. Ebenso kann ein Wechsel der Hauptkategorie lockern. Ohne Zugriffsregel auf der Website stellt diese Klasse keine Abfrage.
  *
  * @package CMSv2\Core\Services
  */
@@ -85,12 +85,13 @@ final class AccessChange
      *
      * @param string $type `post`, `page` oder Schlüssel eines Inhaltstyps
      * @param array<string, mixed> $row aus `row()`; für einen neuen Inhalt ohne `id`, mit `author_id` und `category_id`
-     * @param int|null $ruleId neue Angabe: null = erbt, 0 = öffentlich
+     * @param int|null|false $ruleId neue Angabe: null = erbt, 0 = öffentlich, false = bleibt
+     * @param AccessSchedule|null $schedule neue Zeitangabe (4.6.2), null = bleibt
      * @return array{success: false, code: string, error: string}|null
      */
-    public static function assignRefusal(int $userId, string $type, array $row, ?int $ruleId): ?array
+    public static function assignRefusal(int $userId, string $type, array $row, int|null|false $ruleId, ?AccessSchedule $schedule = null): ?array
     {
-        return self::refusal($userId, $type, $row, ['access_rule_id' => $ruleId] + $row, 'rule');
+        return self::refusal($userId, $type, $row, self::changed($row, $ruleId, $schedule), 'rule');
     }
 
     /**
@@ -146,23 +147,39 @@ final class AccessChange
      * @param list<int> $ids
      * @return array{success: bool, changed?: int, error?: string}
      */
-    public static function assign(string $type, array $ids, ?int $ruleId, int $userId): array
+    public static function assign(string $type, array $ids, int|null|false $ruleId, int $userId, ?AccessSchedule $schedule = null): array
     {
-        return AccessRuleRepository::getInstance()->assign($type, $ids, $ruleId, $userId, static fn (array $row): ?array => self::assignRefusal($userId, $type, $row, $ruleId));
+        return AccessRuleRepository::getInstance()->assign($type, $ids, $ruleId, $userId, static fn (array $row): ?array => self::assignRefusal($userId, $type, $row, $ruleId, $schedule), $schedule);
     }
 
     /**
-     * Regel an mehreren Inhalten setzen. Was das Konto nicht lockern darf und Seiten ohne Regel bleiben, wie sie sind.
+     * Zeile mit der neuen Angabe.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    public static function changed(array $row, int|null|false $ruleId, ?AccessSchedule $schedule): array
+    {
+        return ($ruleId === false ? [] : ['access_rule_id' => $ruleId]) + ($schedule?->columns() ?? []) + $row;
+    }
+
+    /**
+     * Regel, Zeitangabe oder beides an mehreren Inhalten setzen. Was das Konto nicht lockern darf und Seiten ohne Regel bleiben, wie sie sind.
      *
      * @param string $type `post`, `page` oder Schlüssel eines Inhaltstyps
      * @param list<int> $ids Inhalte, die das Konto bearbeiten darf
+     * @param int|null|false $ruleId null = erbt, 0 = öffentlich, false = Regel behalten (4.6.2)
+     * @param AccessSchedule|null $schedule neue Zeitangabe (4.6.2), null = bleibt
      * @return array{success: bool, type?: string, message?: string, error?: string, changed?: int}
      */
-    public static function assignMany(string $type, array $ids, ?int $ruleId, int $userId): array
+    public static function assignMany(string $type, array $ids, int|null|false $ruleId, int $userId, ?AccessSchedule $schedule = null): array
     {
         $repository = AccessRuleRepository::getInstance();
         if (!$repository->hasColumn($type)) {
             return ['success' => false, 'error' => AccessText::get('error.column')];
+        }
+        if ($schedule?->isSet() && !$repository->hasSchedule($type)) {
+            return ['success' => false, 'error' => AccessText::get('schedule.column')];
         }
         if ((int) $ruleId > 0 && $repository->find((int) $ruleId) === null) {
             return ['success' => false, 'error' => AccessText::get('error.gone')];
@@ -175,7 +192,7 @@ final class AccessChange
             }
             if ($ruleId !== null && $type === ContentWorkflow::TYPE_PAGE && $repository->isExemptPage($id, (string) $row['slug'])) {
                 $exempt++;
-            } elseif (self::assignRefusal($userId, $type, $row, $ruleId) !== null) {
+            } elseif (self::assignRefusal($userId, $type, $row, $ruleId, $schedule) !== null) {
                 $held++;
             } else {
                 $allowed[] = $id;
@@ -185,11 +202,11 @@ final class AccessChange
         if ($allowed === []) {
             return ['success' => false, 'error' => $notes !== '' ? $notes : AccessText::get('bulk.none')];
         }
-        $result = self::assign($type, $allowed, $ruleId, $userId);
+        $result = self::assign($type, $allowed, $ruleId, $userId, $schedule);
         if (!$result['success']) {
             return $result;
         }
-        $message = AccessText::get($result['changed'] === 1 ? 'bulk.done_one' : 'bulk.done', ['count' => $result['changed'], 'rule' => AccessSummary::optionLabel($ruleId)]);
+        $message = AccessText::get($result['changed'] === 1 ? 'bulk.done_one' : 'bulk.done', ['count' => $result['changed'], 'rule' => AccessSummary::changeLabel($ruleId, $schedule)]);
 
         return ['success' => true, 'changed' => $result['changed'], 'message' => trim($message . ' ' . $notes)] + ($notes !== '' ? ['type' => 'warning'] : []);
     }
@@ -197,7 +214,8 @@ final class AccessChange
     /**
      * Angaben eines Inhalts, die über den Zugriff entscheiden, frisch gelesen.
      *
-     * @return array<string, mixed>|null `id`, `author_id`, `status`, `slug`, `category_id` (nur Beiträge und Seiten), `access_rule_id`
+     * @return array<string, mixed>|null `id`, `author_id`, `status`, `slug`, `category_id` (nur Beiträge und Seiten), `access_rule_id`,
+     *     dazu die Zeitangabe, sobald es ihre Spalten gibt
      */
     public static function row(string $type, int $id): ?array
     {
@@ -213,7 +231,8 @@ final class AccessChange
         $db = Database::instance();
         $ids = array_values(array_unique(array_map(intval(...), $ids)));
         $columns = 'id, author_id, status, slug' . (RightsSubject::hasCategories($type) ? ', category_id' : ', content_type_id')
-            . (AccessRuleRepository::getInstance()->hasColumn($type) ? ', access_rule_id' : ', NULL AS access_rule_id');
+            . (AccessRuleRepository::getInstance()->hasColumn($type) ? ', access_rule_id' : ', NULL AS access_rule_id')
+            . (AccessRuleRepository::getInstance()->hasSchedule($type) ? ', ' . AccessSchedule::AFTER . ', ' . AccessSchedule::FOR : '');
         $rows = [];
         foreach ($ids === [] ? [] : ($db->get_results("SELECT {$columns} FROM {$db->getPrefix()}" . AccessRuleRepository::table($type) . ' WHERE id IN (' . implode(', ', $ids) . ') ORDER BY id') ?: []) as $row) {
             $rows[(int) $row->id] = (array) $row;
@@ -250,16 +269,21 @@ final class AccessChange
         return ['success' => false, 'code' => self::CODE_REFUSED, 'error' => AccessText::get($key)];
     }
 
-    /** @param array<string, mixed> $from @param array<string, mixed> $to */
-    private static function loosens(string $type, array $from, array $to): bool
+    /**
+     * Wird der Inhalt mit der zweiten Zeile für mehr Personen oder zu mehr Zeiten lesbar als mit der ersten?
+     *
+     * @param array<string, mixed> $from aus `row()`
+     * @param array<string, mixed> $to
+     */
+    public static function loosens(string $type, array $from, array $to): bool
     {
         [$before, $after] = array_map(static fn (array $row): array => self::origin($type, $row), [$from, $to]);
         if ($before['source'] === 'unavailable' || $after['source'] === 'unavailable') {
             // Nicht lesbar: Ob der Inhalt danach mehr Personen offensteht, lässt sich nicht sagen.
-            return $before !== $after || ($from['category_id'] ?? null) !== ($to['category_id'] ?? null);
+            return $before !== $after || ($from['category_id'] ?? null) !== ($to['category_id'] ?? null) || AccessSchedule::ofRow($to)->isLooserThan(AccessSchedule::ofRow($from));
         }
 
-        return ContentAccess::isLoosening($before['rule'], $after['rule']);
+        return ContentAccess::isLoosening($before['rule'], $after['rule'], AccessSchedule::ofRow($from), AccessSchedule::ofRow($to));
     }
 
     /**

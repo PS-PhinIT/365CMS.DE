@@ -263,8 +263,8 @@ T::run('B46-07, T461-81 Mitgliedschaft, Karenz', static function () use ($run, $
     T::same([
         'läuft' => [true, true, true, 'active'], 'Karenz' => [true, true, true, 'grace'], 'gekündigt mit Rest' => [true, true, true, 'active'], 'gekündigt, in der Karenz' => [false, false, false, null],
         'beendet' => [false, false, false, null], 'abgelaufen' => [false, false, false, null], 'erstattet' => [false, false, false, null], 'ohne Anbieter' => [false, false, false, null],
-        'pausiert' => [false, false, false, 'paused'], 'Probe' => [true, true, false, 'trial'],
-    ], $data, 'Inhalt, Download, Limit, Zustand');
+        'pausiert' => [false, false, false, 'paused'], 'Probe' => [true, true, true, 'trial'],
+    ], $data, 'Inhalt, Download, Limit, Zustand; seit 4.6.2 zählt die Testphase auch für Limits (K462-04)');
     T::same([[['plan', 42, '2026-01-01 10:00:00', null, 'active', 0], ['group', 52, 'x', null, 'active', 0], ['plan', 43, 'x', null, 'active', 52]], [42, 43], [52], 1, 0, 0, [], false], $run($vars . 'Zugriff::leeren(); Zugriff::abo($k["zahler"], 42); Zugriff::einfuegen("user_group_members", ["user_id" => $k["zahler"], "group_id" => 52]);
         $liste = array_map(static fn ($t): array => [$t->kind, $t->id, $t->groupId > 0 || $t->kind === "group" ? "x" : $t->since, $t->until, $t->state, $t->groupId], Membership::forUser($k["zahler"]));
         $antwort = [$liste, Membership::plans($k["zahler"]), Membership::groups($k["zahler"])]; Membership::flush(); $frage = static fn () => [Membership::plans($k["zahler"]), Membership::groups($k["zahler"])];
@@ -286,7 +286,7 @@ T::run('S461-33 Gaststand, T461-88 Person aus der Anmeldung', static function ()
 T::run('T461-94 Zahl der Abfragen mit Regeln', static function () use ($run, $vars): void {
     $data = $run($vars . 'Zugriff::leeren(); $db = Database::instance(); for ($i = 0; $i < 50; $i++) { $r = Zugriff::regel(["plan" => 42, "group" => 51]); } $kat = Zugriff::kategorie("Intern", 0, $r); foreach (range(1, 30) as $i) { Zugriff::inhalt(["category_id" => $kat]); Zugriff::inhalt(["category_id" => $kat], "pages"); }
         $posts = $db->get_results("SELECT * FROM cms_posts"); $pages = $db->get_results("SELECT * FROM cms_pages"); $antwort = [];
-        foreach ([0, $k["mitglied"]] as $konto) { Zugriff::frisch(); RuleFlags::hasAccessRules(); CMS\Services\Content\Types\ContentTypeRepository::getInstance()->all(); $db->columnExists("cms_posts", "access_rule_id"); Zugriff::als($konto); cms_load_role_capabilities("member");
+        foreach ([0, $k["mitglied"]] as $konto) { Zugriff::frisch(); RuleFlags::hasAccessRules(); CMS\Services\Content\Types\ContentTypeRepository::getInstance()->all(); $db->columnExists("cms_posts", "access_rule_id"); foreach (["posts.access_after_days", "posts.access_for_days", "pages.access_rule_id", "pages.access_after_days", "pages.access_for_days", "user_subscriptions.access_since", "user_subscriptions.paused_at", "user_groups.plan_since"] as $s) { [$t, $c] = explode(".", $s); $db->columnExists("cms_" . $t, $c); } Zugriff::als($konto); cms_load_role_capabilities("member");
             $antwort[] = Zugriff::abfragen(static function () use ($posts, $pages): void { ContentAccess::redactRows($posts, "post"); ContentAccess::redactRows($pages, "page"); ContentAccess::fullTextSql("p", "post"); ContentAccess::listSql("p", "post"); ContentAccess::redact($posts[0], "post"); }); }
         Zugriff::antworte($antwort);');
     T::check(is_array($data) && $data[0] <= 3 && $data[1] <= 5, 'Gast höchstens drei, Angemeldete höchstens fünf', json_encode($data));

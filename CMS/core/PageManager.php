@@ -425,7 +425,7 @@ class PageManager
         }
 
         return array_map(
-            static fn (array $row): array => array_diff_key($row, ['access_rule_id' => true, 'author_id' => true, 'category_id' => true, ContentAccess::KEY_RULE => true]),
+            static fn (array $row): array => array_diff_key($row, ['author_id' => true, 'category_id' => true] + array_flip(array_diff(ContentAccess::INTERNAL_KEYS, [ContentAccess::KEY_STATE]))),
             ContentAccess::asGuest(static fn (): array => ContentAccess::redactRows($rows, 'page'))
         );
     }

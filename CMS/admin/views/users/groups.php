@@ -316,6 +316,9 @@ $groupField = static function (mixed $group, string $key, mixed $default = ''): 
                         <?php endforeach; ?>
                     </select>
                     <div class="form-hint">Verknüpfte Gruppenpakete können in der Abo-Runtime als Benutzergruppen-Subscription ausgewertet werden.</div>
+                    <?php if (\CMS\Services\Content\Access\RuleFlags::hasAccessRules()): ?>
+                        <div class="form-hint" id="groupPlanBegin">Das Paket gilt sofort für alle Mitglieder der Gruppe. Bei Inhalten, die erst ab einem Tag der Mitgliedschaft frei sind, zählen die Tage ab der Zuordnung, bei späterem Beitritt ab dem Beitritt.</div>
+                    <?php endif; ?>
                 </div>
                 <div class="mb-3">
                     <label class="form-check form-switch">

@@ -36,6 +36,22 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['action
     $controller->redirect('/member/subscription');
 }
 
+$trials = \CMS\Services\Access\TrialService::getInstance();
+
+// 4.6.2: Testphase ohne Zahlungsmittel. Keine Bestellung, keine Rechnung.
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['action'] ?? '') === 'start_trial') {
+    if (!$controller->verifyCsrf('subscription_trial')) {
+        $controller->flash('danger', $t('member.subscription.cancel_csrf'));
+    } else {
+        $planId = $_POST['plan_id'] ?? '';
+        $started = $trials->start($controller->getUserId(), is_string($planId) && ctype_digit($planId) ? (int) $planId : 0);
+        $started['success']
+            ? $controller->flash('success', $t('member.subscription.trial_started', ['date' => MemberI18n::formatDate($started['ends_at'], false)]))
+            : $controller->flash('warning', $t('member.subscription.trial_error_' . $started['error']));
+    }
+    $controller->redirect('/member/subscription');
+}
+
 $pageTitle = $t('member.nav.subscription');
 $pageKey = 'subscription';
 $pageAssets = [];
@@ -44,6 +60,13 @@ $subscription = $memberService->getUserSubscription($controller->getUserId());
 $renewalNotice = $memberService->getSubscriptionRenewalNotice($controller->getUserId());
 $packages = $memberService->getAvailablePackages();
 $orders = $controller->getOrders();
+// Ohne Testtage keine Abfrage.
+$trialChecks = $trials->check($controller->getUserId(), $packages);
+$isTrial = ($subscription->status ?? '') === 'trial';
+// Ein pausiertes Abo gibt keinen Zugang; daneben kann ein Paket über eine Gruppe oder das kostenlose gelten.
+$paused = \CMS\SubscriptionManager::instance()->pausedSubscription($controller->getUserId());
+// Ein Paket über eine Gruppe kann der Testphase vorgehen; sie läuft dann daneben und bleibt sichtbar.
+$trial = $isTrial ? $subscription : (in_array(\CMS\Services\Access\TrialService::RUNNING, $trialChecks, true) ? $trials->current($controller->getUserId()) : null);
 $renewalSeverity = (string) ($renewalNotice['severity'] ?? 'info');
 $renewalAlertClass = match ($renewalSeverity) {
     'danger' => 'alert-danger',
@@ -61,7 +84,7 @@ include __DIR__ . '/partials/header.php';
         <section class="card" aria-labelledby="member-subscription-active-title">
             <div class="card-header"><h2 class="card-title" id="member-subscription-active-title"><?= $e($t('member.subscription.active')) ?></h2></div>
             <div class="card-body">
-                <?php if ($subscription !== null): ?>
+                <?php if ($subscription !== null && !$isTrial): ?>
                     <p class="display-6 mb-2"><?= $e($subscription->package_name ?? $subscription->name ?? '') ?></p>
                     <?php if (!empty($subscription->status)): ?>
                         <div class="badge bg-primary-lt mb-3"><?= $e(in_array($subscription->status, ['active', 'trial', 'cancelled', 'expired', 'suspended'], true) ? $t('member.subscription.state_' . $subscription->status) : $subscription->status) ?></div>
@@ -94,8 +117,48 @@ include __DIR__ . '/partials/header.php';
                             <div><?= $e($renewalNotice['message'] ?? '') ?></div>
                         </div>
                     <?php endif; ?>
-                <?php else: ?>
+                <?php elseif ($trial === null && $paused === null): ?>
                     <p class="text-secondary mb-0"><?= $e($t('member.subscription.none')) ?></p>
+                <?php endif; ?>
+                <?php if ($paused !== null): ?>
+                    <div<?= $subscription === null ? '' : ' class="border-top pt-3 mt-3"' ?> data-member-paused>
+                        <p class="<?= $subscription === null ? 'display-6' : 'fw-medium' ?> mb-2"><?= $e($paused->name ?? '') ?></p>
+                        <p class="mb-3"><span class="badge bg-secondary-lt"><?= $e(!empty($paused->paused_at) ? $t('member.subscription.paused_since', ['date' => MemberI18n::formatDate((string) $paused->paused_at, false)]) : $t('member.subscription.state_suspended')) ?></span></p>
+                        <p class="text-secondary<?= !empty($paused->end_date) ? ' mb-3' : ' mb-0' ?>"><?= $e($t('member.subscription.paused_note')) ?></p>
+                        <?php if (!empty($paused->cancelled_at)): ?>
+                            <p class="text-warning mb-0"><?= $e($t('member.subscription.paused_cancelled')) ?></p>
+                        <?php elseif (!empty($paused->end_date) && !empty($paused->paused_at)): ?>
+                            <form method="post" action="/member/subscription">
+                                <input type="hidden" name="action" value="cancel_subscription">
+                                <input type="hidden" name="csrf_token" value="<?= $e($controller->csrfToken('subscription_cancel')) ?>">
+                                <label class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" name="confirm_cancel" value="1" required>
+                                    <span class="form-check-label small"><?= $e($t('member.subscription.paused_cancel_confirm')) ?></span>
+                                </label>
+                                <button type="submit" class="btn btn-sm btn-outline-danger"><?= $e($t('member.subscription.cancel')) ?></button>
+                            </form>
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
+                <?php if ($trial !== null): $trialEnd = MemberI18n::formatDate((string) $trial->end_date, false); ?>
+                    <div<?= $isTrial ? '' : ' class="border-top pt-3 mt-3"' ?> data-member-trial>
+                        <p class="<?= $isTrial ? 'display-6' : 'fw-medium' ?> mb-2"><?= $e($trial->package_name ?? $trial->plan_name ?? $trial->name ?? '') ?></p>
+                        <p class="mb-3"><span class="badge bg-primary-lt"><?= $e(!empty($trial->end_date) ? $t('member.subscription.trial_until', ['date' => $trialEnd]) : $t('member.subscription.state_trial')) ?></span></p>
+                        <?php if (!empty($trial->cancelled_at)): ?>
+                            <p class="text-warning mb-3"><?= $e($t('member.subscription.cancelled_until', ['date' => $trialEnd])) ?></p>
+                        <?php elseif (!empty($trial->end_date)): ?>
+                            <p class="text-secondary mb-3"><?= $e($t('member.subscription.trial_note')) ?></p>
+                            <form method="post" action="/member/subscription">
+                                <input type="hidden" name="action" value="cancel_subscription">
+                                <input type="hidden" name="csrf_token" value="<?= $e($controller->csrfToken('subscription_cancel')) ?>">
+                                <label class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" name="confirm_cancel" value="1" required>
+                                    <span class="form-check-label small"><?= $e($t('member.subscription.trial_cancel_confirm')) ?></span>
+                                </label>
+                                <button type="submit" class="btn btn-sm btn-outline-danger"><?= $e($t('member.subscription.trial_cancel')) ?></button>
+                            </form>
+                        <?php endif; ?>
+                    </div>
                 <?php endif; ?>
             </div>
         </section>
@@ -119,6 +182,20 @@ include __DIR__ . '/partials/header.php';
                                     </div>
                                 <?php endif; ?>
                             </div>
+                            <?php $trialCheck = $trialChecks[(int) $package->id] ?? null; ?>
+                            <?php if ($trialCheck === ''): ?>
+                                <form method="post" action="/member/subscription" class="mt-2">
+                                    <input type="hidden" name="action" value="start_trial">
+                                    <input type="hidden" name="plan_id" value="<?= (int) $package->id ?>">
+                                    <input type="hidden" name="csrf_token" value="<?= $e($controller->csrfToken('subscription_trial')) ?>">
+                                    <button type="submit" class="btn btn-sm btn-primary" aria-describedby="member-trial-<?= (int) $package->id ?>"><?= $e($t('member.subscription.trial_start')) ?><span class="visually-hidden">: <?= $e($package->name ?? '') ?></span></button>
+                                    <div class="text-secondary small mt-1" id="member-trial-<?= (int) $package->id ?>"><?= $e($t('member.subscription.trial_ends', ['date' => MemberI18n::formatDate($trials->endOf($trials->days($package)), false)])) ?></div>
+                                </form>
+                            <?php elseif ($trialCheck === \CMS\Services\Access\TrialService::UNVERIFIED): ?>
+                                <p class="text-secondary small mt-2 mb-0"><?= $e($t('member.subscription.trial_error_unverified')) ?></p>
+                            <?php elseif ($trial !== null && (int) $trial->plan_id === (int) $package->id): ?>
+                                <a class="btn btn-sm btn-outline-primary mt-2" href="/order?plan=<?= (int) $package->id ?>"><?= $e($t('member.subscription.trial_order')) ?></a>
+                            <?php endif; ?>
                         </li>
                     <?php endforeach; ?>
                 </ul>

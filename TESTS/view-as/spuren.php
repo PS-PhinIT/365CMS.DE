@@ -23,7 +23,7 @@ chmod($a->site->dir . '/uploads/spuren/bild.png', 0600);
 $runde = [
     '/', '/blog', '/blog/zaehlprobe', '/spurenseite', '/alte-adresse', '/gibt-es-nicht-' . bin2hex(random_bytes(3)), '/feed', '/feed?lang=en', '/sitemap.xml', '/posts.xml', '/search?q=Spurenseite', '/search?q=Spurenseite&type=page', '/downloads', '/downloads/spurendatei',
     '/media-file?path=spuren/bild.png', '/forum', '/forum/spurenforum', '/forum/thema/' . $spurThema . '-spurenthema', '/forum/thema/' . $spurThema . '/ungelesen', '/forum/suche?q=Spurentext', '/forum/mitglieder/1', '/kb', '/newsletter', '/kontakt', '/cookies', '/author/admin', '/llms.txt', '/robots.txt',
-    '/member', '/member/dashboard', '/member/favorites', '/member/subscription', '/en/', '/en/blog', '/en/spurenseite', '/member/messages', '/member/profile', '/logout', '/admin',
+    '/member', '/member/dashboard', '/member/contents', '/member/favorites', '/member/subscription', '/en/', '/en/blog', '/en/spurenseite', '/member/messages', '/member/profile', '/logout', '/admin',
 ];
 
 T::run('T454-43, T454-44: Eine Runde durch die Website ändert nur das Protokoll', static function () use ($a, $runde): void {

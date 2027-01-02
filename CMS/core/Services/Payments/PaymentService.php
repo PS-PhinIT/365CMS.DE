@@ -31,6 +31,8 @@ namespace CMS\Services\Payments;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Access\Membership;
+use CMS\Services\Access\MembershipClock;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -62,6 +64,10 @@ final class PaymentService
     private const RENEWAL_NOTE = 'Automatische Verlängerung';
     /** Höchstzahl der Zahlungen, über die der Kunde eines Anbieter-Abos gesucht wird. */
     private const CUSTOMER_LOOKUP_LIMIT = 50;
+    /**
+     * Abos, die aus einer bezahlten Bestellung stammen können (4.6.2, B46-11). Eine Testphase ohne Abo beim Anbieter hat keine Bestellung.
+     */
+    private const ORDER_STATES = "(status IN ('active', 'suspended') OR (status = 'trial' AND provider_subscription_id IS NOT NULL AND provider_subscription_id <> ''))";
     private const TRANSITIONS = [
         'pending' => ['paid', 'failed', 'cancelled'],
         'failed' => ['paid', 'cancelled'],
@@ -741,6 +747,7 @@ final class PaymentService
                 'description' => 'Abo',
             ]];
         }
+        // Nur `active`: Gesucht ist die Zeile, die das Zuweisen eben angelegt hat. Testphase und pausiertes Abo hat es beendet (B46-11).
         $rowId = (int) $this->db->get_var(
             "SELECT id FROM {$this->prefix}user_subscriptions WHERE user_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1",
             [$userId]
@@ -863,7 +870,7 @@ final class PaymentService
             'current_period_end' => gmdate('Y-m-d H:i:s', $periodEnd),
             'end_date' => $end,
             'next_billing_date' => $end,
-        ], ['id' => (int) $subscription['id']]);
+        ] + MembershipClock::onRenewal($subscription, self::localTime($now)), ['id' => (int) $subscription['id']]);
 
         $mismatch = '';
         $renewalOrderId = $this->createRenewalOrder($provider, $event, $subscription, $now, $mismatch);
@@ -989,9 +996,12 @@ final class PaymentService
         if ($subscription === null) {
             return ['status' => 'ignored'];
         }
+        // 4.6.2: Ein hier schon beendetes Abo behält sein Ende. Die Meldung kann Wochen später kommen, etwa nach einem Tarifwechsel; die Zeit
+        // dazwischen zählte sonst als genutzt (Uhr der Mitgliedschaft).
+        $ended = strtolower((string) ($subscription['status'] ?? '')) === 'cancelled' && !empty($subscription['cancelled_at']);
         $this->db->update('user_subscriptions', [
             'status' => 'cancelled',
-            'cancelled_at' => self::localTime(($this->clock)()),
+            'cancelled_at' => $ended ? (string) $subscription['cancelled_at'] : self::localTime(($this->clock)()),
         ], ['id' => (int) $subscription['id']]);
         Hooks::doAction('cms_subscription_ended', (int) $subscription['id'], (int) $subscription['user_id'], $provider);
 
@@ -1239,16 +1249,19 @@ final class PaymentService
         // Beim Nachholen nur ein Abo, das aus einer Zahlung bei diesem Anbieter stammt: Ein inzwischen von Hand zugewiesenes
         // Paket gehört nicht zu dieser Bestellung.
         $subscription = $userId > 0 ? $this->db->get_row(
-            "SELECT * FROM {$this->prefix}user_subscriptions WHERE user_id = ? AND status = 'active' AND plan_id = ?" . ($catchUp ? ' AND provider = ?' : '') . ' ORDER BY id DESC LIMIT 1',
+            "SELECT * FROM {$this->prefix}user_subscriptions WHERE user_id = ? AND " . self::ORDER_STATES . ' AND plan_id = ?' . ($catchUp ? ' AND provider = ?' : '') . ' ORDER BY id DESC LIMIT 1',
             $catchUp ? [$userId, $planId, $provider] : [$userId, $planId]
         ) : null;
         if ($subscription !== null) {
             $subscription = (array) $subscription;
-            // Bedingt, damit zwei gleichzeitige Meldungen (Erstattung und Rückbuchung) das Abo nur einmal beenden.
+            // Bedingt, damit zwei gleichzeitige Meldungen (Erstattung und Rückbuchung) das Abo nur einmal beenden. Ein schon abgelaufenes Abo
+            // behält sein Ende (4.6.2): Sonst zählte die Zeit bis zur Erstattung als genutzt (Uhr der Mitgliedschaft).
             $now = self::localTime(($this->clock)());
             $ended = $this->db->execute(
-                "UPDATE {$this->prefix}user_subscriptions SET status = 'cancelled', cancelled_at = ?, end_date = ?, next_billing_date = NULL WHERE id = ? AND status = 'active'",
-                [$now, $now, (int) $subscription['id']]
+                "UPDATE {$this->prefix}user_subscriptions
+                    SET status = 'cancelled', cancelled_at = ?, end_date = CASE WHEN end_date IS NULL OR end_date > ? THEN ? ELSE end_date END, next_billing_date = NULL
+                  WHERE id = ? AND " . self::ORDER_STATES,
+                [$now, $now, $now, (int) $subscription['id']]
             )->rowCount() === 1;
             $subscription = $ended ? $subscription : null;
         }
@@ -1491,7 +1504,7 @@ final class PaymentService
         try {
             $rows = $this->db->get_results(
                 "SELECT * FROM {$this->prefix}user_subscriptions WHERE user_id = ? AND provider IS NOT NULL AND provider_subscription_id IS NOT NULL AND provider_subscription_id <> ''
-                  ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, id DESC",
+                  ORDER BY CASE WHEN status IN ('active', 'trial', 'suspended') THEN 0 ELSE 1 END, id DESC",
                 [$userId]
             );
             foreach ($rows as $row) {
@@ -1611,20 +1624,29 @@ final class PaymentService
      * Release-Prüfung 4.1.0 (FUN-410-21): Kündigung durch das Mitglied zum Ende der bezahlten Periode. Das Abo
      * bleibt bis `end_date` aktiv; beim Anbieter wird nicht mehr verlängert.
      *
+     * Seit 4.6.2 auch für eine Testphase und ein pausiertes Abo (B46-11). Bei mehreren zählt das bezahlte vor der Testphase vor dem
+     * pausierten vor dem zum Preis 0.
+     *
      * @return array{success: bool, message?: string, error?: string}
      */
     public function cancelMemberSubscription(int $userId): array
     {
-        $row = $this->db->get_row(
-            "SELECT * FROM {$this->prefix}user_subscriptions WHERE user_id = ? AND status = 'active' AND (end_date IS NULL OR end_date > ?) ORDER BY id DESC LIMIT 1",
-            [$userId, self::localTime(($this->clock)())]
+        $now = self::localTime(($this->clock)());
+        $rows = $this->db->get_results(
+            "SELECT us.* FROM {$this->prefix}user_subscriptions us LEFT JOIN {$this->prefix}subscription_plans sp ON sp.id = us.plan_id
+              WHERE us.user_id = ? AND us.status IN ('active', 'trial', 'suspended')
+              ORDER BY CASE us.status WHEN 'suspended' THEN 0.5 ELSE " . Membership::rankSql('us', 'sp') . ' END DESC, us.id DESC',
+            [$userId]
         );
+        // In einer Pause steht die Laufzeit, ihr altes Ende zählt nicht.
+        $row = array_find($rows, static fn (object $row): bool => $row->status === 'suspended' ? !empty($row->paused_at) : empty($row->end_date) || $row->end_date > $now);
         if ($row === null) {
             return ['success' => false, 'error' => 'Kein aktives Abo.'];
         }
         $subscription = (array) $row;
+        $trial = $subscription['status'] === 'trial';
         if (!empty($subscription['cancelled_at'])) {
-            return ['success' => true, 'message' => 'Das Abo ist bereits gekündigt.'];
+            return ['success' => true, 'message' => $trial ? 'Die Testphase ist bereits gekündigt.' : 'Das Abo ist bereits gekündigt.'];
         }
         if (empty($subscription['end_date'])) {
             return ['success' => false, 'error' => 'Dieses Paket hat keine Laufzeit und muss nicht gekündigt werden.'];
@@ -1634,12 +1656,16 @@ final class PaymentService
             return ['success' => false, 'error' => 'Die Kündigung beim Zahlungsanbieter ist fehlgeschlagen. Bitte versuche es später erneut oder wende dich an uns.'];
         }
         $this->db->update('user_subscriptions', [
-            'cancelled_at' => self::localTime(($this->clock)()),
+            'cancelled_at' => $now,
             'next_billing_date' => null,
         ], ['id' => (int) $subscription['id']]);
         Hooks::doAction('cms_subscription_cancelled_by_member', (int) $subscription['id'], $userId);
 
-        return ['success' => true, 'message' => 'Das Abo ist gekündigt und läuft bis zum Ende der bezahlten Periode.'];
+        return ['success' => true, 'message' => match ($subscription['status']) {
+            'trial' => 'Die Testphase ist gekündigt und läuft bis zu ihrem Ende.',
+            'suspended' => 'Das Abo ist gekündigt. Nach der Pause läuft es bis zum Ende der bezahlten Periode.',
+            default => 'Das Abo ist gekündigt und läuft bis zum Ende der bezahlten Periode.',
+        }];
     }
 
     // ── Admin ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1663,7 +1689,7 @@ final class PaymentService
         }
         $userId = (int) ($order['user_id'] ?? 0);
         $active = $userId > 0 && !$this->newerPaidOrderExists($order) && $this->db->get_var(
-            "SELECT id FROM {$this->prefix}user_subscriptions WHERE user_id = ? AND plan_id = ? AND status = 'active' LIMIT 1",
+            "SELECT id FROM {$this->prefix}user_subscriptions WHERE user_id = ? AND plan_id = ? AND " . self::ORDER_STATES . ' LIMIT 1',
             [$userId, (int) ($order['plan_id'] ?? 0)]
         ) !== null;
         if ($active) {

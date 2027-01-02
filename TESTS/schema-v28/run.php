@@ -94,9 +94,9 @@ T::run('Versionsstand', static function (): void {
 
 T::run('Tabelle alert_state', static function () use ($queries): void {
     T::same(['alert_state'], SchemaManager::FEATURE_TABLES_V28, 'FEATURE_TABLES_V28 enthält genau alert_state');
-    // Spätere Schema-Versionen hängen ihre Tabellen an (FEATURE_TABLES_V29 bis FEATURE_TABLES_V37); alert_state steht direkt vor ihnen.
+    // Spätere Schema-Versionen hängen ihre Tabellen an (FEATURE_TABLES_V29 bis FEATURE_TABLES_V38); alert_state steht direkt vor ihnen.
     $later = [];
-    foreach (['V29', 'V30', 'V31', 'V32', 'V33', 'V34', 'V35', 'V37'] as $version) {
+    foreach (['V29', 'V30', 'V31', 'V32', 'V33', 'V34', 'V35', 'V37', 'V38'] as $version) {
         $constant = SchemaManager::class . '::FEATURE_TABLES_' . $version;
         $later = [...$later, ...(defined($constant) ? constant($constant) : [])];
     }

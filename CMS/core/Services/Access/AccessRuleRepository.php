@@ -260,6 +260,14 @@ final class AccessRuleRepository
         return $this->db->columnExists($this->db->getPrefix() . self::table($type), 'access_rule_id');
     }
 
+    /** Gibt es die Spalten für die Zeitangabe schon (4.6.2)? Bis zum Datenbank-Update gelten nur die Regeln. Kategorien tragen keine. */
+    public function hasSchedule(string $type): bool
+    {
+        $table = $this->db->getPrefix() . self::table($type);
+
+        return $type !== self::TYPE_CATEGORY && $this->hasColumn($type) && $this->db->columnExists($table, AccessSchedule::AFTER) && $this->db->columnExists($table, AccessSchedule::FOR);
+    }
+
     /** Tabelle zu einem Typ; alles außer Beitrag, Seite und Kategorie steht in `content_entries`. */
     public static function table(string $type): string
     {
@@ -456,16 +464,17 @@ final class AccessRuleRepository
     }
 
     /**
-     * Regel an Inhalten oder Kategorien setzen: null = erbt, 0 = öffentlich. `updated_at` bleibt. Ob das Konto lockern oder verschärfen
+     * Regel an Inhalten oder Kategorien setzen: null = erbt, 0 = öffentlich, false = Regel behalten (4.6.2). `updated_at` bleibt. Ob das Konto lockern oder verschärfen
      * darf, prüft der Aufrufer je Inhalt ({@see \CMS\Services\Access\ContentAccess::isLoosening()}).
      *
      * @param string $type `post`, `page`, `content_entry`, Schlüssel eines Inhaltstyps oder `category`
      * @param list<int> $ids
      * @param (\Closure(array<string, mixed>): ?array{success: false, error: string})|null $refusal prüft jede zu ändernde Zeile, während sie
      *     gesperrt ist; eine Ablehnung beendet die Zuordnung ohne Änderung. Nicht für `content_entry` und `category`.
+     * @param AccessSchedule|null $schedule Zeitangabe in derselben Änderung (4.6.2); null = bleibt, wie sie ist. Nicht für `category`
      * @return array{success: bool, changed?: int, error?: string} `changed`: Zeilen, deren Angabe sich geändert hat
      */
-    public function assign(string $type, array $ids, ?int $ruleId, int $userId, ?\Closure $refusal = null): array
+    public function assign(string $type, array $ids, int|null|false $ruleId, int $userId, ?\Closure $refusal = null, ?AccessSchedule $schedule = null): array
     {
         $ids = array_values(array_unique(array_filter(array_map(intval(...), $ids), static fn (int $id): bool => $id > 0)));
         $definition = null;
@@ -478,8 +487,15 @@ final class AccessRuleRepository
         if (!$this->hasColumn($type)) {
             return ['success' => false, 'error' => AccessText::get('error.column')];
         }
+        $schedules = $this->hasSchedule($type);
+        if ($schedule !== null && !$schedules) {
+            if ($schedule->isSet() || $ruleId === false) {
+                return ['success' => false, 'error' => AccessText::get('schedule.column')];
+            }
+            $schedule = null;
+        }
         $changed = [];
-        $result = $this->write(function () use ($type, $ids, $ruleId, $definition, $refusal, &$changed): array {
+        $result = $this->write(function () use ($type, $ids, $ruleId, $definition, $refusal, $schedule, $schedules, &$changed): array {
             $targets = [];
             if ((int) $ruleId > 0 && $this->locked((int) $ruleId) === null) {
                 return ['success' => false, 'error' => AccessText::get('error.gone')];
@@ -487,7 +503,8 @@ final class AccessRuleRepository
             $table = $this->db->getPrefix() . self::table($type);
             $exempt = $type === ContentWorkflow::TYPE_PAGE && $ruleId !== null ? $this->exemptPageIds() : [];
             // Mit Prüfung liest sie dieselbe, jetzt gesperrte Zeile (S461-14): Was jemand seit dem Öffnen geändert hat, zählt mit.
-            $columns = 'id, access_rule_id' . ($type === self::TYPE_CATEGORY || $type === RightsSubject::TYPE_ENTRY ? '' : ', slug, author_id, status' . (RightsSubject::hasCategories($type) ? ', category_id' : ', content_type_id'));
+            $columns = 'id, access_rule_id' . ($type === self::TYPE_CATEGORY || $type === RightsSubject::TYPE_ENTRY ? '' : ', slug, author_id, status' . (RightsSubject::hasCategories($type) ? ', category_id' : ', content_type_id'))
+                . ($schedules ? ', ' . AccessSchedule::AFTER . ', ' . AccessSchedule::FOR : '');
             foreach (array_chunk($ids, 500) as $chunk) {
                 $rows = $this->db->get_results(
                     "SELECT {$columns} FROM {$table} WHERE id IN (" . implode(', ', $chunk) . ')'
@@ -498,20 +515,25 @@ final class AccessRuleRepository
                         return ['success' => false, 'error' => AccessText::get('error.exempt')];
                     }
                     $old = $row->access_rule_id === null ? null : (int) $row->access_rule_id;
-                    if ($old === $ruleId) {
+                    $oldSchedule = AccessSchedule::ofRow((array) $row);
+                    if (($ruleId === false || $old === $ruleId) && ($schedule === null || $schedule->equals($oldSchedule))) {
                         continue;
                     }
                     $refused = $refusal !== null ? $refusal((array) $row) : null;
                     if ($refused !== null) {
                         return $refused;
                     }
-                    $targets[(int) $row->id] = $old;
+                    $targets[(int) $row->id] = ['rule' => $old, 'schedule' => $oldSchedule];
                 }
+            }
+            $values = ($ruleId === false ? [] : ['access_rule_id' => $ruleId]) + ($schedule?->columns() ?? []);
+            if ($targets !== [] && $schedule?->isSet()) {
+                RuleFlags::markSchedules($this->db);
             }
             foreach (array_chunk(array_keys($targets), 500) as $chunk) {
                 $this->db->execute(
-                    "UPDATE {$table} SET access_rule_id = ?" . ($type === self::TYPE_CATEGORY ? '' : ', updated_at = updated_at') . ' WHERE id IN (' . implode(', ', $chunk) . ')',
-                    [$ruleId]
+                    "UPDATE {$table} SET " . implode(' = ?, ', array_keys($values)) . ' = ?' . ($type === self::TYPE_CATEGORY ? '' : ', updated_at = updated_at') . ' WHERE id IN (' . implode(', ', $chunk) . ')',
+                    array_values($values)
                 );
             }
             $changed = $targets;
@@ -519,12 +541,22 @@ final class AccessRuleRepository
             return ['success' => true, 'changed' => count($changed)];
         });
         if ($result['success'] && $changed !== []) {
-            $this->audit('assigned', count($changed) === 1 ? (int) array_key_first($changed) : null, $this->find((int) $ruleId)->name ?? '', $userId, [
-                'type' => $type,
-                'count' => count($changed),
-                'before' => array_slice($changed, 0, 200, true),
-                'after' => $ruleId,
-            ], $type);
+            $before = array_slice($changed, 0, 200, true);
+            $details = ['type' => $type, 'count' => count($changed)];
+            if ($ruleId !== false) {
+                $details += ['before' => array_map(static fn (array $old): ?int => $old['rule'], $before), 'after' => $ruleId];
+            }
+            if ($schedule !== null) {
+                $details += ['schedule_before' => array_map(static fn (array $old): array => $old['schedule']->columns(), $before), 'schedule_after' => $schedule->columns()];
+            }
+            $this->audit(
+                $ruleId === false ? 'scheduled' : 'assigned',
+                count($changed) === 1 ? (int) array_key_first($changed) : null,
+                $ruleId === false ? ((string) $schedule?->label('de') ?: 'keine') : $this->find((int) $ruleId)->name ?? '',
+                $userId,
+                $details,
+                $type
+            );
         }
 
         return $result;
@@ -1087,6 +1119,7 @@ final class AccessRuleRepository
             'changed' => 'Zugriffsregel geändert: %s',
             'deleted' => 'Zugriffsregel gelöscht: %s',
             'assigned' => 'Zugriffsregel zugeordnet: %s',
+            'scheduled' => 'Zeitangabe am Inhalt geändert: %s',
             'default' => 'Vorgabe für Zugriffsregel geändert: %s',
         ][$event];
         $name = $name !== '' ? $name : (($details['after'] ?? null) === 0 ? 'öffentlich' : 'keine');

@@ -84,6 +84,21 @@ class GroupsModule
     }
 
     /**
+     * Zuweisung des Pakets samt Zeitpunkt (4.6.2): `plan_since` zählt für Inhalte, die erst ab einem Tag der Mitgliedschaft offen sind, und
+     * ändert sich nur mit dem Paket. MySQL wertet SET von links aus, deshalb steht der Zeitpunkt vor dem Paket.
+     *
+     * @return array{string, list<int|string|null>}
+     */
+    private function planAssignment(?int $planId): array
+    {
+        if (!$this->db->columnExists($this->prefix . 'user_groups', 'plan_since')) {
+            return ['plan_id = ?', [$planId]];
+        }
+
+        return ['plan_since = CASE WHEN plan_id <=> ? THEN plan_since ELSE ? END, plan_id = ?', [$planId, $planId !== null ? date('Y-m-d H:i:s') : null, $planId]];
+    }
+
+    /**
      * @param array<int,int> $groupIds
      * @return array<int,array<int,array<string,string>>>
      */
@@ -97,6 +112,7 @@ class GroupsModule
         $placeholders = implode(', ', array_fill(0, count($groupIds), '?'));
         $cutoff = (new \DateTimeImmutable('today'))->modify('+14 days')->format('Y-m-d 23:59:59');
 
+        // Pausierte Abos (`suspended`) laufen nicht ab: Ihr Ende verschiebt sich beim Fortsetzen.
         try {
             $rows = $this->db->get_results(
                 "SELECT ugm.group_id, us.user_id, us.status, us.end_date, us.next_billing_date,
@@ -626,6 +642,7 @@ class GroupsModule
         }
 
         try {
+            [$planSql, $planParams] = $this->planAssignment($planId);
             $pdo = $this->db->getPdo();
             $startedTransaction = !$pdo->inTransaction();
             if ($startedTransaction) {
@@ -634,13 +651,13 @@ class GroupsModule
 
             if ($id > 0) {
                 $this->db->execute(
-                    "UPDATE {$this->prefix}user_groups SET name = ?, slug = ?, description = ?, plan_id = ?, is_active = ?, updated_at = NOW() WHERE id = ?",
-                    [$name, $slug, $description, $planId, $isActive, $id]
+                    "UPDATE {$this->prefix}user_groups SET name = ?, slug = ?, description = ?, {$planSql}, is_active = ?, updated_at = NOW() WHERE id = ?",
+                    [$name, $slug, $description, ...$planParams, $isActive, $id]
                 );
             } else {
                 $this->db->execute(
-                    "INSERT INTO {$this->prefix}user_groups (name, slug, description, plan_id, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NOW(), NOW())",
-                    [$name, $slug, $description, $planId, $isActive]
+                    "INSERT INTO {$this->prefix}user_groups SET name = ?, slug = ?, description = ?, {$planSql}, is_active = ?, created_at = NOW(), updated_at = NOW()",
+                    [$name, $slug, $description, ...$planParams, $isActive]
                 );
                 $id = (int)$pdo->lastInsertId();
             }
@@ -814,9 +831,10 @@ class GroupsModule
                         return ['success' => false, 'error' => 'Bitte ein gültiges Paket für die Sammelaktion auswählen.'];
                     }
 
-                    $params = array_merge([$planId], $existingIds);
+                    [$planSql, $planParams] = $this->planAssignment($planId);
+                    $params = [...$planParams, ...$existingIds];
                     $this->db->execute(
-                        "UPDATE {$this->prefix}user_groups SET plan_id = ?, updated_at = NOW() WHERE id IN ({$placeholders})",
+                        "UPDATE {$this->prefix}user_groups SET {$planSql}, updated_at = NOW() WHERE id IN ({$placeholders})",
                         $params
                     );
 
@@ -833,9 +851,10 @@ class GroupsModule
                     return ['success' => true, 'message' => $processedCount . ' Gruppe(n) einem Paket zugewiesen.'];
 
                 case 'clear_plan':
+                    [$planSql, $planParams] = $this->planAssignment(null);
                     $this->db->execute(
-                        "UPDATE {$this->prefix}user_groups SET plan_id = NULL, updated_at = NOW() WHERE id IN ({$placeholders})",
-                        $existingIds
+                        "UPDATE {$this->prefix}user_groups SET {$planSql}, updated_at = NOW() WHERE id IN ({$placeholders})",
+                        [...$planParams, ...$existingIds]
                     );
 
                     AuditLogger::instance()->log(

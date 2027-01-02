@@ -2,7 +2,7 @@
 
 Kurzbeschreibung: festlegen, wer Beiträge, Seiten und eigene Einträge lesen darf (seit 4.6.1).
 
-**English summary:** An access rule names who may read content: everyone signed in, roles, groups or plans. Meeting one condition is enough. Rules are managed at `/admin/access-rules` with the capability `content_access.manage` and assigned in the editors, in bulk from the lists, or as a default for a category or content type. Before a change makes content readable for more people, the page names the number of items and asks for confirmation.
+**English summary:** An access rule names who may read content: everyone signed in, roles, groups or plans. Meeting one condition is enough. Rules are managed at `/admin/access-rules` with the capability `content_access.manage` and assigned in the editors, in bulk from the lists, or as a default for a category or content type. Before a change makes content readable for more people, the page names the number of items and asks for confirmation. Since 4.6.2 content with a rule can open on a certain day of the membership and close again after a number of days.
 
 ## Zugang
 
@@ -40,6 +40,28 @@ Dasselbe gilt für den Wechsel der Hauptkategorie, in Listen, Arbeitsfassungen, 
 
 Die Regel gilt für alle Sprachen. Darf eine Rolle nach ihren Bereichsregeln nur andere Sprachen als Deutsch bearbeiten, ändert sie die Regel nicht, auch nicht strenger.
 
+## Zeitangabe (seit 4.6.2)
+
+Unter der Regel stehen zwei Felder:
+
+| Feld | Bedeutung | leer |
+|---|---|---|
+| Frei ab Tag | der wievielte Tag der Mitgliedschaft | sofort |
+| Frei für (Tage) | so lange bleibt der Inhalt offen | ohne Ende |
+
+Gezählt wird ab dem Beginn des Pakets, dem Beitritt zur Gruppe oder der Registrierung, in Kalendertagen ab 0:00 Uhr. Tag 0 ist der Tag des Beginns. Für „Mitglied seit“ rechnet die Karte dir das Datum aus.
+
+Für einen Kurs brauchst du nur eine Regel: Gib jeder Lektion einen anderen Tag, auch über die Sammelaktion.
+
+- Wer warten muss, liest „Für dich ab {Datum}“ statt eines Angebots zum Kauf. Nach Ablauf nennt der Hinweis den letzten freien Tag.
+- Wer über mehrere Pakete oder Gruppen Zugang hat, liest ab der frühesten Freigabe. Eine Rolle öffnet sofort.
+- Eine neue Zeitangabe gilt ab dem Speichern für alle Mitglieder, auch für bestehende. Ein Inhalt, den sie schon lesen, kann dadurch zugehen.
+- Früher, länger oder ohne Zeitangabe zählt als Öffnen und braucht das Recht aus der Tabelle oben.
+- In Feed, Suche für Gäste, öffentlicher API und Newsletter steht nur der Teaser, wie bei jeder Regel.
+- Downloads folgen ihren eigenen Stufen, nicht der Zeitangabe. Vorschau-Links zeigen den Inhalt sofort.
+
+Mitglieder finden ihre Inhalte unter *Deine Inhalte*: „Jetzt frei“ und „Demnächst“ mit Datum. Den Menüpunkt gibt es, sobald es eine Zugriffsregel gibt. Inhalte mit dem Status „Privat“ stehen dort nicht.
+
 ## Regel an einem Block
 
 Öffne im Block-Editor das Blockmenü (**Strg + /**) und wähle „Sichtbar für“. „Nur für“ zeigt den Block den Personen, auf die die Regel passt, „Nicht für“ allen anderen. Das Schloss über dem Block nennt die Regel; ein Klick darauf ändert sie. An Akkordeon und Spalten gilt die Regel auch für die Blöcke darin.
@@ -52,7 +74,7 @@ Die Regel gilt für alle Sprachen. Darf eine Rolle nach ihren Bereichsregeln nur
 
 ## Listen
 
-Sobald es eine Regel gibt, nennt das Statusfeld den Zugriff („Zugriff: Nur Premium“). Dazu kommen der Filter „Zugriff“ und die Sammelaktion „Zugriff setzen“. Was du nicht öffnen darfst, bleibt unverändert und steht als Zahl in der Meldung.
+Sobald es eine Regel gibt, nennt das Statusfeld den Zugriff („Zugriff: Nur Premium, ab Tag 7“). Dazu kommen der Filter „Zugriff“ und die Sammelaktion „Zugriff setzen“ für Regel und Zeitangabe. Beide lassen sich einzeln ändern. Was du nicht öffnen darfst, bleibt unverändert und steht als Zahl in der Meldung.
 
 ## Vorschau als Gast oder mit Zugang
 
@@ -64,11 +86,11 @@ Gibt es eine Zugriffsregel, hat die Live-Vorschau eine zweite Auswahl. Ein eigen
 | Gast | die veröffentlichte Fassung ohne Anmeldung: bei gesperrtem Inhalt Teaser, Hinweis und Knöpfe |
 | Person mit Zugang | den Text für jemanden, der alle Regeln erfüllt; Blöcke mit „Nicht für“ fehlen |
 
-Die Live-Vorschau beachtet die Regel, die in der Karte „Zugriff“ gewählt ist, auch vor dem Speichern. Gespeicherte Vorschau und Vorschau-Link bieten dieselbe Auswahl über dem Text. Wer einen Vorschau-Link hat, kann den ganzen Text lesen, auch ohne Zugang.
+Die Live-Vorschau beachtet Regel und Zeitangabe aus der Karte „Zugriff“, auch vor dem Speichern. Gespeicherte Vorschau und Vorschau-Link bieten dieselbe Auswahl über dem Text. Wer einen Vorschau-Link hat, kann den ganzen Text lesen, auch ohne Zugang.
 
 ## Export und Import
 
-Pakete aus *Import/Export* enthalten Regeln, Zuordnungen und Vorgaben an Kategorien und Inhaltstypen. Regeln exportiert und importiert nur, wer `content_access.manage` hat. Beim Import zählt der Name der Regel.
+Pakete aus *Import/Export* enthalten Regeln, Zuordnungen, Zeitangaben und Vorgaben an Kategorien und Inhaltstypen. Regeln exportiert und importiert nur, wer `content_access.manage` hat. Beim Import zählt der Name der Regel.
 
 - Fehlt die Regel auf dieser Website, kommt der Inhalt als Entwurf an. Das Ergebnis nennt ihn und die Regel.
 - Blöcke mit einer unbekannten Regel bleiben verborgen, bis du sie neu zuordnest.

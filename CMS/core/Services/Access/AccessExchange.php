@@ -4,11 +4,12 @@
  *
  * Jeder Datensatz nennt unter `access`, was für ihn gilt:
  *
- *   {"own": 3, "effective": 3, "names": {"3": "Nur Premium", "5": "Intern"}}
+ *   {"own": 3, "effective": 3, "after": 7, "for": null, "names": {"3": "Nur Premium", "5": "Intern"}}
  *
  * `own` ist die eigene Angabe (null = erbt, 0 = öffentlich), `effective` die wirksame Regel der Quelle (0 = öffentlich, -1 = nicht lesbar).
  * `names` nennt jede Regel, auch die der Blöcke im Text. Nummern gelten nur in der Quelle; hier zählt die mit demselben Paket eingespielte
- * Regel, sonst die mit demselben Namen.
+ * Regel, sonst die mit demselben Namen. `after` und `for` sind die Zeitangabe eines Inhalts (4.6.2), beide null = keine; fehlen sie wie in
+ * Paketen aus 4.6.1, bleibt die gespeicherte.
  *
  * Fehlt die Regel hier, wird der Inhalt Entwurf und der Bericht nennt sie. Ein Block mit fehlender Regel bleibt für alle verborgen. Erbte der
  * Inhalt in der Quelle eine Regel und hier keine, bekommt er sie selbst. Ohne Zugriffsregeln bleibt ein Paket wie in 4.6.0.
@@ -73,6 +74,10 @@ final class AccessExchange
                 $own = $row['access_rule_id'] === null ? null : (int) $row['access_rule_id'];
                 $origin = $type === AccessRuleRepository::TYPE_CATEGORY ? ['rule' => $own, 'source' => ''] : AccessChange::origin($type === self::ENTRY ? (string) ($record['content_type'] ?? '') : $type, $row);
                 $access = ['own' => $own, 'effective' => $origin['source'] === 'unavailable' ? -1 : (int) $origin['rule']];
+                if (array_key_exists(AccessSchedule::AFTER, $row)) {
+                    $schedule = AccessSchedule::ofRow($row)->columns();
+                    $access += ['after' => $schedule[AccessSchedule::AFTER], 'for' => $schedule[AccessSchedule::FOR]];
+                }
             }
             $used = array_filter([(int) ($access['own'] ?? 0), (int) ($access['effective'] ?? 0)], static fn (int $id): bool => $id > 0);
             array_walk_recursive($record, static function (mixed $value) use (&$used): void {
@@ -115,6 +120,7 @@ final class AccessExchange
         if ($columns === '' || !AccessRuleRepository::getInstance()->hasColumn($type)) {
             return [];
         }
+        $columns .= AccessRuleRepository::getInstance()->hasSchedule($type) ? ', ' . AccessSchedule::AFTER . ', ' . AccessSchedule::FOR : '';
         $db = Database::instance();
         $rows = [];
         foreach ($db->get_results("SELECT {$columns} FROM {$db->getPrefix()}" . AccessRuleRepository::table($type) . ' WHERE id IN (' . implode(', ', $ids) . ')') ?: [] as $row) {
@@ -159,8 +165,8 @@ final class AccessExchange
      * @param string $type `post`, `page` oder Schlüssel des Inhaltstyps
      * @param array<string, mixed> $record
      * @param array<string, mixed> $row künftiger Stand ohne neue Angabe: `author_id`, `category_id`, `slug`, beim Überschreiben auch `id` und
-     *     die gespeicherte `access_rule_id`
-     * @return array{values: array{access_rule_id?: int|null}, draft: bool, notice: string} `values` für die Zeile; `draft`: darf nicht erscheinen
+     *     die gespeicherte `access_rule_id` samt Zeitangabe
+     * @return array{values: array{access_rule_id?: int|null, access_after_days?: int|null, access_for_days?: int|null}, draft: bool, notice: string} `values` für die Zeile; `draft`: darf nicht erscheinen
      */
     public static function forContent(string $type, array $record, ImportContext $context, array $row): array
     {
@@ -188,14 +194,27 @@ final class AccessExchange
         if ($needed !== 0 && $wanted === null) {
             return $missing;
         }
-        if ($wanted === $stored) {
-            return ['values' => [], 'draft' => false, 'notice' => ''];
+        $schedule = null;
+        $notice = '';
+        if (array_key_exists('after', $access) && array_key_exists('for', $access)) {
+            $schedule = AccessSchedule::parse($access['after'], $access['for']);
+            $notice = match (true) {
+                $schedule === null => AccessText::get('schedule.invalid', ['max' => AccessSchedule::MAX_DAYS]),
+                $schedule->isSet() && !$repository->hasSchedule($type) => AccessText::get('exchange.schedule_missing'),
+                default => '',
+            };
+            // Nicht gespeichert heißt hier früher offen als in der Quelle, deshalb Entwurf.
+            $schedule = $notice !== '' || !$repository->hasSchedule($type) || $schedule?->equals(AccessSchedule::ofRow($row)) ? null : $schedule;
         }
-        $refusal = AccessChange::assignRefusal($context->userId, $type, ['access_rule_id' => $stored] + $row, $wanted);
+        $values = ($wanted === $stored ? [] : ['access_rule_id' => $wanted]) + ($schedule?->columns() ?? []);
+        if ($values !== [] && AccessChange::assignRefusal($context->userId, $type, ['access_rule_id' => $stored] + $row, $wanted, $schedule) !== null) {
+            return ['values' => [], 'draft' => $notice !== '', 'notice' => trim(AccessText::get('exchange.refused') . ' ' . $notice)];
+        }
+        if ($schedule?->isSet()) {
+            RuleFlags::markSchedules(Database::instance());
+        }
 
-        return $refusal !== null
-            ? ['values' => [], 'draft' => false, 'notice' => AccessText::get('exchange.refused')]
-            : ['values' => ['access_rule_id' => $wanted], 'draft' => false, 'notice' => ''];
+        return ['values' => $values, 'draft' => $notice !== '', 'notice' => $notice];
     }
 
     /**

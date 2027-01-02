@@ -104,7 +104,7 @@ T::run('PERF batch:0: Aufbewahrung für Mail-Queue und Mail-Protokoll', static f
 });
 
 T::run('PERF batch:1: Transaktionsmails vor Massenversand', static function () use ($src, $perfBatchSqliteDb, $perfBatchInstance, $perfBatchCall): void {
-    T::same(['newsletter', 'cms-feed-digest', 'community'], \CMS\Services\MailQueueService::BULK_SOURCES, 'Newsletter, Feed-Digest und (ab 4.2.0) Community-Benachrichtigungen gelten als Massenversand');
+    T::same(['newsletter', 'cms-feed-digest', 'community', 'member-contents'], \CMS\Services\MailQueueService::BULK_SOURCES, 'Newsletter, Feed-Digest, (ab 4.2.0) Community-Benachrichtigungen und (ab 4.6.2) die Nachricht über neu freie Inhalte gelten als Massenversand');
     T::check(str_contains($src('core/Services/Newsletter/NewsletterMailer.php'), "MAIL_SOURCE = 'newsletter';"), 'Quelle des Newsletters stimmt');
     T::check(str_contains($src('core/Services/Feed/DigestMailer.php'), "MAIL_SOURCE = 'cms-feed-digest';"), 'Quelle des Feed-Digests stimmt');
     T::check(str_contains($src('core/Services/Community/Service/NotificationDispatcher.php'), "MAIL_SOURCE = 'community';"), 'Quelle der Community-Benachrichtigungen stimmt (Vertrag DESIGN-2b §3.8)');

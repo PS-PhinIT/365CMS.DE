@@ -1422,6 +1422,8 @@ class SystemInfoModule
             'Response Time' => ['/admin/monitor-response-time', 'Response-Time öffnen'],
             'Disk-Auslastung' => ['/admin/monitor-disk-usage', 'Disk-Usage öffnen'],
             'Health-Endpunkt' => ['/admin/monitor-health-check', 'Health-Check öffnen'],
+            'Testphasen' => ['/admin/monitor-cron-status', 'Cron-Status öffnen'],
+            'Nachricht über neu freie Inhalte' => ['/admin/monitor-cron-status', 'Cron-Status öffnen'],
         ];
         $criticalHealthLabels = ['Datenbank', 'Cache-Verzeichnis', 'Uploads-Verzeichnis', 'Logs-Verzeichnis'];
 
@@ -2131,6 +2133,7 @@ class SystemInfoModule
             'hooks' => $mappedHooks,
             'hook_count' => count($mappedHooks),
             'last_run' => $lastRun,
+            'membership_runs' => \CMS\Services\Access\MembershipRuns::all(),
             'cron_user' => MailQueueService::webserverUser(),
             'commands' => [
                 'cli_all' => $defaultCliCommand,
@@ -2606,6 +2609,11 @@ class SystemInfoModule
             ['label' => 'Disk-Auslastung', 'passed' => ($disk['used_percent'] ?? 0) < (float)$settings['monitor_disk_threshold_percent'], 'detail' => ($disk['used_percent'] ?? null) !== null ? ((string)$disk['used_percent']) . '%' : 'Unbekannt'],
             ['label' => 'Health-Endpunkt', 'passed' => !empty($healthEndpoint['passed']), 'detail' => (string)($healthEndpoint['detail'] ?? 'Nicht geprüft')],
         ];
+
+        // 4.6.2: nur auf Websites mit Testphasen oder der Nachricht über neu freie Inhalte.
+        foreach (\CMS\Services\Access\MembershipRuns::all() as $name => $run) {
+            $checks[] = ['label' => $run['label'], 'passed' => $run['ok'], 'detail' => \CMS\Services\Access\MembershipRuns::describe($name, $run)];
+        }
 
         $passed = 0;
         foreach ($checks as $check) {

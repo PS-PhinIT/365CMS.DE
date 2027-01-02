@@ -45,6 +45,12 @@ $groups = [
     ],
 ];
 
+// 4.6.2: nur, wenn die Website über neu freie Inhalte benachrichtigt
+if (\CMS\Services\Access\MemberDigest::isEnabled()) {
+    $groups['member.notifications.group_email']['email_contents'] = 'member.notifications.pref.email_contents';
+    $groups['member.notifications.group_inapp']['notify_contents'] = 'member.notifications.pref.notify_contents';
+}
+
 include __DIR__ . '/partials/header.php';
 ?>
 <div class="row g-4">

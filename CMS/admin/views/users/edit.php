@@ -353,6 +353,8 @@ $roleColors = [
             </div>
         </form>
 
+        <?php if (($data['membershipBegins'] ?? []) !== []) { require __DIR__ . '/membership-begin.php'; } ?>
+
         <?php if ($viewAsOffered) { require __DIR__ . '/view-as-start.php'; } ?>
 
         <?php if (!$isNew): ?>

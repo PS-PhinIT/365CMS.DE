@@ -11,14 +11,21 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Http\BulkAction;
 use CMS\Logger;
+use CMS\Services\Access\Membership;
+use CMS\Services\Access\MembershipTerm;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\ErrorReportService;
 use CMS\Services\UserService;
 
 class UsersModule
 {
+    public const BEGIN_REASON_MIN = 5;
+    public const BEGIN_REASON_MAX = 500;
+
     private Database $db;
     private UserService $userService;
     private string $prefix;
@@ -150,9 +157,8 @@ class UsersModule
                    FROM {$this->prefix}user_subscriptions us
                    INNER JOIN {$this->prefix}subscription_plans sp ON sp.id = us.plan_id
                   WHERE us.user_id IN ({$placeholders})
-                    AND us.status IN ('active', 'trial')
-                    AND (us.end_date IS NULL OR us.end_date > NOW())
-                  ORDER BY us.user_id ASC, us.created_at DESC",
+                    AND " . Membership::accessSql('us') . '
+                  ORDER BY us.user_id ASC, ' . Membership::rankSql('us', 'sp') . ' DESC, us.created_at DESC, us.id DESC',
                 $userIds
             ) ?: [];
         } catch (\Throwable) {
@@ -282,6 +288,7 @@ class UsersModule
             'securityEvents'    => $securityEventsState['events'],
             'securityEventsUnavailable' => (bool) $securityEventsState['unavailable'],
             'roleImpactPreview' => $this->buildRoleImpactPreview($user, $availableRoles),
+            'membershipBegins'  => $user !== null ? $this->getMembershipBegins((int) $user->id) : [],
             'pendingEmail'      => $user !== null ? \CMS\Services\EmailChangeService::getInstance()->getPending((int) $user->id) : null,
         ];
     }
@@ -426,6 +433,9 @@ class UsersModule
         $areas[] = ['slug' => 'notifications', 'label' => 'Benachrichtigungen'];
         $areas[] = ['slug' => 'messages', 'label' => 'Nachrichten'];
         $areas[] = ['slug' => 'media', 'label' => 'Member-Dateien'];
+        if (RuleFlags::hasAccessRules()) {
+            $areas[] = ['slug' => 'contents', 'label' => 'Deine Inhalte'];
+        }
         $areas[] = ['slug' => 'favorites', 'label' => 'Favoriten'];
         $areas[] = ['slug' => 'privacy', 'label' => 'Datenschutz'];
 
@@ -617,10 +627,9 @@ class UsersModule
                    FROM {$this->prefix}user_subscriptions us
                    INNER JOIN {$this->prefix}subscription_plans sp ON sp.id = us.plan_id
                   WHERE us.user_id = ?
-                    AND us.status IN ('active', 'trial')
-                    AND (us.end_date IS NULL OR us.end_date > NOW())
-                  ORDER BY us.created_at DESC
-                  LIMIT 1",
+                    AND " . Membership::accessSql('us') . '
+                  ORDER BY ' . Membership::rankSql('us', 'sp') . ' DESC, us.created_at DESC, us.id DESC
+                  LIMIT 1',
                 [$userId]
             );
         } catch (\Throwable) {
@@ -1088,6 +1097,94 @@ class UsersModule
         }
 
         return ['success' => true, 'message' => 'Alle Sitzungen und API-Tokens des Benutzers wurden beendet.'];
+    }
+
+    /**
+     * Beginn aller Mitgliedschaften des Kontos (4.6.2). Nur mit Zugriffsregeln, vorher hat der Beginn keine Wirkung und kostet keine Abfrage.
+     *
+     * @return list<array{label: string, kind: string, since: string, day: int|null, state: string, paused_at: string, subscription_id: int}>
+     */
+    private function getMembershipBegins(int $userId): array
+    {
+        if (!RuleFlags::hasAccessRules()) {
+            return [];
+        }
+        $terms = Membership::forUser($userId);
+        $account = Membership::account($userId);
+        $names = [];
+        foreach ([MembershipTerm::PLAN => "SELECT id, name FROM {$this->prefix}subscription_plans", MembershipTerm::GROUP => "SELECT id, name FROM {$this->prefix}user_groups"] as $kind => $select) {
+            $ids = [];
+            foreach ($terms as $term) {
+                $id = $term->kind === $kind ? $term->id : ($kind === MembershipTerm::GROUP ? $term->groupId : 0);
+                if ($id > 0) {
+                    $ids[$id] = $id;
+                }
+            }
+            if ($ids === []) {
+                continue;
+            }
+            foreach ($this->db->get_results($select . ' WHERE id IN (' . implode(', ', $ids) . ')') ?: [] as $row) {
+                $names[$kind][(int) $row->id] = (string) $row->name;
+            }
+        }
+        $begins = [];
+        foreach ($account !== null ? [...$terms, $account] : $terms as $term) {
+            $name = $names[$term->kind][$term->id] ?? '#' . $term->id;
+            $begins[] = [
+                'label' => match (true) {
+                    $term->kind === MembershipTerm::ACCOUNT => 'Registrierung',
+                    $term->kind === MembershipTerm::GROUP => 'Gruppe „' . $name . '“',
+                    $term->groupId > 0 => 'Paket „' . $name . '“ über Gruppe „' . ($names[MembershipTerm::GROUP][$term->groupId] ?? '#' . $term->groupId) . '“',
+                    default => 'Paket „' . $name . '“',
+                },
+                'kind' => $term->kind,
+                'since' => substr((string) $term->since, 0, 10),
+                'day' => $term->day(),
+                'state' => $term->state,
+                'paused_at' => substr((string) $term->pausedAt, 0, 10),
+                'subscription_id' => $term->subscriptionId,
+            ];
+        }
+
+        return $begins;
+    }
+
+    /**
+     * Beginn eines eigenen Abos ändern (4.6.2); Begründung, alter und neuer Wert stehen im Audit-Log.
+     *
+     * @return array{success: bool, message?: string, error?: string}
+     */
+    public function changeMembershipBegin(int $userId, int $subscriptionId, string $date, string $expected, string $reason): array
+    {
+        $reason = \CMS\Member\MemberSanitizer::multiline($reason, self::BEGIN_REASON_MAX);
+        if (mb_strlen($reason) < self::BEGIN_REASON_MIN) {
+            return ['success' => false, 'error' => 'Begründe die Änderung in mindestens ' . self::BEGIN_REASON_MIN . ' Zeichen.'];
+        }
+        try {
+            $owner = (int) $this->db->get_var("SELECT user_id FROM {$this->prefix}user_subscriptions WHERE id = ?", [$subscriptionId]);
+            if ($userId < 1 || $owner !== $userId) {
+                return ['success' => false, 'error' => 'Dieses Abo gehört nicht zum Konto.'];
+            }
+            $result = \CMS\SubscriptionManager::instance()->changeBegin($subscriptionId, $date, $expected);
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('admin.users')->error('Beginn der Mitgliedschaft konnte nicht geändert werden.', ['subscription_id' => $subscriptionId, 'exception' => $e::class]);
+
+            return ['success' => false, 'error' => 'Der Beginn konnte nicht geändert werden. Details stehen im Server-Log.'];
+        }
+        if (!$result['success']) {
+            return ['success' => false, 'error' => (string) ($result['error'] ?? '')];
+        }
+        AuditLogger::instance()->log(
+            AuditLogger::CAT_USER,
+            'subscription.begin.changed',
+            'Beginn von Abonnement #' . $subscriptionId . ' geändert.',
+            'subscription',
+            $subscriptionId,
+            ['user_id' => $userId, 'plan_id' => $result['plan_id'] ?? 0, 'from' => $result['from'] ?? '', 'to' => $result['to'] ?? '', 'reason' => $reason],
+            'warning'
+        );
+
+        return ['success' => true, 'message' => 'Der Beginn ist jetzt der ' . date('d.m.Y', (int) strtotime($date)) . '.'];
     }
 
     public function cancelEmailChange(int $id): array

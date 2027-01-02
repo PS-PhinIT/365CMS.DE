@@ -448,11 +448,17 @@ class UserService {
             } catch (\Throwable) {
                 // Die Konto-Löschung selbst ist erfolgt; Reste bereinigt der nächste Aufruf bzw. die Datenaufbewahrung.
             }
+            // 4.6.2: Die genutzte Testphase verliert ihr Konto; der Prüfwert des Postfachs bleibt bis zum Ende der Löschfrist.
+            try {
+                Retention\PersonKeyRetention::releaseUser($user_id);
+            } catch (\Throwable) {
+                // Der Tageslauf holt es nach.
+            }
             // 4.4.6: Wartende Forenbenachrichtigungen an das gelöschte Konto (Newsletter und Feeds verwerfen ihre Mails selbst).
-            // 4.5.1: ebenso Mails mit dem Text interner Notizen.
+            // 4.5.1: ebenso Mails mit dem Text interner Notizen. 4.6.2: Erinnerung an das Ende der Testphase, neu freie Inhalte.
             try {
                 if ((string) ($user->email ?? '') !== '') {
-                    MailQueueService::getInstance()->discardPending(['community', 'content_notes'], (string) $user->email);
+                    MailQueueService::getInstance()->discardPending(['community', 'content_notes', Access\TrialService::MAIL_SOURCE, Access\MemberDigest::MAIL_SOURCE], (string) $user->email);
                 }
             } catch (\Throwable) {
                 // Ohne Warteschlange gibt es nichts zu verwerfen.

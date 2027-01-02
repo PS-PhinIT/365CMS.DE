@@ -20,9 +20,12 @@
  * Das Urteil ersetzt `ContentVisibility` und `Publication` nicht: Status und Termin prüft der Aufrufer wie bisher. Gefragt wird immer das
  * angemeldete Konto aus `Auth`, also auch das angesehene bei „Als Benutzer ansehen“.
  *
+ * Ein Inhalt mit Regel kann eine Zeitangabe tragen ({@see AccessSchedule}, 4.6.2): frei ab Tag X der Mitgliedschaft, für Y Tage. Davor und
+ * danach ist er auf allen Wegen gesperrt wie ohne erfüllte Bedingung; das Urteil nennt das Datum. Blockregeln kennen keine Zeitangabe.
+ *
  * Ohne Zugriffsregel auf der Website ({@see RuleFlags}) antwortet alles sofort wie in 4.6.0: keine Abfrage, keine geänderte Zeile. Mit
  * Regeln kosten Gäste höchstens drei Abfragen je Anfrage, Angemeldete fünf. Dazu kommt eine je Aufruf von redactRows(), wenn den Zeilen
- * `access_rule_id`, `category_id`, `content_type_id` oder `author_id` fehlen. Im Zweifel wird gesperrt.
+ * `access_rule_id`, `category_id`, `content_type_id`, `author_id` oder für Angemeldete die Zeitangabe fehlen. Im Zweifel wird gesperrt.
  *
  * @package CMSv2\Core\Services
  */
@@ -63,6 +66,17 @@ final class ContentAccess
     public const KEY_STATE = 'access_state';
     public const KEY_RULE = 'access_rule';
 
+    /**
+     * Felder zur Zeitangabe (4.6.2), nur wo sie wirkt und nie an verborgenen Inhalten: Grund `scheduled` oder `expired`, Tag der Freigabe
+     * und erster Tag danach als `Y-m-d`. An einem offenen Inhalt steht nur das Ende.
+     */
+    public const KEY_REASON = 'access_reason';
+    public const KEY_OPENS = 'access_opens_at';
+    public const KEY_CLOSES = 'access_closes_at';
+
+    /** Was ein Lesedienst ohne Urteil nicht weitergibt: die Felder oben und die Spalten für das Urteil. */
+    public const INTERNAL_KEYS = [self::KEY_STATE, self::KEY_RULE, self::KEY_REASON, self::KEY_OPENS, self::KEY_CLOSES, 'access_rule_id', AccessSchedule::AFTER, AccessSchedule::FOR];
+
     /** Verborgene Inhalte, die listSql() höchstens dazunimmt, die neuesten zuerst. */
     public const MAX_HIDDEN = 500;
 
@@ -73,6 +87,9 @@ final class ContentAccess
     private const HIDDEN = ['title', 'slug', 'excerpt', 'meta_title', 'meta_description', 'featured_image'];
 
     private static int $guest = 0;
+
+    /** Konto, für das asUser() gerade entscheidet */
+    private static ?RightsActor $user = null;
 
     /** asMember() läuft: Jede gültige Regel gilt als erfüllt. */
     private static int $member = 0;
@@ -137,6 +154,9 @@ final class ContentAccess
         }
         if ($actor->userId > 0) {
             $needed[] = 'author_id';
+            if (AccessRuleRepository::getInstance()->hasSchedule($type)) {
+                array_push($needed, AccessSchedule::AFTER, AccessSchedule::FOR);
+            }
         }
         $facts = self::complete($facts, $type, $needed);
         $decisions = array_map(static fn (?array $fact): AccessDecision => self::judge($actor, $fact, $type), $facts);
@@ -179,10 +199,12 @@ final class ContentAccess
      *
      * @param int|null $fromRule wirksame Angabe vorher: null oder 0 = öffentlich ({@see AccessRuleRepository::origin()})
      * @param int|null $toRule wirksame Angabe nachher
+     * @param AccessSchedule|null $fromSchedule Zeitangabe vorher (4.6.2), null = keine
+     * @param AccessSchedule|null $toSchedule Zeitangabe nachher. Früher, länger oder ohne Zeitangabe lockert, auch bei derselben Regel
      */
-    public static function isLoosening(?int $fromRule, ?int $toRule): bool
+    public static function isLoosening(?int $fromRule, ?int $toRule, ?AccessSchedule $fromSchedule = null, ?AccessSchedule $toSchedule = null): bool
     {
-        if ((int) $fromRule <= 0 || (int) $fromRule === (int) $toRule) {
+        if ((int) $fromRule <= 0) {
             return false;
         }
         if ((int) $toRule <= 0) {
@@ -191,8 +213,16 @@ final class ContentAccess
         $repository = AccessRuleRepository::getInstance();
         $from = $repository->find((int) $fromRule);
         $to = $repository->find((int) $toRule);
+        if ($to === null || !$to->valid) {
+            return false;
+        }
+        if ($from === null || !$from->valid) {
+            return true;
+        }
+        $fromSchedule ??= new AccessSchedule();
 
-        return $to !== null && $to->valid && ($from === null || !$from->valid || self::admitsMore($from->conditions, $to->conditions));
+        return ($from->id !== $to->id && self::admitsMore($from->conditions, $to->conditions, $fromSchedule->isSet()))
+            || ($to->hasBegin() && ($toSchedule ?? new AccessSchedule())->isLooserThan($fromSchedule));
     }
 
     /**
@@ -200,11 +230,13 @@ final class ContentAccess
      *
      * @param list<array{kind: string, value: string}> $from
      * @param list<array{kind: string, value: string}> $to
+     * @param bool $scheduled für Inhalte mit Zeitangabe (4.6.2): Dort ersetzt „angemeldet“ die anderen Bedingungen nicht, denn Rollen
+     *     lesen sofort und jede Mitgliedschaft hat ihren eigenen Beginn
      */
-    public static function admitsMore(array $from, array $to): bool
+    public static function admitsMore(array $from, array $to, bool $scheduled = false): bool
     {
         $has = static fn (string $kind, string $value): bool => array_any($from, static fn (array $old): bool => $old['kind'] === $kind && strcasecmp($old['value'], $value) === 0);
-        if ($has(AccessRule::LOGGED_IN, '')) {
+        if (!$scheduled && $has(AccessRule::LOGGED_IN, '')) {
             return false;
         }
 
@@ -251,8 +283,21 @@ final class ContentAccess
 
             return $locked(AccessDecision::INVALID_RULE, $ruleId);
         }
+        if (!self::meets($actor, $rule)) {
+            return $locked(AccessDecision::UNMET, $ruleId);
+        }
+        $schedule = AccessSchedule::ofRow($fact);
+        $since = $schedule->isSet() ? self::metSince($actor, $rule) : true;
+        if ($since === true) {
+            return new AccessDecision(AccessDecision::FULL, AccessDecision::CONDITION, $ruleId);
+        }
+        $state = $schedule->state($since);
 
-        return self::meets($actor, $rule) ? new AccessDecision(AccessDecision::FULL, AccessDecision::CONDITION, $ruleId) : $locked(AccessDecision::UNMET, $ruleId);
+        return match (true) {
+            $state['open'] => new AccessDecision(AccessDecision::FULL, AccessDecision::CONDITION, $ruleId, closesAt: $state['closes']),
+            $state['closes'] !== '' => new AccessDecision(AccessDecision::TEASER, AccessDecision::EXPIRED, $ruleId, closesAt: $state['closes']),
+            default => new AccessDecision(AccessDecision::TEASER, AccessDecision::SCHEDULED, $ruleId, $state['opens']),
+        };
     }
 
     private static function meets(RightsActor $actor, AccessRule $rule): bool
@@ -262,6 +307,20 @@ final class ContentAccess
         }
 
         return $rule->isMetBy($actor->userId, $actor->role(), static fn (): array => Membership::plans($actor->userId), static fn (): array => Membership::groups($actor->userId));
+    }
+
+    /**
+     * Mitgliedschaften, mit denen die Person die Regel erfüllt; true = sofort, ohne Blick auf die Zeitangabe.
+     *
+     * @return true|list<MembershipTerm>
+     */
+    private static function metSince(RightsActor $actor, AccessRule $rule): true|array
+    {
+        if (self::$member > 0) {
+            return $rule->valid ? true : [];
+        }
+
+        return $rule->metSince($actor->userId, $actor->role(), static fn (): ?MembershipTerm => Membership::account($actor->userId), static fn (): array => Membership::forUser($actor->userId));
     }
 
     /** @param array<string, mixed>|object $row */
@@ -397,7 +456,10 @@ final class ContentAccess
         }
         $prefix = ', ' . ($alias === '' ? '' : $alias . '.');
 
-        return $prefix . implode($prefix, ['access_rule_id', RightsSubject::hasCategories($type) ? 'category_id' : 'content_type_id', 'author_id', 'status']);
+        return $prefix . implode($prefix, [
+            'access_rule_id', RightsSubject::hasCategories($type) ? 'category_id' : 'content_type_id', 'author_id', 'status',
+            ...(AccessRuleRepository::getInstance()->hasSchedule($type) ? [AccessSchedule::AFTER, AccessSchedule::FOR] : []),
+        ]);
     }
 
     // ── Suchmaschinen ───────────────────────────────────────────────────────────────────────────────────────────
@@ -464,24 +526,65 @@ final class ContentAccess
         return $repository->effectiveSql($alias, $type, array_values(array_map(static fn (AccessRule $rule): int => $rule->id, $rules)), true);
     }
 
+    /**
+     * Inhalte mit Regel, deren Bedingung die angemeldete Person erfüllt, für „Deine Inhalte“ (4.6.2): jetzt freie oder solche, die für sie
+     * später aufgehen. Was sie nur als Autor, Redaktion oder Administration liest, zählt nicht. Status und Termin prüft der Aufrufer,
+     * ein strengeres Urteil des Filters kennt die Bedingung nicht.
+     *
+     * @return array{where: string, days: string}|null `days`: Ausdruck für die Tage bis zur Freigabe, bei freien '0'; null = nichts
+     */
+    public static function memberSql(string $alias, string $type, bool $upcoming): ?array
+    {
+        $actor = self::actor();
+        if ($actor->userId <= 0 || !RuleFlags::hasAccessRules()) {
+            return null;
+        }
+        $repository = AccessRuleRepository::getInstance();
+        $column = $alias === '' ? '' : $alias . '.';
+        [$rules, $dated] = self::metRules($actor, $type);
+        $open = $rules === [] ? [] : [$repository->effectiveSql($alias, $type, $rules, false)];
+        $later = [];
+        foreach ($dated as ['days' => $days, 'rules' => $ids]) {
+            $effective = $repository->effectiveSql($alias, $type, $ids, false);
+            if ($effective === '1 = 0') {
+                continue;
+            }
+            $schedule = AccessSchedule::sql($column, $days);
+            $open[] = "({$effective} AND {$schedule})";
+            if ($days !== []) {
+                $later["({$effective} AND NOT {$schedule} AND " . AccessSchedule::laterSql($column, $days) . ')'] = AccessSchedule::waitSql($column, $days);
+            }
+        }
+        $parts = array_diff($upcoming ? array_keys($later) : $open, ['1 = 0']);
+        if ($parts === []) {
+            return null;
+        }
+        $cases = '';
+        foreach ($upcoming ? $later : [] as $where => $wait) {
+            $cases .= " WHEN {$where} THEN {$wait}";
+        }
+
+        return ['where' => '(' . implode(' OR ', $parts) . ')', 'days' => $cases === '' ? '0' : "CASE{$cases} ELSE 0 END"];
+    }
+
     private static function key(string $kind, RightsActor $actor, string $rest): string
     {
-        return implode('|', [$kind, $actor->userId, $actor->role(), (int) self::hasFilter(), $rest]);
+        // Mit dem Datum: Ein Lauf über Mitternacht rechnet neu.
+        return implode('|', [$kind, $actor->userId, $actor->role(), (int) self::hasFilter(), date('Y-m-d'), $rest]);
     }
 
     private static function readable(RightsActor $actor, string $alias, string $type, bool $public): string
     {
         $repository = AccessRuleRepository::getInstance();
-        $rules = [];
+        $column = $alias === '' ? '' : $alias . '.';
         // Gäste erfüllen keine Bedingung; die Regeln zu lesen lohnt nicht.
-        foreach ($actor->userId <= 0 || self::hasFilter() ? [] : $repository->all() as $rule) {
-            if (self::meets($actor, $rule)) {
-                $rules[] = $rule->id;
-            }
-        }
+        [$rules, $dated] = $actor->userId <= 0 || self::hasFilter() ? [[], []] : self::metRules($actor, $type);
         $parts = [$repository->effectiveSql($alias, $type, $rules, $public)];
+        foreach ($dated as ['days' => $days, 'rules' => $ids]) {
+            $effective = $repository->effectiveSql($alias, $type, $ids, false);
+            $parts[] = $effective === '1 = 0' ? $effective : "({$effective} AND " . AccessSchedule::sql($column, $days) . ')';
+        }
         if ($actor->userId > 0) {
-            $column = $alias === '' ? '' : $alias . '.';
             $parts[] = "{$column}author_id = {$actor->userId}";
             $scope = $type === RightsSubject::TYPE_ENTRY ? RightsScope::forEntries($actor, ContentRights::VIEW, $alias) : RightsScope::forType($actor, ContentRights::VIEW, $type, $alias);
             if (!$scope->isEmpty()) {
@@ -499,6 +602,37 @@ final class ContentAccess
             count($parts) === 1 => $parts[0],
             default => '(' . implode(' OR ', $parts) . ')',
         };
+    }
+
+    /**
+     * Regeln, die die Person erfüllt: sofort wirksame und solche, bei denen eine Zeitangabe zählt, mit den Tagen ihrer Mitgliedschaften.
+     *
+     * @return array{0: list<int>, 1: array<string, array{days: list<int>, rules: list<int>}>} gleiche Tage teilen sich einen Eintrag;
+     *     negative Tage gehören zu einem künftigen Beginn
+     */
+    private static function metRules(RightsActor $actor, string $type): array
+    {
+        $repository = AccessRuleRepository::getInstance();
+        $schedules = $repository->hasSchedule($type);
+        // Ohne Merker ist der Beginn der Mitgliedschaft nicht nötig. Trägt ein Inhalt trotzdem eine Zeitangabe, fehlt er.
+        $ask = $schedules && RuleFlags::hasSchedules();
+        $rules = $dated = [];
+        foreach ($repository->all() as $rule) {
+            if (!self::meets($actor, $rule)) {
+                continue;
+            }
+            $since = $ask ? self::metSince($actor, $rule) : ($schedules ? [] : true);
+            if ($since === true) {
+                $rules[] = $rule->id;
+                continue;
+            }
+            $days = array_values(array_unique(array_filter(array_map(static fn (MembershipTerm $term): ?int => $term->day(), $since), is_int(...))));
+            sort($days);
+            $key = implode(',', $days);
+            $dated[$key] = ['days' => $days, 'rules' => [...($dated[$key]['rules'] ?? []), $rule->id]];
+        }
+
+        return [$rules, $dated];
     }
 
     /**
@@ -537,7 +671,7 @@ final class ContentAccess
 
     /**
      * Zeile für die Ausgabe: Ohne Leserecht sind Text, Sprachfassungen, Feldwerte und daraus abgeleitete Angaben leer; `access_state` nennt
-     * den Zustand, `access_rule` die Regel. `excerpt` und `meta_description` bleiben, sie schreibt die Redaktion. Ein verborgener Inhalt
+     * den Zustand, `access_rule` die Regel, dazu kommen die Felder zur Zeitangabe ({@see KEY_REASON}). `excerpt` und `meta_description` bleiben, sie schreibt die Redaktion. Ein verborgener Inhalt
      * verliert auch Titel, Auszug und Bild. Aus lesbarem Text entfallen die Blöcke, die die Person nicht sehen darf. Objekte kommen als
      * Kopie zurück. Ohne Zugriffsregeln ist es dieselbe Zeile.
      *
@@ -626,7 +760,7 @@ final class ContentAccess
             $row = self::withoutForeignBlocks($row, $type);
         }
         $values = is_object($row) ? get_object_vars($row) : $row;
-        $changes = [self::KEY_STATE => $decision->state, self::KEY_RULE => $decision->ruleId];
+        $changes = [self::KEY_STATE => $decision->state, self::KEY_RULE => $decision->ruleId] + self::datesOf($decision);
         foreach ($decision->isFull() ? [] : $values as $name => $value) {
             $name = (string) $name;
             if ($name === 'custom_fields_json') {
@@ -642,6 +776,21 @@ final class ContentAccess
         }
 
         return self::with($row, $changes);
+    }
+
+    /**
+     * Felder zur Zeitangabe; leer ohne sie, bei verborgenen Inhalten und wenn der Filter aus einem anderen Grund gesperrt hat.
+     *
+     * @return array<string, string>
+     */
+    private static function datesOf(AccessDecision $decision): array
+    {
+        return match (true) {
+            $decision->isHidden() => [],
+            $decision->isFull() => $decision->closesAt === '' ? [] : [self::KEY_CLOSES => $decision->closesAt],
+            in_array($decision->reason, [AccessDecision::SCHEDULED, AccessDecision::EXPIRED], true) => [self::KEY_REASON => $decision->reason, self::KEY_OPENS => $decision->opensAt, self::KEY_CLOSES => $decision->closesAt],
+            default => [],
+        };
     }
 
     /**
@@ -1015,6 +1164,26 @@ final class ContentAccess
         }
     }
 
+    /**
+     * Für dieses Konto statt für das angemeldete entscheiden, solange `$work` läuft (4.6.2): nur für Läufe des Kerns ohne Anmeldung wie
+     * {@see MemberDigest}. Ein asGuest() darin geht vor. Die Rechte sind die der Rolle.
+     *
+     * @internal
+     * @template T
+     * @param \Closure(): T $work
+     * @return T
+     */
+    public static function asUser(int $userId, string $role, \Closure $work): mixed
+    {
+        $before = self::$user;
+        self::$user = RightsActor::forRole($role, $userId);
+        try {
+            return $work();
+        } finally {
+            self::$user = $before;
+        }
+    }
+
     public static function isGuest(): bool
     {
         return self::actor()->userId <= 0;
@@ -1022,7 +1191,7 @@ final class ContentAccess
 
     private static function actor(): RightsActor
     {
-        return self::$guest > 0 ? RightsActor::forRole('', 0, static fn (): bool => false) : RightsActor::current();
+        return self::$guest > 0 ? RightsActor::forRole('', 0, static fn (): bool => false) : self::$user ?? RightsActor::current();
     }
 
     // ── Hilfen ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1037,19 +1206,23 @@ final class ContentAccess
     private static function complete(array $rows, string $type, array $needed): array
     {
         $missing = [];
-        $columns = ['id', 'author_id', 'status', 'slug', RightsSubject::hasCategories($type) ? 'category_id' : 'content_type_id', 'access_rule_id'];
+        $columns = ['id', 'author_id', 'status', 'slug', RightsSubject::hasCategories($type) ? 'category_id' : 'content_type_id'];
+        // Nur, wo sie gefragt sind: Für Gäste spielt die Zeitangabe keine Rolle.
+        array_push($columns, ...array_intersect([AccessSchedule::AFTER, AccessSchedule::FOR], $needed), ...['access_rule_id']);
+        $has = static fn (array $row, array $names): bool => array_all($names, static fn (string $name): bool => array_key_exists($name, $row));
         // Nur Aufrufe der Website: Wartung und Verwaltung ändern Inhalte und fragen danach erneut.
         $remember = defined('CMS_MODE') && CMS_MODE === 'web';
         foreach ($rows as $key => $row) {
             $id = (int) ($row['id'] ?? 0);
-            if (!array_all($needed, static fn (string $name): bool => array_key_exists($name, $row))) {
-                if (isset(self::$facts[$type . '|' . $id])) {
+            if (!$has($row, $needed)) {
+                // Auch das Gemerkte muss alles Gefragte nennen: Ohne Zeitangabe gälte der Inhalt als sofort frei.
+                if (isset(self::$facts[$type . '|' . $id]) && $has(self::$facts[$type . '|' . $id] + $row, $needed)) {
                     $rows[$key] = self::$facts[$type . '|' . $id] + $row;
                 } else {
                     $missing[$key] = $id;
                 }
-            } elseif ($remember && $id > 0 && array_all($columns, static fn (string $name): bool => array_key_exists($name, $row))) {
-                self::$facts[$type . '|' . $id] = array_intersect_key($row, array_flip($columns));
+            } elseif ($remember && $id > 0 && $has($row, $columns)) {
+                self::$facts[$type . '|' . $id] = array_intersect_key($row, array_flip([...$columns, AccessSchedule::AFTER, AccessSchedule::FOR]));
             }
         }
         if ($missing === []) {

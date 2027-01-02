@@ -19,6 +19,7 @@ The member area is the private, authenticated workspace for profile data, securi
 | Notifications | `/member/notifications` | Read the notification centre and save preferences |
 | Messages | `/member/messages` | Read inbox/sent mail, open threads, and send messages |
 | Media | `/member/media` | Browse the personal file tree, upload, rename, move, and delete where enabled |
+| Your content | `/member/contents` | See which restricted content is available now and what opens later (since 4.6.2, menu entry only with access rules) |
 | Favourites | `/member/favorites` | Review saved content |
 | Privacy | `/member/privacy` | Manage privacy choices and submit data requests |
 | Subscription | `/member/subscription` | View package, limits, renewal, and orders when the module is enabled; cancel at the end of the paid period |
@@ -57,6 +58,7 @@ Der Member-Bereich ist der private, authentifizierte Arbeitsbereich für Profil,
 | Benachrichtigungen | `/member/notifications` | Benachrichtigungen und Einstellungen |
 | Nachrichten | `/member/messages` | Posteingang, Gesendet, Threads und neue Nachrichten; das Öffnen eines Threads markiert die empfangenen Nachrichten als gelesen (Zähler „ungelesene Nachrichten“) |
 | Medien | `/member/media` | Eigene Dateien und Ordner durchsuchen, hochladen, umbenennen, verschieben und löschen, sofern erlaubt |
+| Deine Inhalte | `/member/contents` | Geschützte Inhalte, die jetzt frei sind oder es später werden (seit 4.6.2, Menüeintrag nur mit Zugriffsregeln) |
 | Favoriten | `/member/favorites` | Gespeicherte Inhalte prüfen |
 | Datenschutz | `/member/privacy` | Datenschutzoptionen und Datenanfragen |
 | Abonnement | `/member/subscription` | Paket, Limits, Verlängerung und Bestellungen bei aktivem Modul; Kündigung zum Ende der bezahlten Periode |
@@ -93,7 +95,7 @@ Alle Formulare senden `POST` an die eigene Seite mit Feld `action` und `csrf_tok
 | | `passkey_register` / `passkey_delete` | Passkey (WebAuthn) hinzufügen bzw. entfernen |
 | | `sessions_revoke_all` | „Überall sonst abmelden“: alle anderen Sitzungen beenden und API-Tokens ungültig machen (aktuelles Passwort) |
 | | `sso_link` / `sso_unlink` | Microsoft-Konto (Entra ID) verknüpfen bzw. trennen, jeweils mit aktuellem Passwort; Trennen ist gesperrt, solange die lokale Anmeldung des Kontos eingeschränkt ist |
-| `/member/notifications` | `notifications_save` | E-Mail-Benachrichtigungen (Sicherheit, Updates, Marketing), Browser-/Desktop-/Mobil-Hinweise, Häufigkeit, neue Funktionen/Aktionen |
+| `/member/notifications` | `notifications_save` | E-Mail-Benachrichtigungen (Sicherheit, Updates, Marketing), Browser-/Desktop-/Mobil-Hinweise, Häufigkeit, neue Funktionen/Aktionen; seit 4.6.2 „Neu freie Inhalte“ als E-Mail und als Hinweis, nur mit eingeschalteter Nachricht |
 | `/member/messages` | `message_send` | Neue Nachricht an den **Benutzernamen** eines aktiven Kontos (seit 4.3.6 keine Auflösung mehr über E-Mail-Adresse, Anzeigename oder Konto-ID). Konten mit Profil-Sichtbarkeit „privat“ nehmen neue Nachrichten nur nach vorherigem Kontakt an. Die Rückmeldung ist immer „gesendet, sofern es das Konto gibt und es Nachrichten von dir annimmt“; nicht zustellbare Nachrichten werden verworfen. Antwort über `parent_id` (Thread): Empfänger ist der Gesprächspartner des Threads. Versand ist pro Konto mengenbegrenzt |
 | | `message_delete` | eigene Nachricht löschen (`message_id`) |
 | `/member/media` | `media_folder_create`, `media_folder_delete`, `media_delete`, `media_rename`, `media_move` | eigene Dateien unter `uploads/member/user-<id>/` verwalten; Löschen nur bei `member_delete_own` |
@@ -101,13 +103,15 @@ Alle Formulare senden `POST` an die eigene Seite mit Feld `action` und `csrf_tok
 | `/member/privacy` | `privacy_save` | Profil-Sichtbarkeit, öffentliche Felder, E-Mail anzeigen, Aktivitäten anzeigen |
 | | `privacy_export` | sofortiger JSON-Download aller eigenen Daten (`member-export-<id>.json`): Konto, Profilfelder, Einstellungen, seit 4.2.17 auch die Kern-Tabellen aus `UserDataExporter` (Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos, Gruppen, SSO-Verknüpfungen, Passkeys, Sitzungen) sowie Daten der Funktionsbereiche über den Filter `cms_member_export_data`; Zugangsgeheimnisse (MFA-/TOTP-Secrets, Backup-Codes, Passkey-, LDAP-, Token- und Passwort-Metadaten) sind ausgenommen |
 | | `privacy_delete_request` | Löschantrag mit aktuellem Passwort: Status `pending_deletion`, Ausführung frühestens nach 30 Tagen durch Administratoren ([../admin/legal/DELETION-REQUESTS.md](../admin/legal/DELETION-REQUESTS.md)) |
+| `/member/contents` | – | `view=upcoming` zeigt „Demnächst“, sonst „Jetzt frei“; `page` blättert zu 20 Einträgen. Private Inhalte fehlen (seit 4.6.2, [../core/CONTENT-ACCESS.md](../core/CONTENT-ACCESS.md#zeitangabe-seit-462)) |
 | `/member/favorites` | – | Liste gemerkter Beiträge/Seiten (Merken über das Theme) |
 | `/member/subscription` | `cancel_subscription` | Kündigung zum Ende der bezahlten Periode (Token `member_subscription_cancel`, Bestätigungsfeld `confirm_cancel`) |
+| `/member/subscription` | `start_trial` | Testphase beginnen (seit 4.6.2; Token `member_subscription_trial`, Feld `plan_id`) |
 | | – | aktuelles Paket, Limits/Nutzung, Verlängerungshinweise, eigene Bestellungen (nur angemeldet aufgegebene, also mit `user_id` des Kontos; Gastbestellungen mit derselben E-Mail-Adresse werden seit 4.0.0 dem Konto zugeordnet, sobald die Adresse bestätigt ist: per Link aus der Registrierung (`/cms-verify-email`) oder nach einer bestätigten E-Mail-Änderung; bis dahin bleiben sie nur unter *Abos → Bestellungen* sichtbar) |
 
 ### Menü
 
-Reihenfolge: Dashboard (falls aktiv) · Profil · Sicherheit · Benachrichtigungen · Nachrichten · Dateien · Favoriten · Datenschutz · Abo & Bestellungen (falls sichtbar) · Rechnungen (bei aktivem Abo-Modul, über `member_menu_items`) · Plugin-Bereiche · „Adminmenü“ (nur Administratoren). Plugins erweitern das Menü über `PluginDashboardRegistry` bzw. den Filter `member_menu_items`.
+Reihenfolge: Dashboard (falls aktiv) · Profil · Sicherheit · Benachrichtigungen · Nachrichten · Deine Inhalte (nur mit Zugriffsregeln) · Dateien · Favoriten · Datenschutz · Abo & Bestellungen (falls sichtbar) · Rechnungen (bei aktivem Abo-Modul, über `member_menu_items`) · Plugin-Bereiche · „Adminmenü“ (nur Administratoren). Plugins erweitern das Menü über `PluginDashboardRegistry` bzw. den Filter `member_menu_items`.
 
 ### Theme-Overrides
 

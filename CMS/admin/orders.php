@@ -27,6 +27,9 @@ function cms_admin_orders_allowed_actions(): array
     return [
         'assign_subscription' => 'assign_subscription',
         'end_subscription' => 'end_subscription',
+        'extend_trial' => 'extend_trial',
+        'pause_subscription' => 'pause_subscription',
+        'resume_subscription' => 'resume_subscription',
         'update_status' => 'update_status',
         'bulk' => 'bulk',
         'delete' => 'delete',
@@ -119,6 +122,12 @@ function cms_admin_orders_handle_action(OrdersModule $module, string $action, ar
             cms_admin_orders_normalize_billing_cycle($post['billing_cycle'] ?? 'monthly')
         ),
         'end_subscription' => $module->endSubscription(cms_admin_orders_normalize_positive_id($post['id'] ?? 0)),
+        'extend_trial' => $module->extendTrial(
+            cms_admin_orders_normalize_positive_id($post['id'] ?? 0),
+            cms_admin_orders_normalize_positive_id($post['days'] ?? 0)
+        ),
+        'pause_subscription' => $module->pauseSubscription(cms_admin_orders_normalize_positive_id($post['id'] ?? 0)),
+        'resume_subscription' => $module->resumeSubscription(cms_admin_orders_normalize_positive_id($post['id'] ?? 0)),
         'update_status' => $module->updateStatus(
             cms_admin_orders_normalize_positive_id($post['id'] ?? 0),
             cms_admin_orders_normalize_status_value($post['status'] ?? '')

@@ -203,6 +203,7 @@ const LESEN = [
     ],
     // Liefert nur, was Besucher sehen, oder den eigenen Bereich eines Mitglieds.
     'öffentlich' => [
+        'core/Services/Access/MemberContents.php' => ['items', 'scheduled', 'sources'],
         'core/PageManager.php' => ['search', 'storedPageBySlug'],
         'core/Router.php' => ['latestReachedPublication', 'redirectLegacyEnglishPostSlug'],
         'core/Routing/PublicRouter.php' => ['commentLocale', 'resolveCommentRedirect'],

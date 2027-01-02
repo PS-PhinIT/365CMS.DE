@@ -59,6 +59,7 @@ $this->publicPath('kb/:slug', 'en')
 '/authors'
 '/autoren'
 '/blog'
+'/cms-contents-unsubscribe/:token'
 '/cms-login'
 '/cms-password-forgot'
 '/cms-register'

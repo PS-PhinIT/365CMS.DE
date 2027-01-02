@@ -69,8 +69,13 @@ const ERLAUBT = [
     'core/Services/Content/Types/ContentTypeRepository.php: Nummer' => 'behält die Vorgabe beim Speichern des Inhaltstyps',
     'core/Services/Exchange/AccessRuleExchangeProvider.php: Bedingung' => 'ersetzt beim Export Nummern durch Namen',
     'core/Services/Content/Access/RuleFlags.php: Nummer' => 'Merker, ob es überhaupt Regeln gibt',
+    'admin/modules/subscriptions/OrdersModule.php: Mitgliedschaft' => 'Export der Nutzung: Rang, wenn ein Konto mehrere Abos hat',
+    'admin/modules/subscriptions/PackagesModule.php: Mitgliedschaft' => 'Zahl der Konten mit Zugang je Paket',
+    'admin/modules/users/UsersModule.php: Mitgliedschaft' => 'angezeigtes Paket eines Kontos wie bei den Limits',
+    'core/Services/Payments/PaymentService.php: Mitgliedschaft' => 'Rang der kündbaren Abos eines Mitglieds',
     'core/Services/Downloads/DownloadService.php: Mitgliedschaft' => 'eigene Stufen der Downloads, dieselben Pakete',
     'core/SubscriptionManager.php: Mitgliedschaft' => 'Stichtag laufender Abos an einer Stelle',
+    'includes/functions/membership.php: Mitgliedschaft' => 'Helfer für die Anzeige von Paketen und Gruppen, kein Urteil',
     'core/Services/EditorJs/EditorJsSanitizer.php: Block' => 'prüft die Schreibweise der Angabe beim Speichern',
     'core/Services/AI/EditorJsTranslationPipeline.php: Block' => 'behält die Angabe beim Übersetzen',
 ];
@@ -124,6 +129,8 @@ const WEGE = [
             'member/includes/class-member-controller.php::sanitizeWysiwygProfileFieldValue' => 'ContentAccess::withoutRuledBlocks('], 'content-access-channels', 'Kopierte Blöcke außerhalb von Inhalten'],
         'Newsletter' => [['core/Services/Newsletter/NewsletterDigestPosts.php::load' => 'ContentAccess::asGuest(', 'core/Services/Newsletter/NewsletterDigestPosts.php::item' => 'ContentAccess::redact('], 'content-access-channels', 'Newsletter'],
         'Kommentare' => [['core/Services/CommentService.php::isReadable' => 'ContentAccess::decide(', 'core/Services/CommentService.php::isCommentablePost' => '$this->isReadable('], 'content-access-output', 'Kommentare'],
+        'Deine Inhalte' => [['core/Services/Access/MemberContents.php::sources' => 'ContentAccess::memberSql(', 'core/Services/Access/MemberContents.php::items' => 'ContentAccess::decideRows('], 'content-access-schedule', 'K462-19 „Deine Inhalte“'],
+        'Nachricht über neu freie Inhalte' => [['core/Services/Access/MemberDigest.php::run' => 'MemberContents::scheduled(', 'core/Services/Access/MemberDigest.php::opened' => 'ContentAccess::decideRows('], 'membership-admin', 'Sammelnachricht'],
         'Merkliste und eigene Kommentare' => [['core/Services/MemberContentService.php::getFavoritePosts' => '$this->withoutHidden(', 'core/Services/MemberContentService.php::getRecentComments' => '$this->withoutHidden(', 'core/Services/MemberContentService.php::withoutHidden' => 'ContentAccess::decideRows('], 'content-access-channels', 'Merkliste und eigene Kommentare'],
         'Wissensdatenbank' => [['core/Services/Knowledgebase/Repository/EntryRepository.php::getRelatedPosts' => 'ContentAccess::redactRows(', 'core/Services/Knowledgebase/Repository/EntryRepository.php::getFallbackRelatedPosts' => 'ContentAccess::redactRows('], 'content-access-channels', 'Wissensdatenbank'],
         'Blockregeln auf der Website' => [['core/Router.php::readableContent' => 'ContentAccess::filterBlocks('], 'content-access-blocks', 'nur für, nicht für'],
@@ -133,6 +140,7 @@ const WEGE = [
         'Lesedienste für Themes und Plugins' => [['core/PageManager.php::getPage' => '$this->readable(', 'core/PageManager.php::getPageBySlug' => '$this->readable(', 'core/PageManager.php::readable' => 'ContentAccess::delivered(', 'core/PageManager.php::getRevisions' => 'ContentAccess::delivered(',
             'core/Services/Content/Types/ContentEntryRepository.php::find' => 'ContentAccess::delivered(', 'core/Services/Content/Types/ContentEntryRepository.php::findBySlug' => 'ContentAccess::delivered(', 'core/Services/Content/Types/ContentEntryRepository.php::listPublic' => 'ContentAccess::redactRows(',
             'core/Services/Content/Translation/EnglishTextReader.php::find' => 'self::readable(', 'core/Services/Content/Translation/EnglishTextReader.php::match' => 'self::readable(', 'core/Services/Content/Translation/EnglishTextReader.php::readable' => 'ContentAccess::delivered('], 'content-access-output', 'Lesedienste des Kerns'],
+        'Zeitangabe auf allen Wegen' => [['core/Services/Access/ContentAccess.php::judge' => 'AccessSchedule::ofRow(', 'core/Services/Access/ContentAccess.php::readable' => 'AccessSchedule::sql('], 'content-access-schedule', 'T462-13 gemeinsame Ausgaben'],
         'Themes und Plugins' => [['core/Database.php' => 'ContentColumnWatch::'], 'content-access-watch', 'Ungeprüfte Abfragen werden gemeldet'],
     ],
 ];
@@ -140,6 +148,7 @@ const WEGE = [
 /** Öffentliche Abfragen ohne Text, Auszug und Feldwerte oder mit der Prüfung im Aufrufer: Grund => Stellen */
 const OHNE_TEXT = [
     'lädt nur; der Aufrufer in WEGE prüft' => [
+        'core/Services/Access/MemberContents.php::scheduled',
         'core/PageManager.php::storedPageBySlug', 'core/Services/Content/Types/ContentEntryRepository.php::storedBySlug', 'core/Services/Content/Types/ContentEntryRepository.php::storedPublic',
         'core/Services/Content/Types/ContentEntryRepository.php::publicRows', 'core/Services/SearchService.php::fetchRowsByIds', 'core/Services/SearchService.php::registerDefaultIndices',
         'core/Services/PublicApi/ApiContentReader.php::page', 'core/Routing/ThemeRouter.php::translatedSearchSource', 'core/Services/Content/Translation/TranslationRepository.php::prime',

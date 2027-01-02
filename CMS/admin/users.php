@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
 use CMS\Auth;
 use CMS\Services\ViewAs\ViewAsService;
 
-const CMS_ADMIN_USERS_ALLOWED_ACTIONS = ['save', 'delete', 'revoke_sessions', 'cancel_email_change', 'view_as', 'bulk'];
+const CMS_ADMIN_USERS_ALLOWED_ACTIONS = ['save', 'delete', 'revoke_sessions', 'cancel_email_change', 'view_as', 'change_begin', 'bulk'];
 const CMS_ADMIN_USERS_ALLOWED_VIEWS = ['list', 'edit'];
 const CMS_ADMIN_USERS_ALLOWED_BULK_ACTIONS = ['activate', 'deactivate', 'revoke_sessions', 'delete', 'hard_delete'];
 const CMS_ADMIN_USERS_WRITE_CAPABILITY = 'manage_users';
@@ -288,6 +288,22 @@ $sectionPageConfig = [
             }
 
             return ['success' => false, 'error' => $started['error'], 'redirect_path' => cms_admin_users_target_url($payload['id'])];
+        }
+
+        // 4.6.2: Beginn einer Mitgliedschaft ändern.
+        if ($payload['action'] === 'change_begin') {
+            $subscriptionId = cms_admin_users_normalize_positive_id($post['subscription_id'] ?? 0);
+            $text = static fn (string $key): string => is_array($post[$key] ?? null) && is_string($post[$key][$subscriptionId] ?? null) ? trim($post[$key][$subscriptionId]) : '';
+            $result = $module->changeMembershipBegin(
+                $payload['id'],
+                $subscriptionId,
+                $text('begin_date'),
+                $text('begin_expected'),
+                $text('begin_reason')
+            );
+            $result['redirect_path'] = cms_admin_users_target_url($payload['id']);
+
+            return $result;
         }
 
         if ($payload['bulk_action'] === '') {

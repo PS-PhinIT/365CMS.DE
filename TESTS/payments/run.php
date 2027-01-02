@@ -73,6 +73,7 @@ function pyDatabase(): Database
             $this->sqlite->exec("CREATE TABLE cms_user_subscriptions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, plan_id INTEGER, status TEXT DEFAULT 'active',
                 billing_cycle TEXT DEFAULT 'monthly', start_date TEXT, end_date TEXT, next_billing_date TEXT, cancelled_at TEXT,
                 provider TEXT, provider_subscription_id TEXT, current_period_end TEXT)");
+            $this->sqlite->exec('CREATE TABLE cms_subscription_plans (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, price_monthly REAL DEFAULT 0, price_yearly REAL DEFAULT 0)');
             $this->sqlite->exec("CREATE TABLE cms_payment_events (id INTEGER PRIMARY KEY AUTOINCREMENT, provider TEXT NOT NULL, provider_event_id TEXT NOT NULL,
                 type TEXT, order_id INTEGER, status TEXT DEFAULT 'received', payload_hash TEXT, error TEXT, received_at TEXT, processed_at TEXT,
                 UNIQUE (provider, provider_event_id))");

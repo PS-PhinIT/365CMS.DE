@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INDEX
-> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable | **Schema:** v37
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable | **Schema:** v38
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -162,6 +162,7 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | Outbound webhooks | [admin/system-settings/WEBHOOKS.md](admin/system-settings/WEBHOOKS.md) |
 | Managed API and integrations | [admin/system-settings/API-INTEGRATIONS.md](admin/system-settings/API-INTEGRATIONS.md) |
 | Online payments Stripe / Mollie | [admin/subscription/PAYMENTS.md](admin/subscription/PAYMENTS.md) |
+| Membership: schedules, pause, trials, help for operators and members / Mitgliedschaft: Zeitangaben, Pause, Testphase, Hilfe für Betreiber und Mitglieder (4.6.2) | [admin/subscription/MEMBERSHIP.md](admin/subscription/MEMBERSHIP.md) |
 | Invoices and credit notes | [admin/subscription/INVOICES.md](admin/subscription/INVOICES.md) |
 | E-invoices (ZUGFeRD, XRechnung) / E-Rechnung: Einrichtung, Fristen, Grenzen | [admin/subscription/E-INVOICES.md](admin/subscription/E-INVOICES.md) |
 | Roles and capabilities (RBAC) | [admin/users-groups/RBAC.md](admin/users-groups/RBAC.md) |
@@ -425,6 +426,7 @@ Admin pages not listed above; the area READMEs link them as well. / Admin-Seiten
 **`admin/subscription/`**
 
 - [admin/subscription/ORDERS.md](admin/subscription/ORDERS.md): Admin, Bestellungen & Zuweisung
+- [admin/subscription/MEMBERSHIP.md](admin/subscription/MEMBERSHIP.md): Admin, Mitgliedschaft, Zeitangaben und Testphase
 - [admin/subscription/PACKAGES.md](admin/subscription/PACKAGES.md): Admin, Abo-Pakete
 - [admin/subscription/README.md](admin/subscription/README.md): Admin, Aboverwaltung
 

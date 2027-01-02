@@ -211,6 +211,7 @@ class SystemService {
             'role_content_rule_categories' => 'Bereiche der Rollen: Kategorien',
             'access_rules' => 'Zugriff auf Inhalte: Regeln',
             'access_rule_conditions' => 'Zugriff auf Inhalte: Bedingungen',
+            'trial_uses' => 'Genutzte Testphasen',
             'landing_sections' => 'Landing Sections',
             'activity_log' => 'Aktivitätslog',
             'cache' => 'Cache',

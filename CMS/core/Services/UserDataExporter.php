@@ -39,7 +39,9 @@ final class UserDataExporter
         'notification_history' => ['notifications', ['type', 'title', 'message', 'url', 'event_count', 'is_read', 'read_at', 'created_at'], 'user_id = ?', null, 'id'],
         'messages' => ['messages', ['id', 'sender_id', 'recipient_id', 'subject', 'body', 'is_read', 'read_at', 'parent_id', 'created_at'], '(sender_id = ? OR recipient_id = ?)', null, 'id'],
         'orders' => ['orders', ['order_number', 'plan_id', 'customer_name', 'customer_email', 'forename', 'lastname', 'company', 'email', 'phone', 'street', 'zip', 'city', 'country', 'contact_data', 'notes', 'amount', 'tax_amount', 'total_amount', 'currency', 'status', 'payment_method', 'billing_cycle', 'provider', 'paid_at', 'created_at', 'updated_at'], 'user_id = ?', '(email = ? OR customer_email = ?)', 'id'],
-        'subscriptions' => ['user_subscriptions', ['plan_id', 'status', 'billing_cycle', 'start_date', 'end_date', 'next_billing_date', 'current_period_end', 'cancelled_at', 'provider', 'created_at', 'updated_at'], 'user_id = ?', null, 'id'],
+        'subscriptions' => ['user_subscriptions', ['plan_id', 'status', 'billing_cycle', 'start_date', 'end_date', 'next_billing_date', 'current_period_end', 'cancelled_at', 'provider', 'access_since', 'paused_at', 'created_at', 'updated_at'], 'user_id = ?', null, 'id'],
+        // 4.6.2: genutzte Testphase, auch die eines gelöschten Kontos mit demselben bestätigten Postfach. Der Prüfwert steht nicht dabei.
+        'trial_uses' => ['trial_uses', ['plan_id', 'started_at', 'ends_at', 'converted_at'], 'user_id = ?', '(user_id IS NULL AND person_key = ?)', 'id'],
         'subscription_usage' => ['subscription_usage', ['resource_type', 'current_count', 'last_updated'], 'user_id = ?', null, 'id'],
         'feed_subscriptions' => ['feeds_subscriptions', ['source_ids', 'frequency', 'daily_mode', 'weekly_day', 'weekly_time', 'language', 'is_active', 'last_sent_at', 'created_at', 'updated_at'], 'user_id = ?', null, 'id'],
         'groups' => ['user_group_members', ['group_id', 'joined_at'], 'user_id = ?', null, 'id'],
@@ -91,6 +93,9 @@ final class UserDataExporter
         'upload_files' => ['upload_files', ['p.reference', 't.original_name', 't.size_bytes', 'p.created_at'], 'upload_submissions', 'submission_id', 'p.user_id = ?', 'p.sender_email = ?'],
     ];
 
+    /** Spalten, die auf großen Tabellen erst das Datenbank-Update ergänzt (4.6.2); ohne sie kommt der Abschnitt ohne diese Angaben. */
+    private const LATE_COLUMNS = ['access_since', 'paused_at'];
+
     /**
      * Ohne Konto (`$userId` 0, Auskunft per Post oder E-Mail) nur die Abschnitte mit Adressbezug (Gast-Kommentare,
      * Gast-Bestellungen) über `$matchEmail`.
@@ -109,30 +114,43 @@ final class UserDataExporter
         $export = [];
         $truncated = [];
         foreach (self::SECTIONS as $section => [$table, $columns, $userCondition, $emailCondition, $order]) {
+            $match = $section === 'trial_uses' ? Access\PersonKey::forEmail($matchEmail) : $matchEmail;
             if ($userId <= 0) {
                 if ($emailCondition === null) {
                     continue;
                 }
                 $where = $emailCondition;
-                $params = array_fill(0, substr_count($emailCondition, '?'), $matchEmail);
+                $params = array_fill(0, substr_count($emailCondition, '?'), $match);
             } else {
                 $where = $userCondition;
                 $params = array_fill(0, substr_count($userCondition, '?'), $userId);
                 if ($emailCondition !== null && $matchEmail !== '') {
                     $where = '(' . $userCondition . ') OR ' . $emailCondition;
-                    $params = array_merge($params, array_fill(0, substr_count($emailCondition, '?'), $matchEmail));
+                    $params = array_merge($params, array_fill(0, substr_count($emailCondition, '?'), $match));
                 }
             }
 
-            try {
+            $read = static function (array $columns) use ($pdo, $prefix, $table, $where, $params, $order, $maxRows): array {
                 $statement = $pdo->prepare(
                     'SELECT ' . implode(', ', $columns) . ' FROM ' . $prefix . $table
                     . ' WHERE ' . $where . ' ORDER BY ' . $order . ' DESC LIMIT ' . ($maxRows + 1)
                 );
                 $statement->execute($params);
-                $rows = $statement->fetchAll(\PDO::FETCH_ASSOC);
+
+                return $statement->fetchAll(\PDO::FETCH_ASSOC);
+            };
+            try {
+                $rows = $read($columns);
             } catch (\PDOException) {
-                continue;
+                $known = array_diff($columns, self::LATE_COLUMNS);
+                if (count($known) === count($columns)) {
+                    continue;
+                }
+                try {
+                    $rows = $read($known);
+                } catch (\PDOException) {
+                    continue;
+                }
             }
 
             if (count($rows) > $maxRows) {

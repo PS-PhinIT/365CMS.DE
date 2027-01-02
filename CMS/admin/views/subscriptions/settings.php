@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+use CMS\Services\Access\MemberDigest;
+use CMS\Services\Access\MembershipClock;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -108,6 +111,26 @@ $isSelectedPlan = static fn (int $planId): string => $defaultPlanId === $planId 
                                 </div>
                                 <p class="cms-admin-info-box__text">Paketdetails, Preise, Testphase, Steuern und Bestellprozesse werden weiterhin direkt in den Bereichen Pakete &amp; Abo-Einstellungen sowie Bestellungen &amp; Zuweisung gepflegt.</p>
                             </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-12">
+                    <div class="card">
+                        <div class="card-header"><h2 class="card-title">Inhalte nach Dauer der Mitgliedschaft</h2></div>
+                        <div class="card-body">
+                            <p class="text-secondary">Gilt für Inhalte, die in der Karte „Zugriff“ erst ab einem bestimmten Tag frei sind.</p>
+                            <label class="form-check form-switch mb-1">
+                                <input type="checkbox" name="<?= MembershipClock::RESTART_OPTION ?>" class="form-check-input" aria-describedby="clock-restart-hint" <?= $isChecked(MembershipClock::RESTART_OPTION, '0') ?>>
+                                <span class="form-check-label">Beim Paketwechsel neu beginnen</span>
+                            </label>
+                            <div class="form-hint mb-3" id="clock-restart-hint">Aus: Die Tage zählen nach einem Wechsel weiter. An: Jeder Wechsel in ein anderes Paket beginnt wieder bei Tag 0. Frühere Wechsel ändern sich nicht.</div>
+
+                            <label class="form-check form-switch mb-1">
+                                <input type="checkbox" name="<?= MemberDigest::OPTION ?>" class="form-check-input" aria-describedby="contents-digest-hint" <?= $isChecked(MemberDigest::OPTION, '0') ?>>
+                                <span class="form-check-label">Mitglieder täglich über neu freie Inhalte benachrichtigen</span>
+                            </label>
+                            <div class="form-hint" id="contents-digest-hint">Höchstens eine Nachricht je Person und Tag: im Mitgliederbereich und per E-Mail an bestätigte Adressen. Mitglieder können beides abbestellen.<?= \CMS\Services\MailQueueService::getInstance()->shouldQueue() ? '' : ' E-Mails gehen nur mit eingeschalteter Warteschlange hinaus, sie ist zurzeit aus.' ?></div>
                         </div>
                     </div>
                 </div>

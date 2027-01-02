@@ -114,7 +114,7 @@ final class FormCases
                 $subscription = $db->get_row(
                     "SELECT s.id, p.name FROM {$prefix}user_subscriptions s LEFT JOIN {$prefix}subscription_plans p ON p.id = s.plan_id
                       WHERE s.user_id = ?" . ($planId > 0 ? ' AND s.plan_id = ?' : '') . "
-                      ORDER BY (s.status IN ('active', 'trial')) DESC, s.id DESC LIMIT 1",
+                      ORDER BY (s.status IN ('active', 'trial', 'suspended')) DESC, s.id DESC LIMIT 1",
                     $planId > 0 ? [$ownerId, $planId] : [$ownerId]
                 );
                 if ($subscription) {

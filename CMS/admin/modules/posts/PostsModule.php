@@ -19,6 +19,7 @@ use CMS\CacheManager;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Access\AccessBulk;
 use CMS\Services\Access\AccessChange;
 use CMS\Services\Access\AccessEditor;
 use CMS\Services\Access\AccessImpact;
@@ -2692,9 +2693,7 @@ class PostsModule
         $ids = $existingIds;
         if ($action === 'set_access') {
             // Die Regel gehört nicht zur Arbeitsfassung; wer lockern darf, prüft AccessChange je Beitrag (4.6.1).
-            $rule = AccessSummary::parse($payload[AccessEditor::FIELD] ?? null);
-
-            return $rule === false ? ['success' => false, 'error' => AccessText::get('bulk.choose')] : AccessChange::assignMany('post', $ids, $rule, $this->currentUserId());
+            return AccessBulk::apply('post', $ids, $payload, $this->currentUserId());
         }
 
         return ApprovalRunService::exclusive(

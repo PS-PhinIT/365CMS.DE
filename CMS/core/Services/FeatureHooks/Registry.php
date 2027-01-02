@@ -56,6 +56,8 @@ final class Registry
         PublicApiHooks::class,
         AlertHooks::class,
         InvoiceHooks::class,
+        TrialHooks::class,
+        MemberDigestHooks::class,
         PublicUploadHooks::class,
         // Audit 4.3.6 (PRIV-03): Exportdateien bei Löschung und im täglichen Cron (Reihenfolge über Hook-Prioritäten).
         PrivacyHooks::class,

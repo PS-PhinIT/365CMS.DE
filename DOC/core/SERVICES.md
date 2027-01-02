@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Service-Schicht
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Schema:** v37 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Schema:** v38 | **Status:** Stable
 
 ## English (summary)
 
@@ -57,7 +57,15 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `Access\AccessChange` (seit 4.6.1) | Wer darf einen Inhalt für mehr Personen öffnen? `mayLoosen()`, `assignRefusal()`, `categoryRefusal()`, `heldByCategory()`; `assignMany()` setzt eine Regel an mehreren Inhalten |
 | `Access\AccessImpact` (seit 4.6.1) | Wie viele Inhalte öffnet eine Änderung an Regel, Kategorie oder Typvorgabe? `question()` liefert die Rückfrage dazu |
 | `Access\AccessEditor`, `AccessSummary`, `AccessBulk` (seit 4.6.1) | Karte „Zugriff“ und Speichern aus dem Editor; Regeln in Worten, Auswahl, Listenangaben und Filter; Sammelaktion |
-| `Access\Membership` (seit 4.6.1) | laufende Pakete und Gruppen eines Kontos mit Beginn, Ende und Zustand; gleiche Antwort für Inhalte und Downloads |
+| `Access\Membership`, `MembershipTerm` (seit 4.6.1) | laufende Pakete und Gruppen eines Kontos mit Beginn, Ende und Zustand; gleiche Antwort für Inhalte, Downloads und seit 4.6.2 Limits. `account()` nennt die Registrierung, `accessSql()` und `rankSql()` sind die Bedingung und die Reihenfolge für eigene Abfragen, `MembershipTerm::day()` der Tag der Mitgliedschaft |
+| `Access\AccessSchedule` (seit 4.6.2) | Zeitangabe an einem Inhalt mit Regel, frei ab Tag X für Y Tage: `ofRow()`, `parse()`, `state()`, `sql()`; Regeln in [CONTENT-ACCESS.md](CONTENT-ACCESS.md#zeitangabe-seit-462) |
+| `Access\MemberContents` (seit 4.6.2) | „Deine Inhalte“ im Mitgliederbereich: `page($upcoming, $page, $locale)` |
+| `Access\MembershipClock` (seit 4.6.2) | Beginn einer Mitgliedschaft über Wechsel, Lücken und Pausen hinweg: `beginFor()`, `forSubscription()`, `starts()`; Regeln in [CONTENT-ACCESS.md](CONTENT-ACCESS.md#beginn-und-tage-seit-462) |
+| `Access\MemberDigest` (seit 4.6.2) | Tägliche Nachricht über neu freie Inhalte: `isEnabled()`, `run($start)`, `reset()`, `token($userId)`, `userOfToken($token)`, `unsubscribe($userId)`; Ablauf in [CONTENT-ACCESS.md](CONTENT-ACCESS.md#nachricht-über-neu-freie-inhalte-seit-462) |
+| `Access\TrialService` (seit 4.6.2) | Testphase ohne Zahlungsmittel: `days($plan)`, `check($userId, $plans)` (Paket => '' oder Grund), `start($userId, $planId)`, `current($userId)`, `endOf($days)`, `extend($subscriptionId, $days)`, `runDaily()`. Ohne Testtage läuft keine Abfrage. Aufrufer prüfen CSRF und Recht ([PACKAGES.md](../admin/subscription/PACKAGES.md#testphase-seit-462)) |
+| `Access\PersonKey` (seit 4.6.2) | `forEmail($email)`: Prüfwert eines Postfachs für „einmal je Person“, HMAC mit dem Schlüssel der Installation. Personenbezogen, nicht ausgeben oder protokollieren. `sign($purpose, $value)` signiert mit demselben Schlüssel, etwa Abmeldelinks |
+| `Access\MembershipRuns` (seit 4.6.2) | Letzter Lauf der Testphasen und der Nachricht über neu freie Inhalte: `record()`, `all()`, `describe()`; für Cron-Status, Health-Check und den Alarm `membership.run_failed` |
+| `Retention\PersonKeyRetention` (seit 4.6.2) | Löschregel `membership.person_key`: `months()`, `releaseUser($userId)` beim Löschen eines Kontos, `prune()` ([MEMBERSHIP.md](../admin/subscription/MEMBERSHIP.md#daten-und-fristen)) |
 | `Content\Approval\ApprovalStages` (seit 4.5.1) | Freigabestufen je Inhaltstyp: `types()` und `isActive()` lesen nur die Option, `of()`, `save()` (Prüfung, Protokoll, Durchläufe in Blöcken), `warnings()` |
 | `Content\Approval\ApprovalRunService` (seit 4.5.1) | Freigabedurchläufe: `state()` für die Ansicht, `approve()`, `returnToAuthor()`, `emergency()` und `publishApproved()` unter der Speichersperre und nur für den gesehenen Stand, `submitTranslation()`/`withdrawTranslation()`, `afterEdit()` nach jeder Änderung (Bearbeiter festhalten, Neubeginn). Für Pakete `isApproved()`, `releaseRefusal()` und `forRelease()`. Plugins mit eigenen Schreibwegen rufen nach dem Schreiben `afterEdit($type, $id, $userId, $locale)` auf ([REVIEW.md](../admin/pages-posts/REVIEW.md#freigabestufen-seit-451)) |
 | `Content\Approval\ApprovalFingerprint`, `ApprovalSubject` (seit 4.5.1) | geprüfter Stand eines Inhalts, einer Arbeitsfassung oder einer unveröffentlichten Sprachfassung und sein Fingerabdruck |

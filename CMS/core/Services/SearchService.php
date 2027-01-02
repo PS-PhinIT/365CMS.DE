@@ -431,7 +431,7 @@ final class SearchService
             'SELECT id, ' . EnglishTextReader::columns($type, '', ['title', 'excerpt', 'slug', 'content']) . ContentAccess::columnsSql('', $type)
             . " FROM {$table} WHERE id IN (" . implode(', ', $ids) . ') AND (NOT COALESCE((' . ContentAccess::fullTextSql('', $type) . "), 0) OR {$ruled})"
         ) ?: [];
-        $other = array_flip(['id', 'access_rule_id', 'category_id', 'author_id', 'status', ContentAccess::KEY_STATE, ContentAccess::KEY_RULE]);
+        $other = array_flip(['id', 'category_id', 'author_id', 'status', ...ContentAccess::INTERNAL_KEYS]);
         $words = SiteSearchService::parseQuery($query)['words'];
         $remove = array_fill_keys(array_map(static fn (object $row): int => (int) $row->id, $rows), true);
         foreach (ContentAccess::redactRows($rows, $type) as $row) {

@@ -101,6 +101,16 @@ final class AccessSummary
         };
     }
 
+    /** Name einer Angabe samt Zeitangabe: „Nur Premium, ab Tag 7, für 30 Tage“ (4.6.2). `false` = Regel bleibt, null = Zeitangabe bleibt. */
+    public static function changeLabel(int|null|false $ruleId, ?AccessSchedule $schedule): string
+    {
+        $time = $schedule === null ? '' : $schedule->label();
+
+        return $ruleId === false
+            ? ($time !== '' ? $time : AccessText::get('schedule.none'))
+            : self::optionLabel($ruleId) . ($time !== '' ? ', ' . $time : '');
+    }
+
     /**
      * Formularwert lesen: '' = erbt (null), '0' = öffentlich, sonst die Nummer.
      *
@@ -123,8 +133,8 @@ final class AccessSummary
      * Wirksame Regel je Zeile für das Statusfeld; Öffentliches fehlt. Ohne Regeln keine Abfrage.
      *
      * @param string $type `post`, `page` oder Schlüssel eines Inhaltstyps
-     * @param iterable<array<string, mixed>|object> $rows mit `id`, `access_rule_id`, `category_id` und `slug`
-     * @return array<int, string> Nummer => „Zugriff: Nur Premium“
+     * @param iterable<array<string, mixed>|object> $rows mit `id`, `category_id`, `slug` und den Spalten aus listColumn()
+     * @return array<int, string> Nummer => „Zugriff: Nur Premium, ab Tag 7“
      */
     public static function listLabels(string $type, iterable $rows): array
     {
@@ -136,17 +146,22 @@ final class AccessSummary
             $row = (array) $row;
             $origin = AccessChange::origin($type, $row);
             if ((int) $origin['rule'] > 0 || $origin['source'] === 'unavailable') {
-                $labels[(int) $row['id']] = AccessText::get('list.status', ['rule' => (int) $origin['rule'] > 0 ? self::optionLabel((int) $origin['rule']) : AccessText::get('option.gone')]);
+                $labels[(int) $row['id']] = AccessText::get('list.status', ['rule' => (int) $origin['rule'] > 0 ? self::changeLabel((int) $origin['rule'], AccessSchedule::ofRow($row)) : AccessText::get('option.gone')]);
             }
         }
 
         return $labels;
     }
 
-    /** Spalte für listLabels(), leer ohne Regeln oder ohne die Spalte. @param string $alias Alias der Tabelle */
+    /** Spalten für listLabels(), leer ohne Regeln oder ohne die Spalte. @param string $alias Alias der Tabelle */
     public static function listColumn(string $alias, string $type): string
     {
-        return RuleFlags::hasAccessRules() && AccessRuleRepository::getInstance()->hasColumn($type) ? ", {$alias}.access_rule_id" : '';
+        $repository = AccessRuleRepository::getInstance();
+        if (!RuleFlags::hasAccessRules() || !$repository->hasColumn($type)) {
+            return '';
+        }
+
+        return ", {$alias}.access_rule_id" . ($repository->hasSchedule($type) ? ", {$alias}." . AccessSchedule::AFTER . ", {$alias}." . AccessSchedule::FOR : '');
     }
 
     /** @return array<array-key, string> Auswahl des Filters; leer ohne Regeln, dann gibt es ihn nicht */

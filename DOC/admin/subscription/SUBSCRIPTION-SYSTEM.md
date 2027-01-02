@@ -17,7 +17,7 @@ Resolution order of a user's plan: active direct subscription → plan of an act
 |---|---|
 | Laufzeit-API | `CMS/core/SubscriptionManager.php` |
 | Pakete | `cms_subscription_plans` ([PACKAGES.md](PACKAGES.md)) |
-| Abos der Benutzer | `cms_user_subscriptions` (`status`: `active`, `cancelled`, `expired`, `trial`, `suspended`; `billing_cycle`: `monthly`, `yearly`, `lifetime`; `start_date`, `end_date`, `next_billing_date`, `cancelled_at`) |
+| Abos der Benutzer | `cms_user_subscriptions` (`status`: `active`, `cancelled`, `expired`, `trial`, `suspended`; `billing_cycle`: `monthly`, `yearly`, `lifetime`; `start_date`, `end_date`, `next_billing_date`, `cancelled_at`, seit 4.6.2 `access_since` und `paused_at`) |
 | Ressourcen-Nutzung | `cms_subscription_usage` |
 | Gruppen-Pakete | `cms_user_groups.plan_id` ([../users-groups/GROUPS.md](../users-groups/GROUPS.md)) |
 | Bestellungen | `cms_orders` ([ORDERS.md](ORDERS.md)) |
@@ -33,6 +33,8 @@ Resolution order of a user's plan: active direct subscription → plan of an act
 | Bestellungen & Upgrades | `subscription_ordering_enabled` | an | Checkout `/orders.php` erlaubt |
 | Öffentliche Preise | `subscription_public_pricing_enabled` | an | Paketübersicht für Besucher |
 | Standardpaket | `subscription_default_plan_id` | 0 (keins) | Wird neuen Benutzern zugewiesen (`assignConfiguredDefaultPlan()`) |
+| Beim Paketwechsel neu beginnen | `subscription_clock_restart_on_change` | aus | Seit 4.6.2: Jeder Wechsel in ein anderes Paket beginnt für Inhalte mit Wartezeit wieder bei Tag 0. Frühere Wechsel ändern sich nicht |
+| Mitglieder täglich über neu freie Inhalte benachrichtigen | `member_contents_digest` | aus | Seit 4.6.2: höchstens eine Nachricht je Person und Tag, von Mitgliedern abbestellbar. E-Mails brauchen die Mail-Warteschlange und den Cron ([CONTENT-ACCESS.md](../../core/CONTENT-ACCESS.md#nachricht-über-neu-freie-inhalte-seit-462)) |
 | Hinweis bei deaktivierter Aboverwaltung | `subscription_disabled_notice` | „Die Aboverwaltung ist derzeit deaktiviert. Es gelten aktuell keine Limits.“ | erscheint, wenn ein Mitglied bei abgeschalteter Aboverwaltung `/member/subscription` öffnet |
 
 Diese Schalter sind die *Legacy-Settings* der gleichnamigen Core-Module. Der Modul-Manager (`/admin/modules`) zeigt denselben Zustand; ein Modul ist nur aktiv, wenn auch seine Abhängigkeit `subscriptions` aktiv ist.
@@ -54,12 +56,16 @@ Diese Schalter sind die *Legacy-Settings* der gleichnamigen Core-Module. Der Mod
 
 | Methode | Zweck |
 |---|---|
-| `getUserSubscription(int $userId)` | Aktives Paket ermitteln: direktes Abo (`active`, `end_date` leer oder in der Zukunft; Vergleich in der PHP-/Datenbank-Ortszeit) → Paket einer aktiven Gruppe (teuerstes zuerst) → kostenloses Paket (aktiv, beide Preise 0; zuerst der Slug `free`, sonst nach Sortierung) → `null` |
+| `getUserSubscription(int $userId)` | Aktives Paket ermitteln: direktes Abo (`active` oder seit 4.6.2 `trial`, `end_date` leer, in der Zukunft oder in der Kulanzzeit eines Anbieter-Abos; Vergleich in der PHP-/Datenbank-Ortszeit). Bei mehreren gilt bezahlt vor Testphase vor Preis 0; ein mindestens gleich teures Paket über eine Gruppe geht der Testphase vor → Paket einer aktiven Gruppe (teuerstes zuerst) → kostenloses Paket (aktiv, beide Preise 0; zuerst der Slug `free`, sonst nach Sortierung) → `null` |
 | `isLimitEnforcementEnabled()` | Modul `subscription_limits` aktiv? |
 | `canAccessPlugin($userId, $slug)` | Prüft `plugin_<slug>` des Pakets (z. B. `plugin_events`); ohne Limitdurchsetzung immer `true` |
 | `checkLimit($userId, $resource)` | Liest `limit_<resource>` des Pakets (`experts`, `companies`, `events`, `speakers`, `storage_mb`) und vergleicht mit der aktuellen Nutzung: `-1` = unbegrenzt, `0` = gesperrt, sonst `Nutzung < Limit` |
 | `getCurrentUsage()` / `updateUsage()` | Zähler in `cms_subscription_usage` lesen/schreiben |
-| `assignSubscription($userId, $planId, $cycle)` | Neues aktives Abo, bisheriges wird `cancelled`. Monats- und Jahresabos bleiben seit 4.3.0 am Monatsende (31.01. → 28.02. bzw. 29.02. statt 03.03.) |
+| `assignSubscription($userId, $planId, $cycle)` | Neues aktives Abo, bisheriges wird `cancelled`, seit 4.6.2 auch eine Testphase und ein pausiertes Abo. Monats- und Jahresabos bleiben seit 4.3.0 am Monatsende (31.01. → 28.02. bzw. 29.02. statt 03.03.) |
+| `pauseSubscription($id)`, `resumeSubscription($id)` | Abo pausieren und fortsetzen (4.6.2): In der Pause gibt es keinen Zugang, danach verschieben sich Beginn und Ende um ihre Dauer. Abos mit Abbuchung beim Anbieter und Testphasen lassen sich nicht pausieren; die Antwort nennt den Grund |
+| `pausedSubscription($userId)` | Pausiertes Abo eines Kontos für die Anzeige, sonst `null` (4.6.2); nach `getUserSubscription()` ohne weitere Abfrage |
+| `changeBegin($id, $date, $expected)` | Beginn der Mitgliedschaft auf einen Tag setzen (4.6.2), löst `cms_subscription_begin_changed` aus ([CONTENT-ACCESS.md](../../core/CONTENT-ACCESS.md#beginn-und-tage-seit-462)) |
+| `CMS\Services\Access\TrialService` | Testphase ohne Zahlungsmittel (4.6.2): eigene Zeile mit `status` = `trial` und `end_date`, daneben läuft ein Gratispaket weiter. Beginn, Verlängern und Tageslauf stehen dort, nicht in `assignSubscription()` ([PACKAGES.md](PACKAGES.md#testphase-seit-462)) |
 | `assignConfiguredDefaultPlan($userId)` | Standardpaket zuweisen |
 | `getRenewalSettings()`, `getSubscriptionRenewalNotice()`, `getRenewalOverview()` | Verlängerungs- und Ablaufhinweise (Kulanzzeit, Erinnerung vor Ablauf) |
 | `getAllPlans()`, `getPlan()`, `seedDefaultPlans()` | Paketverwaltung |

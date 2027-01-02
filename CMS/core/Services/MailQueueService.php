@@ -37,7 +37,7 @@ class MailQueueService
      * der Community. Verglichen wird der Teil vor dem Doppelpunkt: Newsletter und Feed-Abo hängen die Nummer der Versandzeile
      * bzw. des Kontos an, damit eine Abmeldung die noch wartenden Mails verwerfen kann (4.4.6, `discardPending()`).
      */
-    public const BULK_SOURCES = ['newsletter', 'cms-feed-digest', 'community'];
+    public const BULK_SOURCES = ['newsletter', 'cms-feed-digest', 'community', 'member-contents'];
 
     /**
      * Release-Prüfung 4.1.0 (PERF, batch:0): Standardfrist für erledigte Jobs (versendet oder endgültig

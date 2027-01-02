@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | CMSFILESTRUCTUR
-> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable | **Schema:** v37
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable | **Schema:** v38
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -49,20 +49,20 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 
 | Area / Bereich | Files / Dateien |
 |---|---:|
-| `CMS/admin/` | 551 |
-| `CMS/assets/` | 2878 (mostly bundled libraries; 90 of them generated `.min` files and the admin icon subset) |
-| `CMS/core/` | 940 |
+| `CMS/admin/` | 552 |
+| `CMS/assets/` | 2880 (mostly bundled libraries; 91 of them generated `.min` files and the admin icon subset) |
+| `CMS/core/` | 952 |
 | `CMS/themes/` | 39 |
-| `CMS/member/` | 18 |
+| `CMS/member/` | 19 |
 | `CMS/plugins/` | 16 |
-| `CMS/includes/` | 15 |
+| `CMS/includes/` | 16 |
 | `CMS/install/` | 11 |
 | `CMS/config/` | 3 |
 | `CMS/lang/` | 2 |
-| `CMS/views/` | 33 |
+| `CMS/views/` | 37 |
 | `CMS/licenses/` | 17 |
 | `CMS/assets/css/` | 47 stylesheets |
-| `CMS/assets/js/` | 80 scripts + 37 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
+| `CMS/assets/js/` | 81 scripts + 37 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
 
 Minified companions / Minifizierte Begleiter (since/seit 4.3.6): next to every own admin source matching `css/admin*.css`, `css/editor-ui.css`, `js/admin*.js`, `js/editor-*.js` and `js/editor-blocks/*.js` lies a generated `*.min.css` or `*.min.js` (`CMS\Services\AdminAssetMinifier`). They are not counted or listed above; `cms_asset_url()` serves them while they match their source. / Neben jeder eigenen Admin-Quelle aus diesen Mustern liegt eine erzeugte Datei `*.min.css` bzw. `*.min.js`; sie sind oben nicht gezählt und nicht einzeln genannt. Icon subset / Icon-Teilmenge: `tabler-icons/tabler-icons.admin.css` holds only the Tabler icon classes named in the code (`CMS\Services\AdminIconSubset`); generated together with the minified files. / enthält nur die im Code genannten Tabler-Icon-Klassen und wird mit den minifizierten Dateien erzeugt.
 
@@ -160,7 +160,7 @@ Root-Klassen in `CMS/core/`:
 - `PlainText.php`
 - `PluginManager.php`
 - `Router.php`
-- `SchemaManager.php` (`SCHEMA_VERSION = 'v37'` seit 4.6.1, v36 seit 4.6.0, v35 seit 4.5.4, v34 seit 4.5.3, v33 seit 4.5.2, v32 seit 4.5.1, v31 seit 4.5.0, v30 seit 4.4.0, v29 seit 4.3.6; `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`, `FEATURE_TABLES_V29`, `FEATURE_TABLES_V30`, `FEATURE_TABLES_V31`, `FEATURE_TABLES_V32`, `FEATURE_TABLES_V33`, `FEATURE_TABLES_V34`, `FEATURE_TABLES_V35`, `FEATURE_TABLES_V37`)
+- `SchemaManager.php` (`SCHEMA_VERSION = 'v38'` seit 4.6.2, v37 seit 4.6.1, v36 seit 4.6.0, v35 seit 4.5.4, v34 seit 4.5.3, v33 seit 4.5.2, v32 seit 4.5.1, v31 seit 4.5.0, v30 seit 4.4.0, v29 seit 4.3.6; `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`, `FEATURE_TABLES_V29`, `FEATURE_TABLES_V30`, `FEATURE_TABLES_V31`, `FEATURE_TABLES_V32`, `FEATURE_TABLES_V33`, `FEATURE_TABLES_V34`, `FEATURE_TABLES_V35`, `FEATURE_TABLES_V37`, `FEATURE_TABLES_V38`)
 - `Security.php`
 - `Slug.php`
 - `SubscriptionManager.php`
@@ -201,16 +201,16 @@ Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 - `Services/Content/`, `ContentStatus.php` (status values incl. `pending`), `ContentWorkflow.php` (four-eyes review, preview links / Vier-Augen-Prinzip, Vorschau-Links), `EditLockService.php` (edit lock and conflict check / Bearbeitungssperre und Konfliktprüfung), `EditVersionGuard.php` (conflict check for other editors / Konfliktprüfung der übrigen Editoren), `ContentLock.php` (save lock per item / Speichersperre je Inhalt), `ChangeSource.php` (source of a change / Quelle einer Änderung), `Drafts/` (working copies of published content / Arbeitsfassungen veröffentlichter Inhalte), `Approval/PublishGate.php` (who may change the published version / wer die öffentliche Fassung ändern darf), `Approval/ApprovalStages.php`, `ApprovalRunService.php`, `ApprovalSubject.php`, `ApprovalFingerprint.php`, `ApprovalSettings.php`, `ApprovalInbox.php`, `ContentReviews.php` (approval stages and the page approvals and tasks, 4.5.1 / Freigabestufen und Arbeitsseite „Freigaben und Aufgaben“), `Notes/` (notes and tasks, 4.5.1 / Notizen und Aufgaben), `CollaborationData.php` (cleanup of notes, approval runs and releases, 4.5.1 / Aufräumen), `Releases/` (publish several items together, 4.5.1 / Release-Pakete), `Access/` (areas of a role, 4.6.1 / Bereiche einer Rolle), `Publication.php` (published and due, 4.6.1 / veröffentlicht und Termin erreicht), `PublicationClock.php` (clears caches at the next date, 4.6.1 / verwirft Zwischenspeicher zum Termin), `PostTags.php` (tags by name / Schlagwörter nach Namen), `LivePreviewService.php` (live preview in the editor / Live-Vorschau im Editor), `ContentExpiryService.php` (expiry and review reminders / Ablauf und Wiedervorlage), `HtmlNestingGuard.php` (linear nesting-depth check before HTML5 parsing / lineare Prüfung der Verschachtelungstiefe vor dem HTML5-Parser)
 - `Services/ReusableBlocks/`, `ReusableBlock.php`, `ReusableBlockService.php`, `ReusableBlockMediaExtractor.php` (EditorJS block templates / EditorJS Block Vorlagen)
 - `Services/Schema/`, `SchemaV29.php` (indexes and one-time data steps of schema v29, deferred to the database update on large tables / Indizes und Datenübernahmen von Schema v29, 4.3.6), `CallSiteLog.php` (locations reported by the watchers / Fundstellen der Wächter, 4.6.1); `Services/VisitorKey.php` (keyed hash instead of the PHP session ID in statistics tables / Besucherschlüssel statt Sitzungskennung, 4.3.6)
-- `Services/Alerts/`, `AlertSchema.php (schema v28 step `capabilities_v28` / einmaliger Schritt von Schema v28, 4.3.0), `AlertService.php` (raise, resolve, acknowledge, flushSuppressed, openAlerts / Alarmdienst mit Entprellung und Mail-Budget), `Alert.php`, `AlertOutcome.php`, `AlertDelivery.php`, `AlertChannel.php` (Kanal-Schnittstelle), `AlertSettings.php` (Cooldowns, Mindestschwere, Budget), `AlertAdmin.php` (logic of the alerts admin page / Logik der Seite *Website-Zustand → Alarme*), `AlertTypes.php` (plugin alert types from `cms_alert_types` / Plugin-Alarmtypen); `Channels/AdminNoticeChannel.php`, `Channels/WebhookChannel.php` (`alert.raised`), `Channels/MailChannel.php` (Zustellwege / Kanäle); `Sources/EventSources.php` (alert sources from cron, backup, offsite, update, schema and webhook hooks / Quellen mit Ereignis); `Sources/AlertCheck.php` (checker interface / Schnittstelle der Prüfer), `Sources/AlertChecks.php` (runs all checkers hourly and for `alerts:check` / Läufer der Prüfer), `Sources/CronStaleCheck.php`, `Sources/BackupStaleCheck.php`, `Sources/MailQueueCheck.php`, `Sources/DiskSpaceCheck.php`, `Sources/SchemaPendingCheck.php`, `Sources/ApprovalOverdueCheck.php` (since 4.5.1, `content.approval_overdue` / seit 4.5.1), `Sources/LockOverdueCheck.php` (since 4.3.3, `ops.lock_overdue:<name>` / seit 4.3.3) (state checkers / Prüfer)
+- `Services/Alerts/`, `AlertSchema.php (schema v28 step `capabilities_v28` / einmaliger Schritt von Schema v28, 4.3.0), `AlertService.php` (raise, resolve, acknowledge, flushSuppressed, openAlerts / Alarmdienst mit Entprellung und Mail-Budget), `Alert.php`, `AlertOutcome.php`, `AlertDelivery.php`, `AlertChannel.php` (Kanal-Schnittstelle), `AlertSettings.php` (Cooldowns, Mindestschwere, Budget), `AlertAdmin.php` (logic of the alerts admin page / Logik der Seite *Website-Zustand → Alarme*), `AlertTypes.php` (plugin alert types from `cms_alert_types` / Plugin-Alarmtypen); `Channels/AdminNoticeChannel.php`, `Channels/WebhookChannel.php` (`alert.raised`), `Channels/MailChannel.php` (Zustellwege / Kanäle); `Sources/EventSources.php` (alert sources from cron, backup, offsite, update, schema and webhook hooks / Quellen mit Ereignis); `Sources/AlertCheck.php` (checker interface / Schnittstelle der Prüfer), `Sources/AlertChecks.php` (runs all checkers hourly and for `alerts:check` / Läufer der Prüfer), `Sources/CronStaleCheck.php`, `Sources/BackupStaleCheck.php`, `Sources/MailQueueCheck.php`, `Sources/DiskSpaceCheck.php`, `Sources/SchemaPendingCheck.php`, `Sources/ApprovalOverdueCheck.php` (since 4.5.1, `content.approval_overdue` / seit 4.5.1), `Sources/MembershipRunCheck.php` (since 4.6.2, `membership.run_failed` / seit 4.6.2), `Sources/LockOverdueCheck.php` (since 4.3.3, `ops.lock_overdue:<name>` / seit 4.3.3) (state checkers / Prüfer)
 - `Services/Backup/`, `BackupScheduleService.php` (4.4.0: scheduled backups / Zeitplan der Sicherungen), `OffsiteBackupService.php`, `S3Client.php`, `S3Config.php`, `SigV4Signer.php` (S3-compatible offsite backups / S3-kompatible Offsite-Backups)
-- `Services/Access/`, access rules for content (4.6.1) / Zugriffsregeln für Inhalte (4.6.1): `ContentAccess.php` (decision, SQL, redaction, blocks / Urteil, SQL, Schwärzen, Blöcke), `AccessDecision.php`, `AccessRule.php`, `AccessRuleRepository.php`, `AccessNotice.php`, `AccessText.php`, `AccessChange.php` (who may loosen / wer lockern darf), `AccessEditor.php` (card in the editors / Karte in den Editoren), `AccessImpact.php` (affected content / betroffene Inhalte), `AccessSummary.php`, `AccessBulk.php`, `AccessRefused.php`, `BlockRules.php` (block rules when writing / Blockregeln beim Schreiben), `AccessPreview.php` (preview as guest or with access / Vorschau als Gast oder mit Zugang), `AccessExchange.php` (export and import / Export und Import), `ContentColumnWatch.php` (themes and plugins that bypass rules / Themes und Plugins, die Regeln umgehen), `Membership.php`, `MembershipTerm.php`; see / siehe [core/CONTENT-ACCESS.md](core/CONTENT-ACCESS.md)
+- `Services/Access/`, access rules for content (4.6.1) / Zugriffsregeln für Inhalte (4.6.1): `ContentAccess.php` (decision, SQL, redaction, blocks / Urteil, SQL, Schwärzen, Blöcke), `AccessDecision.php`, `AccessRule.php`, `AccessRuleRepository.php`, `AccessNotice.php`, `AccessText.php`, `AccessChange.php` (who may loosen / wer lockern darf), `AccessEditor.php` (card in the editors / Karte in den Editoren), `AccessImpact.php` (affected content / betroffene Inhalte), `AccessSummary.php`, `AccessBulk.php`, `AccessRefused.php`, `BlockRules.php` (block rules when writing / Blockregeln beim Schreiben), `AccessPreview.php` (preview as guest or with access / Vorschau als Gast oder mit Zugang), `AccessExchange.php` (export and import / Export und Import), `ContentColumnWatch.php` (themes and plugins that bypass rules / Themes und Plugins, die Regeln umgehen), `Membership.php`, `MembershipTerm.php`, `MembershipClock.php` (start of a membership / Beginn der Mitgliedschaft, 4.6.2), `AccessSchedule.php` (free from day X for Y days / frei ab Tag X für Y Tage, 4.6.2), `MemberContents.php` ("Deine Inhalte" in the member area / im Mitgliederbereich, 4.6.2), `MemberDigest.php` (daily message about newly available content / tägliche Nachricht über neu freie Inhalte, 4.6.2), `TrialService.php`, `PersonKey.php` (trial without payment details, once per person / Testphase ohne Zahlungsmittel, einmal je Person, 4.6.2), `MembershipRuns.php` (last runs for cron status and alert / letzte Läufe für Cron-Status und Alarm, 4.6.2); see / siehe [core/CONTENT-ACCESS.md](core/CONTENT-ACCESS.md)
 - `Services/Performance/`: `CriticalCssReducer.php`, `CriticalCssService.php` (4.4.0: critical CSS per theme and template / kritisches CSS je Theme und Vorlage)
 - `Services/WebServer/` (4.3.8): `WebServerConfigService.php` (check, repair, backup, live check / Prüfen, Beheben, Sicherung, Live-Prüfung), `HtaccessInspector.php`, `RewriteRuleSet.php`, `WebServerDetector.php`, `HosterCatalog.php`, `directives.php` (Apache directives by context / Apache-Direktiven nach Kontext), `templates/` (`.htaccess`, nginx, Caddy)
 - `Services/Webhooks/WebhookService.php`, outbound webhooks / ausgehende Webhooks
 - `Services/PublicApi/`, managed API (4.4.0) / verwaltete API (4.4.0): `ApiRegistry.php` (endpoints and schemas / Endpunkte und Schemas), `OpenApiDocument.php`, `ApiController.php` (dispatch and responses / Ablauf und Antworten), `ApiClientService.php` (integrations, secrets, limits / Integrationen, Geheimnisse, Limits), `ApiTokenService.php`, `ApiScopes.php`, `ApiContentSource.php` (visibility rule / Sichtbarkeitsregel), `ApiContentReader.php`, `ApiMediaReader.php`, `ApiClient.php`, `ApiPrincipal.php`, `ApiEndpoint.php`, `ApiParameter.php`, `ApiException.php`
 - `Services/Payments/`, `BillingCycle.php`, `PaymentService.php`, `PaymentSettings.php`, `PaymentGatewayInterface.php`, `AbstractGateway.php`, `StripeGateway.php`, `MollieGateway.php`, `UnpaidOrders.php`, `InvoiceService.php`, `InvoicePrivacy.php`, `InvoiceAlerts.php` (4.6.0)
 - `Services/Payments/EInvoice/`, e-invoices (4.6.0) / E-Rechnung (4.6.0): `EInvoicePolicy.php` (format / Format), `EInvoiceRules.php` (required data / Pflichtangaben), `EInvoiceProfile.php`, `EInvoiceCustomer.php`, `CountryCodes.php`, `CiiBuilder.php` (XML), `EInvoiceSetup.php` (setup and sample / Einrichtung und Muster); admin views / Ansichten: `admin/views/subscriptions/invoices-einvoice.php`, `invoices-form.php`, `invoices-files.php`
-- `Services/FeatureHooks/` additions, `BackupOffsiteHooks`, `ContentExpiryHooks`, `ContentWorkflowHooks`, `ReusableBlockHooks`, `WebhookHooks`, `PublicApiHooks` (managed API: retention and erasure / verwaltete API: Löschfrist und Kontolöschung, 4.4.0), `AlertHooks` (alert webhook event, admin notice and event sources / Webhook-Ereignis, Admin-Hinweis und Quellen der Alarme, 4.3.0), `CommunityHooks` (community listeners, module-gated / Community-Listener, hinter dem Modul-Gate), `PrivacyHooks` (privacy export files on erasure and daily pruning / Datenschutz-Exportdateien bei Löschung und im Tageslauf, 4.3.6)
+- `Services/FeatureHooks/` additions, `BackupOffsiteHooks`, `ContentExpiryHooks`, `ContentWorkflowHooks`, `ReusableBlockHooks`, `WebhookHooks`, `PublicApiHooks` (managed API: retention and erasure / verwaltete API: Löschfrist und Kontolöschung, 4.4.0), `AlertHooks` (alert webhook event, admin notice and event sources / Webhook-Ereignis, Admin-Hinweis und Quellen der Alarme, 4.3.0), `CommunityHooks` (community listeners, module-gated / Community-Listener, hinter dem Modul-Gate), `PrivacyHooks` (privacy export files on erasure and daily pruning / Datenschutz-Exportdateien bei Löschung und im Tageslauf, 4.3.6), `MemberDigestHooks` (cron and unsubscribe link of the content message / Cron und Abmeldelink der Nachricht über neu freie Inhalte, 4.6.2), `TrialHooks` (daily run and retention rule of trials / Tageslauf und Löschregel der Testphasen, 4.6.2)
 - `Services/Newsletter/` additions, `NewsletterConsentLog.php`, `NewsletterMemberService.php`; layouts / Layouts (4.5.1): `NewsletterLayouts.php`, `NewsletterMailLayout.php`, `NewsletterColors.php`; campaigns from posts / Kampagnen aus Beiträgen (4.5.1): `NewsletterDigest.php`, `NewsletterDigestPosts.php`, `NewsletterDigestRenderer.php`
 - `Services/Timeline/TimelineBlock.php` (Editor.js block / Block „Zeitleiste“, 4.2.21) and/und `Services/Incident/IncidentBlock.php` (Block „Vorfallsanzeige“, 4.2.23): sanitizer and renderer, registered by / registriert über `FeatureHooks/TimelineHooks` and/und `FeatureHooks/IncidentHooks`
 - `Services/Legal/`: `AccessibilityStatementService.php`, `LegalPageLinks.php`, `LegalTextContent.php` (legal texts as Editor.js content / Rechtstexte als Editor.js-Inhalt, 4.2.17)
@@ -218,7 +218,7 @@ Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 Admin-Menü und Erweiterungspunkte / Admin menu and extension points:
 
 - `Services/AdminMenu/`, admin sidebar with profiles / Admin-Sidebar mit Profilen: `AdminMenuItem`, `AdminMenuService`, `BadgeProvider`, `CoreCatalog`, `LayoutRepository`, `LayoutValidator`, `MenuBuilder`, `MenuRegistry`, `ProfileLayouts` (see / siehe [admin/ADMIN-MENU.md](admin/ADMIN-MENU.md))
-- `Services/FeatureHooks/Registry.php`, `Services/PluginMigration/PluginMigrator.php`, `Services/Retention/RetentionRule.php`, `Services/EditorJs/EditorJsBlockRegistry.php`, `Services/EditorJs/EditorJsBlockFacts.php` (4.5.0: link targets, addresses and templates in version comparisons / Linkziele, Adressen und Vorlagen im Versionsvergleich), `Services/ContentTypes/ContentTypeRegistry.php` (+ provider interfaces and value objects / Provider-Schnittstellen und Wertobjekte), shared extension points / gemeinsame Erweiterungspunkte
+- `Services/FeatureHooks/Registry.php`, `Services/PluginMigration/PluginMigrator.php`, `Services/Retention/RetentionRule.php`, `Services/Retention/PersonKeyRetention.php` (trials of deleted accounts / Testphasen gelöschter Konten, 4.6.2), `Services/EditorJs/EditorJsBlockRegistry.php`, `Services/EditorJs/EditorJsBlockFacts.php` (4.5.0: link targets, addresses and templates in version comparisons / Linkziele, Adressen und Vorlagen im Versionsvergleich), `Services/ContentTypes/ContentTypeRegistry.php` (+ provider interfaces and value objects / Provider-Schnittstellen und Wertobjekte), shared extension points / gemeinsame Erweiterungspunkte
 
 ---
 
@@ -233,6 +233,7 @@ Admin-Menü und Erweiterungspunkte / Admin menu and extension points:
 - `includes/functions/content-access.php`
 - `includes/functions/escaping.php`
 - `includes/functions/mail.php`
+- `includes/functions/membership.php`
 - `includes/functions/options-runtime.php`
 - `includes/functions/plugin-public-i18n.php`
 - `includes/functions/redirects-auth.php`
@@ -266,6 +267,7 @@ Admin-Menü und Erweiterungspunkte / Admin menu and extension points:
 
 ## member
 
+- `member/contents.php`
 - `member/dashboard.php`
 - `member/favorites.php`
 - `member/invoices.php`
@@ -417,6 +419,7 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `admin-bulk.js`
 - `admin-comments.js`
 - `admin-community-structure.js`
+- `admin-content-access.js` (example for the schedule in the card "Zugriff" / Beispiel zur Zeitangabe in der Karte „Zugriff“, 4.6.2)
 - `admin-content-editor.js`
 - `admin-content-exchange.js`
 - `admin-cookie-manager.js`
@@ -513,7 +516,7 @@ These folders were **not** found under `CMS/assets/` (older docs mentioned them)
 
 **English**
 
-`CMS/admin/` contains 551 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
+`CMS/admin/` contains 552 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
 
 Module directories: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 
@@ -521,7 +524,7 @@ Entry examples that match public admin routes include `index.php`, `pages.php`, 
 
 **Deutsch**
 
-`CMS/admin/` enthält 551 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
+`CMS/admin/` enthält 552 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
 
 Modulverzeichnisse: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 

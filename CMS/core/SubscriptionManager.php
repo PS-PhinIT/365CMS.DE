@@ -177,10 +177,36 @@ class SubscriptionManager
                 UNIQUE KEY unique_user_resource (user_id, resource_type)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
+
+        // 4.6.2: Spalten von v38, falls die Tabellen erst hier entstanden sind. Große Tabellen warten auf das Datenbank-Update.
+        try {
+            foreach (Services\Schema\SchemaV38::migrate($this->db, false) as $element => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log('SubscriptionManager: ' . $element . ' ' . $outcome);
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('SubscriptionManager: Schema v38 nicht ergänzt: ' . $e->getMessage());
+        }
     }
     
     /**
-     * Holt aktives Abo eines Benutzers
+     * Gelesene Abos verwerfen (4.6.2), nach Schreibzugriffen über {@see Services\Access\Membership::flush()}.
+     *
+     * @internal
+     */
+    public static function forgetSubscriptions(): void
+    {
+        if (self::$instance !== null) {
+            self::$instance->cache = array_filter(self::$instance->cache, static fn (string $key): bool => !str_starts_with($key, 'user_subscription_'), ARRAY_FILTER_USE_KEY);
+        }
+    }
+
+    /**
+     * Abo mit Zugang eines Benutzers, sonst Paket der Gruppe, sonst Gratispaket.
+     *
+     * Seit 4.6.2 zählt auch eine Testphase (B46-11). Sie geht einem Paket zum Preis 0 vor, ein bezahltes Abo geht ihr vor (K462-04); ein
+     * gleich teures oder teureres Paket über eine Gruppe ebenso. Ein pausiertes Abo (`suspended`) gibt keinen Zugang.
      */
     public function getUserSubscription(int $userId): ?object
     {
@@ -193,8 +219,9 @@ class SubscriptionManager
         // Release-Prüfung 4.1.0 (FUN-410-28): Ein Abo mit wiederkehrender Zahlung beim Anbieter (nicht gekündigt) behält
         // den Zugang bis zu `grace_period_days` über das Laufzeitende hinaus, bis die Verlängerung eintrifft.
         // Gekündigte, erstattete und manuell bzw. per Rechnung bezahlte Abos enden mit `end_date`.
-        // 4.6.1: Dieselbe Bedingung lesen Downloads und Zugriffsregeln (B46-07).
-        $running = Services\Access\Membership::runningSql('us', $this->getIntSetting('grace_period_days', 3, 0, 365));
+        // 4.6.1: Dieselbe Bedingung lesen Downloads und Zugriffsregeln (B46-07), seit 4.6.2 samt Status.
+        $access = Services\Access\Membership::accessSql('us', $this->getIntSetting('grace_period_days', 3, 0, 365));
+        $rank = Services\Access\Membership::rankSql('us', 'sp');
         $stmt = $this->db->prepare("
             SELECT us.*, sp.*,
                    us.id as subscription_id,
@@ -202,18 +229,27 @@ class SubscriptionManager
             FROM {$this->db->prefix()}user_subscriptions us
             JOIN {$this->db->prefix()}subscription_plans sp ON us.plan_id = sp.id
             WHERE us.user_id = ?
-              AND us.status = 'active'
-              AND {$running}
-            ORDER BY us.created_at DESC
+              AND ({$access} OR us.status = 'suspended')
+            ORDER BY {$access} DESC, {$rank} DESC, us.created_at DESC, us.id DESC
             LIMIT 1
         ");
         
         $stmt->execute([$userId]);
         $subscription = $stmt->fetch();
+        // Ein pausiertes Abo gibt keinen Zugang; gemerkt nur für pausedSubscription().
+        $this->cache[$cacheKey . '_paused'] = $subscription && $subscription->status === 'suspended' ? $subscription : false;
+        if ($this->cache[$cacheKey . '_paused'] !== false) {
+            $subscription = false;
+        }
         
         // Fallback: Check Group Subscription
         if (!$subscription) {
             $subscription = $this->getUserGroupSubscription($userId);
+        } elseif ((string) ($subscription->status ?? '') === 'trial') {
+            $group = $this->getUserGroupSubscription($userId);
+            if ($group !== null && (float) $group->price_monthly >= (float) $subscription->price_monthly) {
+                $subscription = $group;
+            }
         }
         
         // Fallback: Free Plan
@@ -223,6 +259,20 @@ class SubscriptionManager
         
         $this->cache[$cacheKey] = $subscription ?: null;
         return $this->cache[$cacheKey];
+    }
+
+    /**
+     * Pausiertes Abo eines Benutzers samt Paket (4.6.2), solange kein anderes eigenes Abo Zugang gibt. Nach getUserSubscription() ohne
+     * weitere Abfrage.
+     */
+    public function pausedSubscription(int $userId): ?object
+    {
+        $key = 'user_subscription_' . $userId . '_paused';
+        if (!isset($this->cache[$key])) {
+            $this->getUserSubscription($userId);
+        }
+
+        return ($this->cache[$key] ?? false) ?: null;
     }
 
     /**
@@ -717,16 +767,27 @@ class SubscriptionManager
     }
     
     /**
-     * Weist Benutzer ein Abo zu
+     * Weist Benutzer ein Abo zu. Es ersetzt jedes laufende, seit 4.6.2 auch eine Testphase und ein pausiertes Abo; sonst liefe die
+     * Testphase neben dem gekauften Paket weiter, und ein Fortsetzen ergäbe zwei Abos. Die Uhr der Mitgliedschaft läuft weiter oder beginnt
+     * neu, siehe {@see Services\Access\MembershipClock}.
      */
     public function assignSubscription(int $userId, int $planId, string $billingCycle = 'monthly'): bool
     {
+        $startDate = date('Y-m-d H:i:s');
+        // Vor dem Beenden des alten Abos: Seine Karenz zählt als genutzte Zeit.
+        try {
+            $accessSince = $this->hasClock() ? Services\Access\MembershipClock::beginFor($userId, $planId, $startDate) : null;
+        } catch (\Throwable $e) {
+            $accessSince = null; // Bleibt leer und wird beim Lesen berechnet.
+            error_log('SubscriptionManager::assignSubscription() Beginn nicht ermittelt: ' . $e->getMessage());
+        }
+
         // Release-Prüfung 4.1.0 (FUN-410-21): Ein Tarifwechsel ersetzt das alte Abo. Dessen wiederkehrende Zahlung
         // beim Anbieter wird beendet, sonst würde das alte Paket weiter abgebucht (Doppelabbuchung).
         try {
             $keep = \CMS\Services\Payments\PaymentService::$assigningProviderSubscriptionId;
             $previous = $this->db->get_results(
-                "SELECT * FROM {$this->db->prefix()}user_subscriptions WHERE user_id = ? AND status = 'active' AND provider_subscription_id IS NOT NULL AND provider_subscription_id <> ''",
+                "SELECT * FROM {$this->db->prefix()}user_subscriptions WHERE user_id = ? AND status IN ('active', 'trial', 'suspended') AND provider_subscription_id IS NOT NULL AND provider_subscription_id <> ''",
                 [$userId]
             ) ?: [];
             foreach ($previous as $row) {
@@ -742,13 +803,17 @@ class SubscriptionManager
         }
 
         // Deaktiviere alte Abos
-        $this->db->update('user_subscriptions',
-            ['status' => 'cancelled', 'cancelled_at' => date('Y-m-d H:i:s')],
-            ['user_id' => $userId, 'status' => 'active']
-        );
+        $replaced = 0;
+        try {
+            $replaced = $this->db->execute(
+                "UPDATE {$this->db->prefix()}user_subscriptions SET status = 'cancelled', cancelled_at = ? WHERE user_id = ? AND status IN ('active', 'trial', 'suspended')",
+                [$startDate, $userId]
+            )->rowCount();
+        } catch (\Throwable $e) {
+            error_log('SubscriptionManager::assignSubscription() altes Abo nicht beendet: ' . $e->getMessage());
+        }
         
         // Erstelle neues Abo
-        $startDate = date('Y-m-d H:i:s');
         $endDate = null;
         $nextBilling = null;
         
@@ -767,27 +832,36 @@ class SubscriptionManager
             'start_date' => $startDate,
             'end_date' => $endDate,
             'next_billing_date' => $nextBilling
-        ]);
+        ] + ($accessSince !== null ? ['access_since' => $accessSince] : []));
         
         // Clear cache
         unset($this->cache['user_subscription_' . $userId]);
         
         Hooks::doAction('subscription_assigned', $userId, $planId);
-        
+
+        // 4.6.2: War das ersetzte Abo eine Testphase, ist sie damit abgeschlossen.
+        if ($replaced > 0 && $result > 0) {
+            try {
+                Services\Access\TrialService::getInstance()->closeAfterAssignment($userId, $planId);
+            } catch (\Throwable $e) {
+                error_log('SubscriptionManager::assignSubscription() Testphase nicht abgeschlossen: ' . $e::class);
+            }
+        }
+
         return $result > 0;
     }
 
     /**
-     * Aktives Abo sofort beenden (Bestellungen & Zuweisung, 4.4.4). Eine wiederkehrende Zahlung wird zuerst beim Anbieter
+     * Laufendes Abo sofort beenden (Bestellungen & Zuweisung, 4.4.4), seit 4.6.2 auch eine Testphase und ein pausiertes. Eine wiederkehrende Zahlung wird zuerst beim Anbieter
      * beendet; scheitert das, bleibt das Abo unverändert, sonst liefe die Abbuchung ohne Gegenleistung weiter.
      *
      * @return array{success: bool, error?: string, user_id?: int, plan_id?: int}
      */
     public function endSubscription(int $subscriptionId): array
     {
-        $row = $this->db->get_row("SELECT * FROM {$this->db->prefix()}user_subscriptions WHERE id = ? AND status = 'active'", [$subscriptionId]);
+        $row = $this->db->get_row("SELECT * FROM {$this->db->prefix()}user_subscriptions WHERE id = ? AND status IN ('active', 'trial', 'suspended')", [$subscriptionId]);
         if ($row === null) {
-            return ['success' => false, 'error' => 'Aktives Abo nicht gefunden.'];
+            return ['success' => false, 'error' => 'Laufendes Abo nicht gefunden.'];
         }
         $subscription = (array) $row;
         $result = \CMS\Services\Payments\PaymentService::getInstance()->cancelRecurring($subscription, false);
@@ -795,16 +869,154 @@ class SubscriptionManager
             return ['success' => false, 'error' => 'Die wiederkehrende Zahlung konnte beim Anbieter nicht beendet werden. Das Abo bleibt aktiv.'];
         }
         $now = date('Y-m-d H:i:s');
+        // `cancelled_at` ist das tatsächliche Ende (Uhr der Mitgliedschaft), auch wenn das Mitglied schon früher gekündigt hat.
         $this->db->execute(
             "UPDATE {$this->db->prefix()}user_subscriptions
-                SET status = 'cancelled', cancelled_at = COALESCE(cancelled_at, ?), end_date = ?, next_billing_date = NULL
-              WHERE id = ? AND status = 'active'",
-            [$now, $now, $subscriptionId]
+                SET status = 'cancelled', cancelled_at = ?, end_date = CASE WHEN end_date IS NULL OR end_date > ? THEN ? ELSE end_date END, next_billing_date = NULL
+              WHERE id = ? AND status IN ('active', 'trial', 'suspended')",
+            [$now, $now, $now, $subscriptionId]
         );
         unset($this->cache['user_subscription_' . (int) $subscription['user_id']]);
         Hooks::doAction('cms_subscription_ended', $subscriptionId, (int) $subscription['user_id']);
+        if ((string) $subscription['status'] === 'trial') {
+            try {
+                Services\Access\TrialService::getInstance()->closeAfterEnd($subscriptionId);
+            } catch (\Throwable $e) {
+                error_log('SubscriptionManager::endSubscription() Testphase nicht abgeschlossen: ' . $e::class);
+            }
+        }
 
         return ['success' => true, 'user_id' => (int) $subscription['user_id'], 'plan_id' => (int) $subscription['plan_id']];
+    }
+
+    /** Spalten für Beginn und Pause vorhanden (Schema v38)? Große Tabellen bekommen sie erst im Datenbank-Update. */
+    private function hasClock(): bool
+    {
+        return $this->db->columnExists($this->db->prefix() . 'user_subscriptions', 'paused_at');
+    }
+
+    /**
+     * Abo pausieren (4.6.2): kein Zugang, Laufzeit und Uhr der Mitgliedschaft stehen. Nur laufende Abos ohne Abbuchung beim
+     * Zahlungsanbieter; der bucht sonst weiter ab. Eine Testphase lässt sich nicht pausieren.
+     *
+     * @return array{success: bool, error?: string, user_id?: int, plan_id?: int}
+     */
+    public function pauseSubscription(int $subscriptionId): array
+    {
+        if (!$this->hasClock()) {
+            return ['success' => false, 'error' => 'Das Datenbank-Update steht noch aus. Danach lassen sich Abos pausieren.'];
+        }
+        $now = date('Y-m-d H:i:s');
+        $row = $this->db->get_row("SELECT * FROM {$this->db->prefix()}user_subscriptions WHERE id = ?", [$subscriptionId]);
+        $error = match (true) {
+            $row === null => 'Abo nicht gefunden.',
+            $row->status === 'suspended' => 'Das Abo ist schon pausiert.',
+            $row->status === 'trial' => 'Eine Testphase lässt sich nicht pausieren.',
+            (string) $row->provider_subscription_id !== '' => 'Dieses Abo bucht der Zahlungsanbieter ab. Es lässt sich nicht pausieren.',
+            $row->status !== 'active' || ($row->end_date !== null && $row->end_date <= $now) => 'Das Abo läuft nicht mehr.',
+            default => '',
+        };
+        if ($error !== '') {
+            return ['success' => false, 'error' => $error];
+        }
+        // Bedingt: Zwischen Lesen und Schreiben kann ein Abo beim Anbieter oder ein Wechsel dazukommen.
+        $done = $this->db->execute(
+            "UPDATE {$this->db->prefix()}user_subscriptions SET status = 'suspended', paused_at = ?, access_since = COALESCE(access_since, ?)
+              WHERE id = ? AND status = 'active' AND (provider_subscription_id IS NULL OR provider_subscription_id = '') AND (end_date IS NULL OR end_date > ?)",
+            [$now, Services\Access\MembershipClock::forSubscription((array) $row), $subscriptionId, $now]
+        )->rowCount() === 1;
+        if (!$done) {
+            return ['success' => false, 'error' => 'Das Abo wurde inzwischen geändert. Lade die Seite neu.'];
+        }
+        Hooks::doAction('cms_subscription_paused', $subscriptionId, (int) $row->user_id);
+
+        return ['success' => true, 'user_id' => (int) $row->user_id, 'plan_id' => (int) $row->plan_id];
+    }
+
+    /**
+     * Pausiertes Abo fortsetzen (4.6.2): Beginn, Ende und nächste Abrechnung verschieben sich um die Dauer der Pause. Bei einem Abo, das
+     * vor 4.6.2 auf `suspended` gesetzt wurde, ist die Dauer unbekannt; es läuft mit seinem alten Ende weiter.
+     *
+     * @return array{success: bool, error?: string, user_id?: int, plan_id?: int, end_date?: string|null}
+     */
+    public function resumeSubscription(int $subscriptionId): array
+    {
+        if (!$this->hasClock()) {
+            return ['success' => false, 'error' => 'Das Datenbank-Update steht noch aus. Danach lässt sich das Abo fortsetzen.'];
+        }
+        $now = date('Y-m-d H:i:s');
+        $row = $this->db->get_row("SELECT * FROM {$this->db->prefix()}user_subscriptions WHERE id = ? AND status = 'suspended'", [$subscriptionId]);
+        if ($row === null) {
+            return ['success' => false, 'error' => 'Das Abo ist nicht pausiert.'];
+        }
+        $paused = $row->paused_at;
+        $move = static fn (?string $value): ?string => $value === null || $paused === null ? $value : Services\Access\MembershipClock::move($value, $paused, $now);
+        $end = $move($row->end_date);
+        if ($end !== null && $end <= $now) {
+            return ['success' => false, 'error' => 'Die Laufzeit ist abgelaufen. Weise das Paket neu zu.'];
+        }
+        // `current_period_end` steht in UTC. Verschoben wird in Ortszeit, sonst wiche es nach einer Zeitumstellung vom Ende ab.
+        $period = $row->current_period_end;
+        if ($period !== null && $paused !== null) {
+            $utc = new \DateTimeZone('UTC');
+            $local = new \DateTimeZone(date_default_timezone_get());
+            $moved = $move((new \DateTimeImmutable($period, $utc))->setTimezone($local)->format('Y-m-d H:i:s'));
+            $period = (new \DateTimeImmutable($moved, $local))->setTimezone($utc)->format('Y-m-d H:i:s');
+        }
+        $done = $this->db->execute(
+            "UPDATE {$this->db->prefix()}user_subscriptions SET status = 'active', paused_at = NULL, access_since = ?, end_date = ?, next_billing_date = ?, current_period_end = ?
+              WHERE id = ? AND status = 'suspended' AND paused_at <=> ?",
+            [$move(Services\Access\MembershipClock::forSubscription((array) $row)), $end, $move($row->next_billing_date), $period, $subscriptionId, $paused]
+        )->rowCount() === 1;
+        if (!$done) {
+            return ['success' => false, 'error' => 'Das Abo wurde inzwischen geändert. Lade die Seite neu.'];
+        }
+        Hooks::doAction('cms_subscription_resumed', $subscriptionId, (int) $row->user_id);
+
+        return ['success' => true, 'user_id' => (int) $row->user_id, 'plan_id' => (int) $row->plan_id, 'end_date' => $end];
+    }
+
+    /**
+     * Beginn der Mitgliedschaft eines laufenden oder pausierten Abos ändern (4.6.2). Er zählt für Inhalte, die erst ab einem Tag frei sind;
+     * Laufzeit und Preis bleiben. Recht, Begründung und Protokoll sind Sache des Aufrufers.
+     *
+     * @param string $date neuer Beginn als `Y-m-d`, spätestens heute, in einer Pause spätestens deren Beginn
+     * @param string $expected bisher angezeigter Beginn als `Y-m-d` ('' = keiner); wurde er inzwischen geändert, bleibt alles, wie es ist
+     * @return array{success: bool, error?: string, user_id?: int, plan_id?: int, from?: string, to?: string}
+     */
+    public function changeBegin(int $subscriptionId, string $date, string $expected): array
+    {
+        if (!$this->hasClock()) {
+            return ['success' => false, 'error' => 'Das Datenbank-Update steht noch aus. Danach lässt sich der Beginn ändern.'];
+        }
+        $row = $this->db->get_row("SELECT * FROM {$this->db->prefix()}user_subscriptions WHERE id = ? AND status IN ('active', 'trial', 'suspended')", [$subscriptionId]);
+        if ($row === null) {
+            return ['success' => false, 'error' => 'Das Abo läuft nicht mehr.'];
+        }
+        $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        $latest = substr((string) ($row->paused_at ?? date('Y-m-d')), 0, 10);
+        if ($parsed === false || $parsed->format('Y-m-d') !== $date || $date < '1990-01-01') {
+            return ['success' => false, 'error' => 'Gib ein gültiges Datum an.'];
+        }
+        if ($date > $latest) {
+            return ['success' => false, 'error' => $row->paused_at !== null ? 'Der Beginn darf nicht nach dem Beginn der Pause liegen.' : 'Der Beginn darf nicht in der Zukunft liegen.'];
+        }
+        $from = substr((string) Services\Access\MembershipClock::forSubscription((array) $row), 0, 10);
+        if ($from !== $expected) {
+            return ['success' => false, 'error' => 'Der Beginn wurde inzwischen geändert. Lade die Seite neu.'];
+        }
+        if ($from === $date) {
+            return ['success' => false, 'error' => 'Das ist schon der Beginn.'];
+        }
+        if ($this->db->execute(
+            "UPDATE {$this->db->prefix()}user_subscriptions SET access_since = ? WHERE id = ? AND status = ? AND access_since <=> ? AND paused_at <=> ?",
+            [$date . ' 00:00:00', $subscriptionId, $row->status, $row->access_since, $row->paused_at]
+        )->rowCount() !== 1) {
+            return ['success' => false, 'error' => 'Das Abo wurde inzwischen geändert. Lade die Seite neu.'];
+        }
+        Hooks::doAction('cms_subscription_begin_changed', $subscriptionId, (int) $row->user_id, $date, $from);
+
+        return ['success' => true, 'user_id' => (int) $row->user_id, 'plan_id' => (int) $row->plan_id, 'from' => $from, 'to' => $date];
     }
 
     /**
@@ -830,7 +1042,7 @@ class SubscriptionManager
             ? $billingCycle
             : 'monthly';
 
-        $existing = $this->db->prepare("\n            SELECT id\n            FROM {$this->db->getPrefix()}user_subscriptions\n            WHERE user_id = ?\n              AND status IN ('active', 'trial')\n            LIMIT 1\n        ");
+        $existing = $this->db->prepare("\n            SELECT id\n            FROM {$this->db->getPrefix()}user_subscriptions\n            WHERE user_id = ?\n              AND status IN ('active', 'trial', 'suspended')\n            LIMIT 1\n        ");
         $existing->execute([$userId]);
 
         if ($existing->fetch()) {

@@ -72,7 +72,7 @@ final class MediaReferenceRewriter
         'upload_invitations', 'upload_submissions', 'upload_files',
         'downloads_sources', 'downloads_source_items', 'downloads_source_releases', 'downloads_source_runs',
         'admin_list_views', 'accessibility_checks', 'accessibility_findings', 'view_as_sessions', 'view_as_requests',
-        'role_content_rules', 'role_content_rule_categories', 'access_rules', 'access_rule_conditions',
+        'role_content_rules', 'role_content_rule_categories', 'access_rules', 'access_rule_conditions', 'trial_uses',
     ];
 
     private const IMAGE_NAME = '/[A-Za-z0-9._\-]+\.(?:jpe?g|png|gif|webp)(?![A-Za-z0-9])/i';

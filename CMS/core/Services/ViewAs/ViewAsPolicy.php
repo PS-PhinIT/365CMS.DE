@@ -30,7 +30,7 @@ final class ViewAsPolicy
     public const CAPABILITIES = ['read', 'edit_profile', 'view_content', 'pages.view', 'posts.view', 'media.view', 'comments.view', 'community.view', 'community.participate'];
 
     /** Offene Seiten des Mitgliederbereichs. Alles andere dort zeigt private Daten oder ändert etwas. */
-    public const MEMBER_PAGES = ['dashboard', 'favorites', 'subscription'];
+    public const MEMBER_PAGES = ['dashboard', 'contents', 'favorites', 'subscription'];
 
     public const SAFE_ROUTES_FILTER = 'cms_view_as_safe_routes';
 

@@ -72,8 +72,12 @@ class SchemaManager
      *
      * v37 (Release 4.6.1, nur hinzufügend): Tabellen FEATURE_TABLES_V37 (Bereiche der Rollen, Zugriffsregeln) und die Spalte
      * `access_rule_id` samt Index an Beiträgen, Seiten, Einträgen und Kategorien (Services\Schema\SchemaV37). Ab Werk gibt es keine Regeln.
+     *
+     * v38 (Release 4.6.2, nur hinzufügend): Tabelle FEATURE_TABLES_V38 (genutzte Testphasen), Zeitangabe an Beiträgen, Seiten und
+     * Einträgen, Beginn und Pause an Abos, Zuordnung des Pakets an Gruppen, Testtage an Paketen (Services\Schema\SchemaV38). Es werden
+     * keine Daten übernommen.
      */
-    public const SCHEMA_VERSION = 'v37';
+    public const SCHEMA_VERSION = 'v38';
 
     /**
      * Tabellen der Core-Funktionen seit v25 (Formulare, Downloads, Feed-Aggregator) in Abhängigkeitsreihenfolge.
@@ -204,6 +208,9 @@ class SchemaManager
     /** Schema v37 (4.6.1): Bereichsregeln der Rollen und Zugriffsregeln für Inhalte. @var list<string> */
     public const FEATURE_TABLES_V37 = ['role_content_rules', 'role_content_rule_categories', 'access_rules', 'access_rule_conditions'];
 
+    /** Schema v38 (4.6.2): eine Zeile je Person, die eine Testphase genutzt hat. @var list<string> */
+    public const FEATURE_TABLES_V38 = ['trial_uses'];
+
     /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
     public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions', 'downloads_items', 'kb_entries'];
 
@@ -220,15 +227,17 @@ class SchemaManager
     public const REQUIRED_COLUMNS = [
         'users' => ['password_changed_at'],
         'passkey_credentials' => ['user_verified'],
-        'posts' => ['title_en', 'content_updated_at', 'author_display_url', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'has_locale_de', 'has_locale_en', 'custom_fields_json', 'access_rule_id'],
-        'pages' => ['content_updated_at', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'custom_fields_json', 'access_rule_id'],
+        'posts' => ['title_en', 'content_updated_at', 'author_display_url', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'has_locale_de', 'has_locale_en', 'custom_fields_json', 'access_rule_id', 'access_after_days', 'access_for_days'],
+        'pages' => ['content_updated_at', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'custom_fields_json', 'access_rule_id', 'access_after_days', 'access_for_days'],
         'post_categories' => ['access_rule_id'],
         'kb_entries' => ['expires_at', 'review_due_at', 'custom_fields_json'],
         'downloads_items' => ['custom_fields_json', 'cover_texts_json', 'cover_source_url'],
         'invoices' => ['einvoice_format', 'einvoice_version', 'xml_path', 'xml_sha256'],
         'downloads_terms' => ['image_media'],
         'orders' => ['provider', 'provider_checkout_id', 'paid_at'],
-        'user_subscriptions' => ['provider', 'provider_subscription_id', 'current_period_end'],
+        'user_subscriptions' => ['provider', 'provider_subscription_id', 'current_period_end', 'access_since', 'paused_at'],
+        'user_groups' => ['plan_since'],
+        'subscription_plans' => ['trial_days'],
         'login_attempts' => ['action'],
         'notifications' => ['group_key', 'event_count'],
         'community_badges' => ['description_en'],
@@ -246,7 +255,7 @@ class SchemaManager
         'custom_field_groups' => ['id', 'name', 'slug', 'target_types_json', 'settings_json', 'sort_order', 'is_active', 'created_at', 'updated_at'],
         'custom_fields' => ['id', 'group_id', 'name', 'field_key', 'type', 'help_text', 'rules_json', 'options_json', 'settings_json', 'parent_id', 'sort_order', 'is_public', 'is_searchable', 'is_exportable', 'is_active', 'created_at', 'updated_at'],
         'content_types' => ['id', 'slug', 'label', 'settings_json', 'route_prefix', 'field_schema_version', 'is_active', 'created_at', 'updated_at'],
-        'content_entries' => ['id', 'content_type_id', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'author_id', 'custom_fields_json', 'published_at', 'previous_status', 'trash_slug', 'trash_slug_en', 'trashed_at', 'trashed_by', 'created_at', 'updated_at', 'access_rule_id'],
+        'content_entries' => ['id', 'content_type_id', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'author_id', 'custom_fields_json', 'published_at', 'previous_status', 'trash_slug', 'trash_slug_en', 'trashed_at', 'trashed_by', 'created_at', 'updated_at', 'access_rule_id', 'access_after_days', 'access_for_days'],
         'content_entry_revisions' => ['id', 'entry_id', 'revision_type', 'fingerprint', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'custom_fields_json', 'created_by', 'created_at', 'source'],
         'content_translations' => ['id', 'site_id', 'entity_type', 'entity_id', 'scope_id', 'locale', 'slug', 'title', 'content_json', 'excerpt', 'status', 'meta_json', 'source_locale', 'source_version', 'method', 'updated_by', 'created_at', 'updated_at', 'published_at'],
         'content_translation_revisions' => ['id', 'entity_type', 'entity_id', 'locale', 'snapshot_json', 'created_by', 'created_at', 'source'],
@@ -281,6 +290,7 @@ class SchemaManager
         'role_content_rule_categories' => ['rule_id', 'category_id'],
         'access_rules' => ['id', 'site_id', 'name', 'notice_de', 'notice_en', 'button_url', 'settings_json', 'version', 'created_at', 'updated_at'],
         'access_rule_conditions' => ['id', 'rule_id', 'kind', 'value'],
+        'trial_uses' => ['id', 'person_key', 'user_id', 'plan_id', 'subscription_id', 'order_id', 'with_payment', 'started_at', 'ends_at', 'reminded_at', 'converted_at', 'closed_at'],
     ];
 
     /**
@@ -419,6 +429,9 @@ class SchemaManager
         'post_categories' => ['idx_post_categories_access_rule' => ['access_rule_id']],
         'role_content_rule_categories' => ['idx_rule_category' => ['category_id']],
         'access_rule_conditions' => ['idx_access_condition_value' => ['kind', 'value']],
+        // v38 (4.6.2): Abos eines Pakets nach Beginn, für die Nachricht über neu freigegebene Inhalte (SchemaV38::INDEXES).
+        'user_subscriptions' => ['idx_plan_since' => ['plan_id', 'status', 'access_since']],
+        'trial_uses' => ['idx_trial_uses_open' => ['closed_at', 'ends_at']],
     ];
 
     /**
@@ -589,6 +602,8 @@ class SchemaManager
                 trashed_by INT UNSIGNED DEFAULT NULL,
                 custom_fields_json LONGTEXT DEFAULT NULL,
                 access_rule_id INT UNSIGNED NULL,
+                access_after_days SMALLINT UNSIGNED NULL,
+                access_for_days SMALLINT UNSIGNED NULL,
                 INDEX idx_slug_en (slug_en),
                 INDEX idx_status (status),
                 INDEX idx_author (author_id),
@@ -745,6 +760,7 @@ class SchemaManager
                 sort_order INT DEFAULT 0,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                trial_days SMALLINT UNSIGNED NOT NULL DEFAULT 0,
                 INDEX idx_active (is_active),
                 INDEX idx_sort (sort_order)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c}",
@@ -764,11 +780,14 @@ class SchemaManager
                 current_period_end DATETIME DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                access_since DATETIME NULL,
+                paused_at DATETIME NULL,
                 INDEX idx_user_id (user_id),
                 INDEX idx_plan_id (plan_id),
                 INDEX idx_status (status),
                 INDEX idx_dates (start_date, end_date),
-                INDEX idx_provider_sub (provider, provider_subscription_id)
+                INDEX idx_provider_sub (provider, provider_subscription_id),
+                INDEX idx_plan_since (plan_id, status, access_since)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c}",
 
             'user_groups' => "CREATE TABLE IF NOT EXISTS {$p}user_groups (
@@ -781,6 +800,7 @@ class SchemaManager
                 is_active BOOLEAN DEFAULT 1,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                plan_since DATETIME NULL,
                 INDEX idx_active (is_active)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c}",
 
@@ -858,6 +878,8 @@ class SchemaManager
                 trashed_by INT UNSIGNED DEFAULT NULL,
                 custom_fields_json LONGTEXT DEFAULT NULL,
                 access_rule_id INT UNSIGNED NULL,
+                access_after_days SMALLINT UNSIGNED NULL,
+                access_for_days SMALLINT UNSIGNED NULL,
                 INDEX idx_slug_en (slug_en),
                 INDEX idx_author (author_id),
                 INDEX idx_category (category_id),
@@ -2680,6 +2702,8 @@ class SchemaManager
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 access_rule_id INT UNSIGNED NULL,
+                access_after_days SMALLINT UNSIGNED NULL,
+                access_for_days SMALLINT UNSIGNED NULL,
                 UNIQUE KEY uniq_type_slug (content_type_id, slug),
                 UNIQUE KEY uniq_type_slug_en (content_type_id, slug_en),
                 KEY idx_type_status_published (content_type_id, status, published_at),
@@ -3324,6 +3348,25 @@ class SchemaManager
                 UNIQUE KEY uq_access_condition (rule_id, kind, value),
                 KEY idx_access_condition_value (kind, value)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Zugriff auf Inhalte: Bedingungen einer Regel'",
+
+            // v38 (4.6.2): `person_key` ist ein HMAC des Postfachs. Er überlebt die Löschung des Kontos bis zur Frist und wird dann geleert.
+            'trial_uses' => "CREATE TABLE IF NOT EXISTS {$p}trial_uses (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                person_key CHAR(64) NULL,
+                user_id INT UNSIGNED NULL,
+                plan_id INT UNSIGNED NOT NULL,
+                subscription_id INT NULL,
+                order_id BIGINT UNSIGNED NULL,
+                with_payment TINYINT(1) NOT NULL DEFAULT 0,
+                started_at DATETIME NOT NULL,
+                ends_at DATETIME NOT NULL,
+                reminded_at DATETIME NULL,
+                converted_at DATETIME NULL,
+                closed_at DATETIME NULL,
+                UNIQUE KEY uq_trial_uses_person (person_key),
+                UNIQUE KEY uq_trial_uses_user (user_id),
+                KEY idx_trial_uses_open (closed_at, ends_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Genutzte Testphasen'",
         ];
     }
 
@@ -4224,7 +4267,7 @@ class SchemaManager
     private function ensureFeatureSchema(): void
     {
         $queries = self::getSchemaQueries($this->prefix, $this->charset);
-        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31, self::FEATURE_TABLES_V32, self::FEATURE_TABLES_V33, self::FEATURE_TABLES_V34, self::FEATURE_TABLES_V35, self::FEATURE_TABLES_V37) as $table) {
+        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31, self::FEATURE_TABLES_V32, self::FEATURE_TABLES_V33, self::FEATURE_TABLES_V34, self::FEATURE_TABLES_V35, self::FEATURE_TABLES_V37, self::FEATURE_TABLES_V38) as $table) {
             if (!isset($queries[$table])) {
                 continue;
             }
@@ -4391,6 +4434,16 @@ class SchemaManager
             }
         } catch (\Throwable $e) {
             error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v37) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
+        }
+        // v38 (4.6.2): Zeitangabe an den Inhalten, Beginn und Pause der Abos, Testtage; Testphasen ohne Konto nach einer älteren Sicherung.
+        try {
+            foreach (\CMS\Services\Schema\SchemaV38::migrate($this->db, false) as $element => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log(sprintf('SchemaManager::ensureFeatureSchema(%s) failed: %s', $element, $this->sanitizeDiagnosticText(substr($outcome, 8))));
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v38) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
         }
         // Eine aus dem früheren Plugin übernommene Tabelle bekommt content_text erst durch NewsletterInstaller, samt dieser Spalte.
         if ($this->db->columnExists($this->prefix . 'newsletter_campaigns', 'content_text')) {

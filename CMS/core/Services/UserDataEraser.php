@@ -12,7 +12,7 @@
  *
  * Bewusst nicht dabei: Bestellungen und Rechnungen (Aufbewahrungspflicht, eigene Hooks `cms_user_deleted` /
  * `dsgvo_delete_data`; nie bezahlte Bestellungen löscht `Payments\UnpaidOrders`), Protokolle (Sicherheitsprotokoll, Audit- und Workflow-Einträge: Nachweis, Fristen unter
- * Einstellungen → Löschfristen), Mail-Queue und Mail-Protokoll (eigene Fristen), Community, Formulare, Newsletter und Feeds
+ * Einstellungen → Löschfristen), genutzte Testphasen (`Retention\PersonKeyRetention`, 4.6.2), Mail-Queue und Mail-Protokoll (eigene Fristen), Community, Formulare, Newsletter und Feeds
  * (eigene Hooks, seit 4.3.6 auch beim Löschen über die Benutzerverwaltung) sowie Beiträge und Seiten (Inhalt bleibt,
  * siehe Datenschutz-Einstellungen).
  *

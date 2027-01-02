@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Klassenübersicht
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Schema:** v37 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Schema:** v38 | **Status:** Stable
 
 ## English (summary)
 

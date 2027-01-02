@@ -101,7 +101,7 @@ final class AccessPreview
     }
 
     /**
-     * In der Live-Vorschau zählt die Auswahl der Karte „Zugriff“, auch ungespeichert.
+     * In der Live-Vorschau zählen Regel und Zeitangabe der Karte „Zugriff“, auch ungespeichert.
      *
      * @param array<string, mixed> $row
      * @return array<string, mixed>
@@ -109,7 +109,10 @@ final class AccessPreview
     private static function effective(array $row, string $type): array
     {
         $id = (int) ($row['id'] ?? 0);
-        $chosen = LivePreviewService::isActive() && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? $_POST[AccessEditor::FIELD] ?? null : null;
+        $live = LivePreviewService::isActive() && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
+        $chosen = $live ? $_POST[AccessEditor::FIELD] ?? null : null;
+        $schedule = $live && isset($_POST[AccessEditor::FIELD_AFTER], $_POST[AccessEditor::FIELD_FOR]) ? AccessSchedule::parse($_POST[AccessEditor::FIELD_AFTER], $_POST[AccessEditor::FIELD_FOR]) : null;
+        $row = ($schedule?->columns() ?? []) + $row;
         $repository = AccessRuleRepository::getInstance();
         if (is_string($chosen) && ($chosen === '' || ctype_digit($chosen)) && !($type === ContentWorkflow::TYPE_PAGE && $repository->isExemptPage($id, (string) ($row['slug'] ?? '')))) {
             return ['access_rule_id' => $chosen === '' ? null : (int) $chosen] + $row;
@@ -119,10 +122,22 @@ final class AccessPreview
         return $id > 0 ? $row : $row + ['access_rule_id' => null];
     }
 
+    /**
+     * Gespeicherte Zeitangabe, wenn die Zeile sie nicht mitbringt.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private static function withSchedule(array $row, string $type): array
+    {
+        return array_key_exists(AccessSchedule::AFTER, $row) || (int) ($row['id'] ?? 0) <= 0 ? $row : (AccessChange::row($type, (int) $row['id']) ?? []) + $row;
+    }
+
     /** @param array<string, mixed> $row */
     private static function bar(array $row, string $type, string $content, string $locale, string $view): string
     {
         $ruled = RuleFlags::hasAccessRules() && !ContentAccess::asGuest(static fn (): bool => ContentAccess::decide($row, $type)->isFull());
+        $schedule = $ruled ? AccessSchedule::ofRow(self::withSchedule($row, $type)) : new AccessSchedule();
         $text = match (true) {
             $view !== self::EDITOR => 'preview.as_' . $view,
             $ruled => 'notice.preview',
@@ -146,6 +161,7 @@ final class AccessPreview
         }
 
         return '<p class="' . AccessNotice::CSS_CLASS . ' ' . AccessNotice::CSS_CLASS . '--preview" role="note">' . $escape(AccessText::get($text, locale: $locale))
+            . ($schedule->isSet() ? ' ' . $escape(AccessText::get('preview.schedule', ['time' => $schedule->label($locale)], $locale)) : '')
             . ($links !== [] ? '<br>' . $escape(AccessText::get('preview.label', locale: $locale)) . ': ' . implode(' · ', $links) : '') . '</p>';
     }
 }

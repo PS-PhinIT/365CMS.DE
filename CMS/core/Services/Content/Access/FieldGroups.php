@@ -58,6 +58,7 @@ final class FieldGroups
         'custom_fields_json' => 'custom',
         'content_updated_at' => 'dates', 'planned_at' => 'dates', 'expires_at' => 'dates', 'review_due_at' => 'dates',
         'status' => self::PUBLISH, 'published_at' => self::PUBLISH, 'access_rule_id' => self::PUBLISH,
+        'access_after_days' => self::PUBLISH, 'access_for_days' => self::PUBLISH,
         'allow_comments' => self::EDIT,
     ];
 
@@ -137,6 +138,6 @@ final class FieldGroups
         $fields += [TranslationDraftProvider::SOURCE => self::SYSTEM];
 
         // Lockert jemand damit den Zugriff, verlangt das „veröffentlichen“; das prüft der Dienst der Zugriffsregeln.
-        return $fields + ['access_rule_id' => self::SYSTEM] + array_fill_keys([...ContentFormFields::CONTROL, CustomFieldService::FIELD_TEMPLATE], self::SYSTEM);
+        return $fields + ['access_rule_id' => self::SYSTEM, 'access_after_days' => self::SYSTEM, 'access_for_days' => self::SYSTEM] + array_fill_keys([...ContentFormFields::CONTROL, CustomFieldService::FIELD_TEMPLATE], self::SYSTEM);
     }
 }

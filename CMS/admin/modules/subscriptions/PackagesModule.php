@@ -14,6 +14,8 @@ use CMS\Auth;
 use CMS\Http\BulkAction;
 use CMS\Logger;
 use CMS\Services\Access\AccessRuleRepository;
+use CMS\Services\Access\Membership;
+use CMS\Services\Access\TrialService;
 
 class PackagesModule
 {
@@ -55,8 +57,7 @@ class PackagesModule
                     (SELECT COUNT(*)
                      FROM {$this->prefix}user_subscriptions us
                      WHERE us.plan_id = sp.id
-                       AND us.status = 'active'
-                       AND (us.end_date IS NULL OR us.end_date > NOW())) AS subscriber_count
+                       AND " . Membership::accessSql('us') . ") AS subscriber_count
              FROM {$table} sp
              ORDER BY sp.sort_order ASC, sp.id ASC"
         ) ?: [];
@@ -191,6 +192,13 @@ class PackagesModule
             'is_active'   => $isActive,
             'is_featured' => $isFeatured,
         ] + $limits + $plugins + $features;
+        // 4.6.2: Testtage. Die Spalte fehlt vor dem Datenbank-Update; ohne das Feld bleibt der gespeicherte Wert.
+        if (isset($post['trial_days']) && $this->db->columnExists($table, 'trial_days')) {
+            $data['trial_days'] = $rejected->number('Testtage', $post['trial_days'], 0, TrialService::MAX_DAYS, (int) ($stored->trial_days ?? 0));
+        }
+        if (($data['trial_days'] ?? (int) ($stored->trial_days ?? 0)) > 0 && $priceMonthly <= 0 && $priceYearly <= 0) {
+            return ['success' => false, 'error' => 'Ein kostenloses Paket hat keine Testphase. Trage einen Preis ein oder setze die Testtage auf 0.'];
+        }
 
         try {
             if ($isFeatured === 1) {

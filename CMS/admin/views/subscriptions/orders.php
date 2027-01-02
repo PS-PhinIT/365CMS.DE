@@ -579,16 +579,45 @@ $assignCycleOptions = array_map(
 </td>
 <td><strong><?= htmlspecialchars($assignmentPlanLabel($assignment), ENT_QUOTES, 'UTF-8') ?></strong></td>
 <td><?php $renderStatusBadge($assignmentStatusLabel($assignment), $assignmentStatusClass($assignment)); ?></td>
-<td><?= htmlspecialchars($assignmentBillingLabel($assignment), ENT_QUOTES, 'UTF-8') ?></td>
+<td><?= (string) ($assignment['status'] ?? '') === 'trial' ? '–' : htmlspecialchars($assignmentBillingLabel($assignment), ENT_QUOTES, 'UTF-8') ?></td>
 <td class="text-secondary">
 <?= htmlspecialchars($assignmentRange['start'], ENT_QUOTES, 'UTF-8') ?>
 <?php if ($assignmentRange['end'] !== ''): ?>
 <div class="small"><?= htmlspecialchars($assignmentRange['end'], ENT_QUOTES, 'UTF-8') ?></div>
 <?php endif; ?>
+<?php if ((string) ($assignment['status'] ?? '') === 'suspended' && (string) ($assignment['paused_at'] ?? '') !== ''): ?>
+<div class="small">Pausiert seit <?= htmlspecialchars(date('d.m.Y', (int) strtotime((string) $assignment['paused_at'])), ENT_QUOTES, 'UTF-8') ?></div>
+<?php endif; ?>
 </td>
 <td>
-<?php if ((string) ($assignment['status'] ?? '') === 'active'): ?>
+<?php if ((string) ($assignment['status'] ?? '') === 'trial'): $trialId = (int) ($assignment['id'] ?? 0); ?>
+<div class="d-flex flex-wrap gap-2 justify-content-end">
+<?php if ((string) ($assignment['end_date'] ?? '') > date('Y-m-d H:i:s')): ?>
+<form method="post" class="d-flex gap-1">
+<input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string) $csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+<input type="hidden" name="action" value="extend_trial">
+<input type="hidden" name="id" value="<?= $trialId ?>">
+<label class="visually-hidden" for="trial-days-<?= $trialId ?>">Testphase von <?= htmlspecialchars($assignmentUserLabel($assignment), ENT_QUOTES, 'UTF-8') ?> verlängern, Tage</label>
+<div class="input-group input-group-sm flex-nowrap">
+<input type="number" class="form-control flex-grow-0 flex-shrink-0 w-auto" id="trial-days-<?= $trialId ?>" name="days" min="1" max="<?= \CMS\Services\Access\TrialService::MAX_DAYS ?>" value="7" required>
+<span class="input-group-text">Tage</span>
+<button type="submit" class="btn btn-outline-primary">Verlängern</button>
+</div>
+</form>
+<?php endif; ?>
+<button type="submit" form="endTrialForm" name="id" value="<?= $trialId ?>" class="btn btn-sm btn-outline-danger text-nowrap">Testphase beenden</button>
+</div>
+<?php elseif (in_array((string) ($assignment['status'] ?? ''), ['active', 'suspended'], true)): ?>
+<div class="d-flex flex-wrap gap-2 justify-content-end">
+<?php if ((string) $assignment['status'] === 'suspended'): ?>
+<button type="submit" form="resumeSubscriptionForm" name="id" value="<?= (int) ($assignment['id'] ?? 0) ?>" class="btn btn-sm btn-outline-primary text-nowrap">Fortsetzen</button>
+<?php elseif ((string) ($assignment['provider_subscription_id'] ?? '') !== ''): ?>
+<span class="text-secondary small text-end">Keine Pause möglich: Der Zahlungsanbieter bucht ab.</span>
+<?php elseif ((string) ($assignment['end_date'] ?? '') === '' || (string) $assignment['end_date'] > date('Y-m-d H:i:s')): ?>
+<button type="submit" form="pauseSubscriptionForm" name="id" value="<?= (int) ($assignment['id'] ?? 0) ?>" class="btn btn-sm btn-outline-secondary text-nowrap">Pausieren</button>
+<?php endif; ?>
 <button type="submit" form="endSubscriptionForm" name="id" value="<?= (int) ($assignment['id'] ?? 0) ?>" class="btn btn-sm btn-outline-danger text-nowrap">Abo beenden</button>
+</div>
 <?php endif; ?>
 </td>
 </tr>
@@ -608,6 +637,18 @@ $assignCycleOptions = array_map(
             require __DIR__ . '/../partials/list-pagination.php';
             ?>
             <form method="post" id="endSubscriptionForm" data-confirm-title="Abo beenden" data-confirm-message="Das Abo endet sofort, eine wiederkehrende Zahlung beim Anbieter ebenfalls. Bereits bezahlte Beträge werden nicht erstattet." data-confirm-text="Abo beenden" data-confirm-class="btn-danger">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string) $csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="end_subscription">
+            </form>
+            <form method="post" id="pauseSubscriptionForm" data-confirm-title="Abo pausieren" data-confirm-message="Das Konto hat bis zum Fortsetzen keinen Zugang über dieses Paket. Laufzeit und gezählte Tage stehen still und laufen danach weiter." data-confirm-text="Pausieren" data-confirm-class="btn-primary">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string) $csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="pause_subscription">
+            </form>
+            <form method="post" id="resumeSubscriptionForm">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string) $csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="resume_subscription">
+            </form>
+            <form method="post" id="endTrialForm" data-confirm-title="Testphase beenden" data-confirm-message="Die Testphase endet sofort. Danach gilt wieder, was vorher galt. Ein zweites Mal testen kann dieses Konto nicht." data-confirm-text="Testphase beenden" data-confirm-class="btn-danger">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string) $csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="end_subscription">
             </form>

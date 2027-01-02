@@ -100,6 +100,46 @@ final readonly class AccessRule
         return false;
     }
 
+    /**
+     * Seit wann erfüllt die Person die Regel? Für Inhalte mit Zeitangabe (4.6.2).
+     *
+     * @param \Closure(): ?MembershipTerm $account Registrierung des Kontos, für „angemeldet“
+     * @param \Closure(): list<MembershipTerm> $memberships alle Mitgliedschaften des Kontos
+     * @return true|list<MembershipTerm> true: über eine Rolle, die hat kein Datum und zählt sofort. Sonst jede Mitgliedschaft, die eine
+     *     Bedingung erfüllt; leer = keine
+     */
+    public function metSince(int $userId, string $role, \Closure $account, \Closure $memberships): true|array
+    {
+        if (!$this->valid || $userId <= 0) {
+            return [];
+        }
+        if (array_any($this->conditions, static fn (array $condition): bool => $condition['kind'] === self::ROLE && $role !== '' && strcasecmp($condition['value'], $role) === 0)) {
+            return true;
+        }
+        $terms = [];
+        foreach ($this->conditions as $condition) {
+            if ($condition['kind'] === self::LOGGED_IN) {
+                // Ohne lesbares Konto bleibt der Beginn unbekannt.
+                $terms[] = $account() ?? new MembershipTerm(MembershipTerm::ACCOUNT, $userId, null, null);
+            } elseif ($condition['kind'] === self::GROUP || $condition['kind'] === self::PLAN) {
+                $kind = $condition['kind'] === self::GROUP ? MembershipTerm::GROUP : MembershipTerm::PLAN;
+                foreach ($memberships() as $term) {
+                    if ($term->kind === $kind && $term->id > 0 && $term->grantsAccess() && ($condition['value'] === self::ANY_PLAN || $term->id === (int) $condition['value'])) {
+                        $terms[] = $term;
+                    }
+                }
+            }
+        }
+
+        return $terms;
+    }
+
+    /** Hat die Regel eine Bedingung mit Beginn? Nur dann wirkt eine Zeitangabe; Rollen lesen sofort (4.6.2). */
+    public function hasBegin(): bool
+    {
+        return array_any($this->conditions, static fn (array $condition): bool => $condition['kind'] !== self::ROLE);
+    }
+
     /** Hinweis an der Stelle des Textes; Englisch fällt auf Deutsch zurück, weitere Sprachen auf Englisch. */
     public function notice(string $locale): string
     {
