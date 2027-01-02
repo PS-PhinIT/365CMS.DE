@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Abo-System & Einstellungen
 
-> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
 > **Route:** `/admin/subscription-settings` (Alt-Route `/admin/subscriptions` leitet um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_sub_settings`
 
 ## English (summary)

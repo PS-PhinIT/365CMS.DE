@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: MultiSites (Admin-Kontext je Domain)
 
-> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
 > **Route:** `/admin/multisites` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_multisites`
 
 ## English (summary)

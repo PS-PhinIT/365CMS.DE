@@ -457,7 +457,8 @@ $sectionPageConfig = [
             'invoices' => $service->listInvoices($filter, $paging['per_page'], $paging['offset'], $listState->sort),
             'list_state' => $listState,
             'pagination' => $paging,
-            'orphan_files' => $service->orphanFiles(),
+            // Liest den ganzen Rechnungsordner, deshalb nur auf der ersten Seite ohne Filter.
+            'orphan_files' => $paging['offset'] === 0 && array_filter($filter) === [] ? $service->orphanFiles() : [],
             'orders' => $service->ordersWithoutInvoice(CMS_ADMIN_INVOICES_ORDER_LIMIT),
             'settings' => $settings,
             'seller' => $seller,

@@ -110,7 +110,7 @@ $invSenderFields = [
 
         <?php if ($invForm !== null) { require __DIR__ . '/invoices-form.php'; } ?>
 
-        <div class="row g-4">
+        <div class="row g-4<?= $invEinvoice['listed'] ? ' cms-invoices-wide' : '' ?>">
             <?php // Mit der Spalte „Format“ braucht die Liste mehr Platz; die Karten stehen dann erst auf breiten Bildschirmen daneben. ?>
             <div class="<?= $invEinvoice['listed'] ? 'col-xxl-8' : 'col-xl-8' ?>">
                 <div class="card mb-4">

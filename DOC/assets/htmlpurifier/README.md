@@ -1,6 +1,6 @@
 # HTMLPurifier
 
-> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
 > **English summary:** HTMLPurifier sanitizes HTML output on the server side. Details in German below.
 
 ## Kurzbeschreibung

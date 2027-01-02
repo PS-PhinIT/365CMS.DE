@@ -2161,7 +2161,11 @@ final class InvoiceService
         // W4.2 (AP-08 INFO-6): Monatsschritte in der Zeitzone der Seite, am Monatsletzten begrenzt.
         $zone = new \DateTimeZone(date_default_timezone_get());
         if ($periodEnd !== null && $periodEnd > 0) {
-            return ['start' => date('Y-m-d', (int) BillingCycle::shift($periodEnd, $cycle, -1, $zone)), 'end' => date('Y-m-d', $periodEnd - 1)];
+            // Ende = Kalendertag vor dem Folgetermin. Anbieter melden eine Uhrzeit, der Tag selbst gehört schon zur nächsten Rechnung.
+            return [
+                'start' => date('Y-m-d', (int) BillingCycle::shift($periodEnd, $cycle, -1, $zone)),
+                'end' => (new \DateTimeImmutable('@' . $periodEnd))->setTimezone($zone)->modify('-1 day')->format('Y-m-d'),
+            ];
         }
 
         // Audit 4.3 REST-07: Ende = Kalendertag vor dem Folgetermin in der Zeitzone der Seite, nicht minus 86400 s

@@ -425,7 +425,11 @@ T::run('Nummernformat und Nummernkreis (reine Regeln)', static function (): void
     T::same(['start' => '2026-11-15', 'end' => '2026-12-14'], I::servicePeriod('monthly', 0, strtotime('2026-12-15 00:00:00')), 'Verlängerung: Ende minus Abrechnungszeitraum');
     T::same(['start' => '2026-01-31', 'end' => '2026-02-27'], I::servicePeriod('monthly', strtotime('2026-01-31 23:30')), 'W4.2: ab dem 31.01. bis zum Tag vor dem 28.02. (Ortszeit)');
     T::same(['start' => '2026-02-28', 'end' => '2026-03-30'], I::servicePeriod('monthly', 0, strtotime('2026-03-31 00:00:00')), 'W4.2: Ende 31.03. minus ein Monat = 28.02. statt 03.03.');
-    T::same(['start' => '2026-03-01', 'end' => '2026-04-01'], I::servicePeriod('monthly', 0, strtotime('2026-04-01 00:30:00')), 'W4.2: Rückrechnung in Ortszeit (01.04. 00:30 Berlin ist in UTC noch der 31.03.)');
+    T::same(['start' => '2026-03-01', 'end' => '2026-03-31'], I::servicePeriod('monthly', 0, strtotime('2026-04-01 00:30:00')), 'W4.2: Rückrechnung in Ortszeit (01.04. 00:30 Berlin ist in UTC noch der 31.03.)');
+    $erste = I::servicePeriod('yearly', strtotime('2027-01-02 14:20'));
+    $zweite = I::servicePeriod('yearly', 0, strtotime('2029-01-02 14:20'));
+    T::same(['2028-01-01', '2028-01-02', '2029-01-01'], [$erste['end'], $zweite['start'], $zweite['end']], 'Verlängerung mit Uhrzeit: Zeiträume schließen an, ohne sich zu überlappen');
+    T::same(['start' => '2026-09-25', 'end' => '2026-10-24'], I::servicePeriod('monthly', 0, strtotime('2026-10-25 23:30')), 'Verlängerung mit Uhrzeit am Ende der Sommerzeit');
     T::same(['start' => '2028-02-29', 'end' => '2029-02-27'], I::servicePeriod('yearly', strtotime('2028-02-29 10:00')), 'W4.2: Schalttag jährlich bis vor den 28.02.');
     T::same(['start' => '2025-03-30', 'end' => '2026-03-29'], I::servicePeriod('yearly', strtotime('2025-03-30 00:30')), 'Audit 4.3 REST-07: Sommerzeitbeginn (29.03.2026, 23-h-Tag) kürzt den Zeitraum nicht um einen Tag');
     T::same(['start' => '2029-02-26', 'end' => '2029-03-25'], I::servicePeriod('monthly', strtotime('2029-02-26 00:30')), 'Audit 4.3 REST-07: monatlich über den Sommerzeitbeginn (25.03.2029)');
@@ -976,7 +980,7 @@ T::run('Hooks aus Bereich 5a, Menü, Aufbewahrung', static function (): void {
     $renewal = invOrder($f['db'], ['user_id' => 11, 'billing_cycle' => 'yearly', 'amount' => 1000, 'tax_amount' => 190, 'total_amount' => 1190, 'paid_at' => '2026-11-15 03:00:00']);
     Hooks::doAction('cms_subscription_renewed', 3, 11, $renewal, strtotime('2027-11-15 03:00:00'));
     $row = $f['db']->get_row('SELECT * FROM cms_invoices WHERE order_id = ?', [$renewal]);
-    T::same(['2026-11-15', '2027-11-15', '1190'], [(string) ($row->service_period_start ?? ''), (string) ($row->service_period_end ?? ''), (string) (int) ($row->gross_total ?? 0)], 'cms_subscription_renewed: Rechnung mit Leistungszeitraum der Verlängerung');
+    T::same(['2026-11-15', '2027-11-14', '1190'], [(string) ($row->service_period_start ?? ''), (string) ($row->service_period_end ?? ''), (string) (int) ($row->gross_total ?? 0)], 'cms_subscription_renewed: Rechnung mit Leistungszeitraum der Verlängerung');
 
     // Audit 4.2.0 (TMP-AP08-2): Testkäufe verbrauchen keine Nummer im fortlaufenden Kreis.
     $sequence = (string) $f['db']->get_var('SELECT next_number FROM cms_invoice_sequences ORDER BY sequence_key LIMIT 1');

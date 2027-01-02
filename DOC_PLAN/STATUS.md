@@ -212,7 +212,8 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [ ] 4.6.0: Muster mit der amtlichen Prüfkonfiguration der KoSIT prüfen, sobald sie erreichbar ist.
 - [ ] 4.6.0: Entscheiden, ob ein Telefon aus der Karte „E-Rechnung“ auch bei ausgeschalteter E-Rechnung auf dem PDF steht (A46-0-04).
 - [ ] Steuersatz an der Bestellung speichern, damit Kleinstbeträge bis 1,00 Euro den richtigen Satz nennen (A46-0-05, auch in älteren Versionen).
-- [ ] Verlängerungen: Endet die Periode nicht um Mitternacht, zählt der Tag des Folgetermins noch zum Leistungszeitraum; wird die Rechnung später von Hand erstellt, richtet sich der Zeitraum nach dem Zahlungsdatum (Funde vom 02.01.2027).
+- [x] Verlängerungen: Der Leistungszeitraum endet am Tag vor dem Folgetermin, auch wenn der Anbieter eine Uhrzeit meldet (02.01.2027).
+- [ ] Verlängerungen: Wird die Rechnung später von Hand erstellt, richtet sich der Zeitraum nach dem Zahlungsdatum (Fund vom 02.01.2027).
 - [ ] Übrige Texte der Kasse übersetzen; bisher gibt es nur die Felder zur E-Rechnung auf Englisch.
 - [ ] Nach XRechnung 4.0 und der nächsten Fassung von ZUGFeRD die Regelstände erneuern, dabei griechische USt-IdNr. erneut prüfen (A46-0-03).
 - [ ] 4.6.1: Rechte je Bereich, Kategorie, Sprache und Feld (V50-02), Schema v37.

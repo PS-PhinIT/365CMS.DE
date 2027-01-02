@@ -4,6 +4,54 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [4.6.0] - 2027-01-02
+
+### Hinzugefügt
+
+- E-Rechnungen: Das CMS stellt Rechnungen auf Wunsch als ZUGFeRD 2.6 aus, also als PDF mit eingebetteten Rechnungsdaten. Du wählst zwischen „Aus“, „Für Geschäftskunden in Deutschland“ und „Für alle Kunden“.
+- Zusätzlich lässt sich XRechnung 3.0 anbieten, das Format, das Behörden meist verlangen. Kunden wählen es in der Kasse und geben ihre Referenz oder Leitweg-ID an.
+- Neue Karte „E-Rechnung“ unter *Abos → Rechnungen*: Sie zeigt, welche Angaben noch fehlen, und öffnet ein Muster. Das Muster verbraucht keine Nummer und wird weder gespeichert noch verschickt.
+- Sind E-Rechnungen eingeschaltet, fragt die Kasse, ob jemand als Unternehmen oder als Privatperson bestellt. Unternehmen geben ihre Firma an, auf Wunsch auch USt-IdNr. und Referenz.
+- Die Liste der Rechnungen zeigt das Format, lässt sich danach filtern und bietet das XML zum Herunterladen an. Mitglieder laden das XML ihrer eigenen Rechnungen im Mitgliederbereich.
+- Mit „Empfänger und Format ändern“ passt du vor dem Erstellen Anschrift, Kundentyp, USt-IdNr., Referenz und Format an. Das gilt nur für diese eine Rechnung, die Bestellung bleibt unverändert.
+- „Stornieren und neu ausstellen“ ersetzt eine Rechnung in einem Schritt, zum Beispiel ein PDF durch eine E-Rechnung. Fehlt für die neue Rechnung eine Angabe, wird nichts storniert.
+- Eine einzelne E-Rechnung geht auch, wenn die Einstellung auf „Aus“ steht.
+- Fehlt eine Angabe, entsteht keine Rechnung und keine Nummer geht verloren. Du bekommst einen Alarm, und die Bestellung steht mit dem fehlenden Feld auf der Rechnungsseite.
+- Storno-Rechnungen haben dasselbe Format wie die ursprüngliche Rechnung.
+- Bleiben nach einem Absturz des Servers Dateien ohne Rechnung liegen, zeigt die Rechnungsseite sie an. Gelöscht wird nur, was du auswählst und bestätigst.
+
+### Geändert
+
+- Die Texte zur Aufbewahrung von Rechnungen nennen acht statt zehn Jahre. Das CMS löscht weiterhin keine Rechnung.
+- Die Rechnungsseite nennt die Fristen zur E-Rechnung. Den Hinweis kannst du ausblenden.
+- Fehlt bei Reverse Charge deine eigene USt-IdNr., weist die Rechnungsseite darauf hin.
+- Gilt für deine Leistungen ein Hinweis zur Steuerbefreiung, bleibt er auch dann auf der Rechnung, wenn der Kunde in der Kasse eine USt-IdNr. angibt.
+- Die Mail zu einer E-Rechnung nennt das Format.
+- Für Entwickler: `InvoiceService::createForOrder()` liefert in einer eigenen, schon länger offenen Transaktion die vorhandene Rechnung statt einer zweiten.
+
+### Behoben
+
+- Das Formular der Kasse war neben der Bestellübersicht sehr schmal, vor allem im Standard-Theme und auf dem Handy. Reicht der Platz nicht, steht die Übersicht jetzt unter dem Formular.
+- Wurde eine Zahlung beim Verbuchen zurückgenommen oder brach das Erstellen ab, konnte eine Rechnungsdatei ohne Rechnung zurückbleiben. Das CMS räumt sie jetzt weg.
+- Rechnungen für Verlängerungen nannten im Leistungszeitraum einen Tag zu viel, er überschnitt sich mit der nächsten Rechnung. Die Zeiträume schließen jetzt aneinander an.
+- Entstand nach einer Erstattung keine Storno-Rechnung, fiel das nicht auf. Jetzt bekommst du einen Alarm.
+
+### Sicherheit
+
+- Für das XML gelten dieselben Regeln wie für das PDF: Mitglieder laden nur ihre eigenen Rechnungen, und in der fremden Ansicht ist der Abruf gesperrt.
+- Wurde eine Rechnungsdatei nachträglich verändert, verschickt das CMS sie nicht mehr per Mail. Bisher sperrte es nur das Herunterladen.
+- Eine USt-IdNr. prüft das CMS nur auf die richtige Schreibweise. Kundendaten gehen dafür an keinen fremden Dienst.
+
+**Upgrade-Hinweise**
+- Schema v36 mit vier neuen Spalten bei den Rechnungen, vorhandene Daten bleiben unverändert. Lege vorher ein Backup an und führe danach das Datenbank-Update aus; E-Rechnungen lassen sich erst danach einschalten.
+- E-Rechnungen sind ab Werk aus. Ohne dein Zutun entstehen weiter einfache PDF-Rechnungen, und die Kasse fragt nichts Neues.
+- Laut Fachbeiträgen gilt die Pflicht zur E-Rechnung an Geschäftskunden in Deutschland seit dem 01.01.2027 für Unternehmen mit mehr als 800.000 Euro Umsatz im Vorjahr und ab 2028 für fast alle. Für Leistungen aus 2025 und 2026 reicht demnach ein PDF, wenn es bis zum 30.06.2027 beim Kunden ist. Kläre mit deiner Steuerberatung, was für dich gilt.
+- Vor dem Einschalten brauchst du einen vollständigen Absender mit Anschrift, Land und Steuernummer oder USt-IdNr. Für XRechnung kommen Ansprechpartner, Telefon und E-Mail dazu, für E-Rechnungen mit Reverse Charge deine USt-IdNr.
+- Ergänze deine Datenschutzerklärung, wenn du E-Rechnungen einschaltest, denn die Kasse speichert dann weitere Angaben. Ab diesem Moment enthält die Vorlage unter *Rechtstexte* einen passenden Absatz, er ersetzt keine rechtliche Prüfung.
+- Vorhandene Rechnungen bleiben, wie sie sind. Brauchst du eine davon als E-Rechnung, stornierst du sie und stellst sie neu aus.
+- Die Aufbewahrungstexte nennen jetzt acht Jahre. Gespeicherte Rechtstexte ändern sich nicht von selbst; prüfe dort die Angabe „zehn Jahre“.
+- Sorgst du mit eigenem CSS für die Spalten der Kasse, sieh dir die Seite nach dem Update einmal an.
+
 ## [4.5.4] - 2027-01-02
 
 ### Hinzugefügt
