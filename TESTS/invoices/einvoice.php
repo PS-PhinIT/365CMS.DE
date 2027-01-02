@@ -505,6 +505,128 @@ T::run('T460-61: gleichzeitige Vergabe von E-Rechnungen, auch im Webhook, lücke
     $server->dispose();
 });
 
+T::run('Fremde Transaktion mit altem Lesestand: keine zweite Rechnung zur selben Bestellung', static function (): void {
+    if (!MariaDbTestDatabase::configured()) {
+        T::info(MariaDbTestDatabase::skipNotice());
+
+        return;
+    }
+    $server = MariaDbTestDatabase::create();
+    $pdo = $server->getPdo();
+    invMysqlSchema($pdo);
+    $a = invFixture(INV_ESELLER, [], invDatabase(null, $pdo));
+    $b = invFixture(INV_ESELLER, [], invDatabase(null, $server->connection()), $a['dir']);
+    $number = static fn (array $result): string => (string) ($result['invoice']['invoice_number'] ?? $result['error'] ?? '?');
+    $rows = static fn (string $where): int => (int) $b['db']->get_var('SELECT COUNT(*) FROM cms_invoices WHERE ' . $where);
+    $begin = static function () use ($pdo): void {
+        $pdo->beginTransaction();
+        $pdo->query('SELECT COUNT(*) FROM cms_invoices')->fetchAll();
+    };
+    for ($i = 0; $i < 3; $i++) {
+        $a['service']->createForOrder(invOrder($a['db'])); // 1 bis 3: Die Transaktion sieht schon Rechnungen
+    }
+    $order = invOrder($a['db']);
+    $begin();
+    $theirs = $b['service']->createForOrder($order);
+    $mails = count($a['mails']);
+    $files = invFiles($a);
+    $mine = $a['service']->createForOrder($order);
+    T::same([true, true, $number($theirs), $theirs['invoice']['snapshot'] ?? null, 0], [$mine['success'], $mine['existing'] ?? null, $number($mine), $mine['invoice']['snapshot'] ?? null, count($a['mails']) - $mails], 'liefert die vorhandene Rechnung, ohne zweite Mail');
+    $pdo->commit();
+    T::same([1, $files], [$rows('order_id = ' . $order), invFiles($a)], 'eine Rechnung, keine Datei übrig');
+
+    // Erst eigene Nummern, dann die fremde: Die Lücke im eigenen Lesestand liegt unter den eigenen Zeilen.
+    $order = invOrder($a['db']);
+    $begin();
+    $theirs = $b['service']->createForOrder($order);
+    $own = [$a['service']->createForOrder(invOrder($a['db'])), $a['service']->createForOrder(invOrder($a['db']))];
+    // Solange die Transaktion offen ist, kommen Stornos im anderen Nummernkreis durch: Gesperrt sind nur fertige Zeilen, keine Lücken.
+    $b['db']->getPdo()->exec('SET SESSION innodb_lock_wait_timeout = 2');
+    $ids = array_column($b['db']->get_results("SELECT id FROM cms_invoices WHERE sequence_key = 'RE-2026-#' AND sequence_number IN (1, 4) ORDER BY id"), 'id');
+    T::same([true, true], array_map(static fn (mixed $id): bool => $b['service']->createCancellation((int) $id, 'Test')['success'], $ids), 'Stornos warten nicht auf die fremde Transaktion');
+    $mine = $a['service']->createForOrder($order);
+    T::same(['RE-2026-00005', 'RE-2026-00006', 'RE-2026-00007', 'RE-2026-00005'], [$number($theirs), $number($own[0]), $number($own[1]), $number($mine)], 'auch nach eigenen Rechnungen in derselben Transaktion');
+    $pdo->commit();
+    T::same(1, $rows("type = 'invoice' AND order_id = " . $order), 'eine Rechnung');
+
+    $order = invOrder($a['db']);
+    $begin();
+    $gone = $b['service']->createForOrder($order);
+    $b['service']->createCancellation((int) $gone['invoice']['id'], 'Test');
+    $again = $a['service']->createForOrder($order);
+    $pdo->commit();
+    T::same([true, false, 'RE-2026-00009'], [$again['success'], $again['existing'] ?? false, $number($again)], 'inzwischen storniert: neue Rechnung');
+    T::same(range(1, 9), array_map('intval', array_column($b['db']->get_results("SELECT sequence_number FROM cms_invoices WHERE sequence_key = 'RE-2026-#' ORDER BY sequence_number"), 'sequence_number')), 'Nummern lückenlos');
+
+    // Erste Rechnung eines Nummernkreises, in der eigenen Transaktion ist er noch leer.
+    $a['clock']['now'] = $b['clock']['now'] = strtotime('2027-02-01 10:00:00');
+    $order = invOrder($a['db']);
+    $begin();
+    $theirs = $b['service']->createForOrder($order);
+    T::same([$number($theirs), 'RE-2027-00002'], [$number($a['service']->createForOrder($order)), $number($a['service']->createForOrder(invOrder($a['db'])))], 'neuer Nummernkreis');
+    $pdo->commit();
+
+    // Acht Prozesse mit denselben Bestellungen, jeder in fremder Transaktion, dazu Stornos anderer Rechnungen.
+    $orders = [];
+    $jobs = array_fill(0, 8, []);
+    for ($i = 0; $i < 8; $i++) {
+        $orders[] = invOrder($a['db']);
+        $cancel = $a['service']->createForOrder(invOrder($a['db']))['invoice']['id'];
+        $jobs[$i][] = 'cancel:' . $cancel;
+    }
+    foreach ($jobs as $w => &$list) {
+        for ($i = 0; $i < 8; $i++) {
+            $list[] = ($i % 2 === $w % 2 ? 'plugin:' : 'inv:') . $orders[($i + $w) % 8];
+        }
+    }
+    unset($list);
+    $race = invRace($server->databaseName, $a['dir'], $jobs);
+    T::same([[], 0, 72], [$race['problems'], $race['deadlocks'], count(array_filter($race['results'], static fn (array $r): bool => $r['success']))], 'acht Prozesse: alles gelingt, kein Deadlock');
+    T::same([array_fill(0, 8, 1), true], [array_map(static fn (int $order): int => $rows("type = 'invoice' AND order_id = " . $order), $orders), $rows("sequence_key = 'RE-2026-#'") === (int) $b['db']->get_var("SELECT next_number - 1 FROM cms_invoice_sequences WHERE sequence_key = 'RE-2026-#'")], 'je Bestellung eine Rechnung, lückenlos');
+    $server->dispose();
+});
+
+T::run('Dateien ohne Rechnung: finden, prüfen, nur ausdrücklich entfernen', static function (): void {
+    $f = invFixture(INV_ESELLER);
+    $s = $f['service'];
+    T::same([], $s->orphanFiles(), 'ohne Rechnungen und Dateien nichts');
+    $invoice = $s->createForOrder(invOrder($f['db']))['invoice'];
+    $plain = $s->createForOrder(invOrder($f['db'], ['company' => '']))['invoice'];
+    $folder = $f['dir'] . '/invoices/2026/';
+    $old = (int) $f['clock']['now'] - I::ORPHAN_FILE_AGE;
+    $put = static function (string $name, int $time) use ($folder): void {
+        file_put_contents($folder . $name, 'x');
+        touch($folder . $name, $time);
+    };
+    foreach ([$invoice['pdf_path'], $invoice['xml_path'], $plain['pdf_path']] as $path) {
+        touch($f['dir'] . '/invoices/' . $path, $old - 10);
+    }
+    $put('RE-2026-00001-0123abcd.xml', $old);
+    $put('RE-2026-00099-0123abcd.pdf', $old - 60);
+    $put('RE-2026-00100-0123abcd.xml', $old + 1);
+    foreach (['notiz.pdf', 'RE-2026-00001-0123ABCD.xml', 'RE-2026-00001-0123abcd.txt', '.htaccess'] as $name) {
+        $put($name, $old - 60);
+    }
+    symlink($f['dir'] . '/invoices/' . $plain['pdf_path'], $folder . 'RE-2026-00098-0123abcd.pdf');
+    T::same([['2026/RE-2026-00001-0123abcd.xml', true], ['2026/RE-2026-00099-0123abcd.pdf', false]], array_map(static fn (array $file): array => [$file['path'], $file['number_known']], $s->orphanFiles()), 'nur Dateien nach dem Muster, älter als eine Stunde, ohne Rechnung und ohne Verknüpfung');
+    $before = scandir($folder);
+    $refused = [$invoice['pdf_path'], $invoice['xml_path'], $plain['pdf_path'], '2026/RE-2026-00100-0123abcd.xml', '2026/RE-2026-00098-0123abcd.pdf', '2026/notiz.pdf', '2026/.htaccess', '../2026/RE-2026-00001-0123abcd.xml',
+        '2026/../2026/RE-2026-00001-0123abcd.xml', "2026/RE-2026-00001-0123abcd.xml\n", "2026/RE-2026-00001-0123abcd.xml\0", $folder . 'RE-2026-00001-0123abcd.xml', '2026/RE-2026-00097-0123abcd.pdf'];
+    $result = $s->removeOrphanFiles([...$refused, ['2026/RE-2026-00001-0123abcd.xml'], 7]);
+    T::same([[], $refused, $before], [$result['removed'], $result['kept'], scandir($folder)], 'Rechnungen, neue, verknüpfte, fremde und unbekannte Dateien bleiben');
+    $found = $s->orphanFiles();
+    $f['db']->execute('UPDATE cms_invoices SET xml_path = ? WHERE id = ?', ['2026/RE-2026-00001-0123abcd.xml', $plain['id']]);
+    T::same([['2026/RE-2026-00099-0123abcd.pdf'], ['2026/RE-2026-00001-0123abcd.xml']], array_values($s->removeOrphanFiles(array_column($found, 'path'))), 'seit der Anzeige vergeben: bleibt');
+    $f['db']->execute('UPDATE cms_invoices SET xml_path = NULL WHERE id = ?', [$plain['id']]);
+    $f['db']->beforeExecute = static function (string $sql): void { throw new RuntimeException('Datenbank weg'); };
+    T::same(['removed' => [], 'kept' => ['2026/RE-2026-00001-0123abcd.xml']], $s->removeOrphanFiles(['2026/RE-2026-00001-0123abcd.xml']), 'ohne Datenbank bleibt alles');
+    $f['db']->beforeExecute = null;
+    // Nur die Datenbank aus einer älteren Sicherung: Die Dateien neuerer Rechnungen gehören zu keiner Zeile, auch ihre Nummer fehlt.
+    $f['db']->execute('DELETE FROM cms_invoices WHERE id = ?', [$invoice['id']]);
+    T::same([[$invoice['pdf_path'], false], [$invoice['xml_path'], false]], array_values(array_filter(array_map(static fn (array $file): array => [$file['path'], $file['number_known']], $s->orphanFiles()), static fn (array $file): bool => in_array($file[0], [$invoice['pdf_path'], $invoice['xml_path']], true))), 'ältere Datenbank: erkennbar an der unbekannten Nummer');
+    T::check(is_file($f['dir'] . '/invoices/' . $plain['pdf_path']), 'das Ziel der Verknüpfung ist noch da');
+});
+
 T::run('T460-41, T460-80: echtes PDF/A-3 im ganzen Ablauf', static function (): void {
     if (!is_file(ABSPATH . 'assets/dompdf/src/Dompdf.php')) {
         T::info('Dompdf nicht gebündelt – übersprungen');

@@ -80,8 +80,8 @@ $invTargets = ['seller.country_code' => 'invCountryCode', 'seller.contact_name' 
                 <span class="d-block form-hint">Das Muster nutzt die gespeicherten Angaben und einen erfundenen Kunden. Es verbraucht keine Nummer und wird weder gespeichert noch verschickt.</span>
             </p>
         <?php endif; ?>
-        <p class="form-hint mb-0">Seit dem 01.01.2027 müssen Unternehmen mit mehr als 800.000 Euro Umsatz im Vorjahr ihren Geschäftskunden in Deutschland E-Rechnungen ausstellen, ab 2028 fast alle.
-            Ausgenommen sind Rechnungen bis 250 Euro und Kleinunternehmer. Deine Steuerberatung kennt deinen Fall. <a href="<?= $invE($invHelp) ?>">Hilfe zu E-Rechnungen</a></p>
+        <p class="form-hint mb-0">Laut Fachbeiträgen gilt die Pflicht zur E-Rechnung an Geschäftskunden in Deutschland seit dem 01.01.2027 für Unternehmen mit mehr als 800.000 Euro Umsatz im Vorjahr, ab 2028 für fast alle.
+            Ausgenommen sind Rechnungen bis 250 Euro und Kleinunternehmer. Kläre mit deiner Steuerberatung, was für dich gilt. <a href="<?= $invE($invHelp) ?>">Hilfe zu E-Rechnungen</a></p>
     </div>
     <div class="card-footer d-flex flex-wrap gap-2">
         <button type="submit" class="btn btn-primary">Speichern</button>

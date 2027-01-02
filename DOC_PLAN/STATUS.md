@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2027-01-02 | **Letzter Stand auf `main`:** 4.5.4 (Schema v35) | **Als Nächstes:** 4.6.0 E-Rechnung ([v4/4.6-README.md](v4/4.6-README.md))
+> **Stand:** 2027-01-02 | **Letzter Stand auf `main`:** 4.5.4 (Schema v35) | **Als Nächstes:** 4.6.0 E-Rechnung ausliefern, gebaut mit Schema v36 ([v4/4.6-README.md](v4/4.6-README.md))
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -28,11 +28,12 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Release 4.5.2 | ✅ in 4.5.2 ausgeliefert (01.01.2027), Schema v33: Download-Seite schaltbar, Upload-Seite mit Eingang, Seite „Cookies und Dienste“ ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-452)) | 4.5.3 |
 | Release 4.5.3 | ✅ in 4.5.3 ausgeliefert (01.01.2027), Schema v34: Bilder für Downloads, Abgleich mit öffentlichen Repositorys auf GitHub ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-453)) | 4.5.4 |
 | Release 4.5.4 | ✅ in 4.5.4 ausgeliefert (02.01.2027), Schema v35: Listenansichten, Prüfer für Barrierefreiheit, „Als Benutzer ansehen“ ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-454)) | 4.6.0 |
-| Releases 4.6.x | 🔴 geplant, Spezifikation vom 02.01.2027 ([v4/4.6-README.md](v4/4.6-README.md)): E-Rechnung, Rechte und Zugriffsregeln, zeitversetzte Freigabe, Gutscheine | 4.6.0, sechs Fragen an den Betreiber |
+| Release 4.6.0 | 🟡 gebaut (02.01.2027), noch nicht ausgeliefert, Schema v36: E-Rechnung als ZUGFeRD und XRechnung ([v4/4.6-AUDIT.md](v4/4.6-AUDIT.md#stufe-460)) | Z9, Z10, Rechtslage an den Originalen |
+| Releases 4.6.1 bis 4.6.3 | 🔴 geplant, Spezifikation vom 02.01.2027 ([v4/4.6-README.md](v4/4.6-README.md)): Rechte und Zugriffsregeln, zeitversetzte Freigabe, Gutscheine | vier Fragen an den Betreiber |
 | Releases 4.7 bis 4.9 | 🔴 geplant: Funktionen aus dem Vergleich mit anderen CMS, schrittweise verteilt ([v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md)) | Entscheidungen D50-01, D50-03, D50-05 |
 | Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5/5.0-BAUKASTEN.md](v5/5.0-BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
 | Releases 6.x | 🔴 vorgemerkt ([v6/README.md](v6/README.md)) | Entscheidungen D60-01 bis D60-05 |
-| Zwischenaudit je Version | ✅ für 4.4 und 4.5 abgeschlossen ([ZWISCHENAUDIT.md](ZWISCHENAUDIT.md)) | Läufe Z1 bis Z10 für 4.6 ([v4/4.6-AUDIT.md](v4/4.6-AUDIT.md)) |
+| Zwischenaudit je Version | ✅ für 4.4 und 4.5 abgeschlossen ([ZWISCHENAUDIT.md](ZWISCHENAUDIT.md)) | Z9 und Z10 für 4.6.0, danach 4.6.1 bis 4.6.3 ([v4/4.6-AUDIT.md](v4/4.6-AUDIT.md)) |
 | Audit-Läufe zu 4.4 | ✅ je Thema ein Lauf, A1 bis A10 fertig, Korrekturen bis 4.4.6 ausgeliefert ([v4/4.4-AUDIT-PLAN.md](v4/4.4-AUDIT-PLAN.md)) | – |
 | Mehrsprachigkeit (Inhaltsplattform C) | ✅ in 4.4.0 | Formulare, Newsletter und Feeds nur bei Bedarf |
 | Live Editor Preview | ✅ in 4.4.0 | – |
@@ -202,14 +203,23 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [ ] KI-Übersetzung mit `skip_html_blocks`: prüfen, ob sie Absätze mit Bild aus reinem HTML überspringt (Fund vom 02.01.2027).
 - [ ] `content-drafts`: Die Prüfung „genug Abläufe“ hängt am Zeitfenster und scheitert auf ausgelasteten Maschinen.
 - [x] Spezifikation für 4.6.0 bis 4.6.3: Umfang, Datenmodell, Entscheidungen, Sicherheit, Tests, Auditprotokoll ([v4/4.6-README.md](v4/4.6-README.md), 02.01.2027).
-- [ ] 4.6: sechs offene Fragen an den Betreiber ([v4/4.6-DECISIONS.md](v4/4.6-DECISIONS.md#offen-für-den-betreiber)); Nr. 1 und 2 vor 4.6.0, Nr. 3 bis 5 vor 4.6.1, Nr. 6 vor 4.6.2.
-- [ ] 4.6.0: Rechtslage zur E-Rechnung an den Originalen prüfen und Betreiber auf die Fristen hinweisen ([v4/4.6-CATALOG.md](v4/4.6-CATALOG.md#rechtslage)).
-- [ ] 4.6.0: E-Rechnung als ZUGFeRD und XRechnung (V50-23), Schema v36.
+- [ ] 4.6: offene Fragen an den Betreiber ([v4/4.6-DECISIONS.md](v4/4.6-DECISIONS.md#offen-für-den-betreiber)). 4.6.0 ist nach den Empfehlungen zu Nr. 1 und 2 gebaut; offen sind Nr. 3 bis 5 vor 4.6.1 und Nr. 6 vor 4.6.2.
+- [ ] 4.6.0: Rechtslage zur E-Rechnung an den Originalen prüfen, L1 bis L23 ([v4/4.6-CATALOG.md](v4/4.6-CATALOG.md#rechtslage)). Die Seiten waren am 02.01.2027 nicht erreichbar. Laut Testplan gehört das zur Abnahme; ohne sie auszuliefern, entscheidet der Betreiber. Typcode 384 für das Storno steuerlich bestätigen lassen (L17).
+- [x] 4.6.0: Betreiber auf die Fristen hinweisen, in Verwaltung und Hilfe ([E-INVOICES.md](../DOC/admin/subscription/E-INVOICES.md#fristen), 02.01.2027).
+- [x] 4.6.0: E-Rechnung als ZUGFeRD und XRechnung gebaut (V50-23), Schema v36 (02.01.2027, Gruppen `einvoice`, `einvoice-pdf`, `invoices`, `invoice-admin`, `checkout-business`, `schema-v36`).
+- [x] 4.6.0: Läufe Z1 bis Z8 ([v4/4.6-AUDIT.md](v4/4.6-AUDIT.md#stufe-460), 02.01.2027).
+- [ ] 4.6.0: Z9, Z10 und Auslieferung; der [Entwurf des Changelogs](v4/4.6-README.md#changelog-entwurf-460) steht.
+- [ ] 4.6.0: Muster mit der amtlichen Prüfkonfiguration der KoSIT prüfen, sobald sie erreichbar ist.
+- [ ] 4.6.0: Entscheiden, ob ein Telefon aus der Karte „E-Rechnung“ auch bei ausgeschalteter E-Rechnung auf dem PDF steht (A46-0-04).
+- [ ] Steuersatz an der Bestellung speichern, damit Kleinstbeträge bis 1,00 Euro den richtigen Satz nennen (A46-0-05, auch in älteren Versionen).
+- [ ] Verlängerungen: Endet die Periode nicht um Mitternacht, zählt der Tag des Folgetermins noch zum Leistungszeitraum; wird die Rechnung später von Hand erstellt, richtet sich der Zeitraum nach dem Zahlungsdatum (Funde vom 02.01.2027).
+- [ ] Übrige Texte der Kasse übersetzen; bisher gibt es nur die Felder zur E-Rechnung auf Englisch.
+- [ ] Nach XRechnung 4.0 und der nächsten Fassung von ZUGFeRD die Regelstände erneuern, dabei griechische USt-IdNr. erneut prüfen (A46-0-03).
 - [ ] 4.6.1: Rechte je Bereich, Kategorie, Sprache und Feld (V50-02), Schema v37.
 - [ ] 4.6.1: Zugriffsregeln für Inhalte und Blöcke, gemeinsame Prüfung der Mitgliedschaft (V50-03).
 - [ ] 4.6.2: Zeitversetzte Freigabe, Pause, Testphase ohne Zahlungsmittel (V50-21, V50-22), Schema v38.
 - [ ] 4.6.3: Gutscheine, Testphase mit Zahlungsmittel (V50-22), Schema v39. Die Testphase wartet auf die rechtliche Prüfung der Kasse.
-- [ ] 4.6.0 bis 4.6.3: je Stufe Läufe Z1 bis Z10 und Abnahme ([v4/4.6-AUDIT.md](v4/4.6-AUDIT.md)).
+- [ ] 4.6.1 bis 4.6.3: je Stufe Läufe Z1 bis Z10 und Abnahme ([v4/4.6-AUDIT.md](v4/4.6-AUDIT.md)).
 - [ ] Der Bestellablauf berechnet für Österreich und die Schweiz denselben Steuersatz wie für Deutschland (Fund B46-03 vom 02.01.2027, nicht Teil von 4.6).
 - [ ] 4.7: Formulare, Bereiche, Vorlagen.
 - [ ] 4.8: Automation, Newsletter, Statistik.

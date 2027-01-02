@@ -81,6 +81,12 @@ final class InvoiceService
     public const SNAPSHOT_VERSION = 1;
     /** Aufbewahrung ab Ende des Ausstellungsjahres (§ 14b UStG, seit 2025 acht statt zehn Jahre). Nur Anzeige, gelöscht wird nichts. */
     public const RETENTION_YEARS = 8;
+    /** Sekunden, bis eine Datei ohne Rechnung als übrig geblieben gilt: Eine laufende Vergabe hat ihre Zeile noch nicht gespeichert. */
+    public const ORPHAN_FILE_AGE = 3600;
+    /** Höchstzahl der Dateien ohne Rechnung, die ein Aufruf von removeOrphanFiles() entfernt. */
+    public const ORPHAN_FILE_LIMIT = 100;
+    /** Namen, die store() vergibt: Jahr, bereinigte Nummer, acht zufällige Zeichen. */
+    private const FILE_PATTERN = '#^\d{4}/[A-Za-z0-9\-_.]+-[0-9a-f]{8}\.(pdf|xml)$#D';
     /** Versuche je Vergabe bei Sperrkonflikten der Datenbank. */
     public const MAX_ATTEMPTS = 3;
     public const SETTINGS_GROUP = 'invoices';
@@ -1402,6 +1408,87 @@ final class InvoiceService
         return ['invoice' => $preview($settings['number_format']), 'cancellation' => $preview($settings['cancellation_format'])];
     }
 
+    // ── Dateien ohne Rechnung ──────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * PDF und XML im Rechnungsordner, zu denen keine Rechnung gehört (4.6.0), neueste zuerst. Sie bleiben, wenn PHP mitten in einer Vergabe
+     * hart endet (Absturz, Stromausfall), oder wenn nur die Datenbank aus einer älteren Sicherung stammt; dann gehören sie zu Rechnungen,
+     * die der Kunde schon hat. Deshalb löscht das CMS sie nie von selbst. Jüngere Dateien als ORPHAN_FILE_AGE und fremde Namen zählen nicht.
+     *
+     * @return list<array{path: string, size: int, modified: int, number_known: bool}> `number_known`: Zur Nummer im Namen gibt es eine Rechnung
+     */
+    public function orphanFiles(): array
+    {
+        if (!$this->einvoiceAvailable()) {
+            return []; // vor dem Datenbank-Update ist nicht zu sagen, wozu ein XML gehört
+        }
+        $open = [];
+        try {
+            $base = rtrim(($this->storageDir)(''), '/\\') . DIRECTORY_SEPARATOR;
+            // Erst die Dateien, dann die Zeilen: Eine Rechnung, die dazwischen entsteht, fällt so nicht auf.
+            foreach (is_dir($base) ? (scandir($base, SCANDIR_SORT_NONE) ?: []) : [] as $year) {
+                foreach (preg_match('/^\d{4}$/D', $year) === 1 && is_dir($base . $year) ? (scandir($base . $year, SCANDIR_SORT_NONE) ?: []) : [] as $name) {
+                    $open[$year . '/' . $name] = true;
+                }
+            }
+            $numbers = [];
+            $rows = $open === [] ? [] : $this->db->getPdo()->query("SELECT pdf_path, xml_path FROM {$this->prefix}invoices", \PDO::FETCH_ASSOC);
+            foreach ($rows as $row) {
+                unset($open[(string) $row['pdf_path']], $open[(string) ($row['xml_path'] ?? '')]);
+                $numbers[substr((string) $row['pdf_path'], 0, -13)] = true;
+            }
+        } catch (\Throwable $e) {
+            $this->log('warning', 'Rechnungsordner konnte nicht abgeglichen werden.', ['exception' => $e::class]);
+
+            return [];
+        }
+        $files = [];
+        $limit = ($this->clock)() - self::ORPHAN_FILE_AGE;
+        foreach (array_keys($open) as $path) {
+            if (preg_match(self::FILE_PATTERN, $path) !== 1 || !is_file($base . $path) || is_link($base . $path)) {
+                continue;
+            }
+            $modified = (int) @filemtime($base . $path);
+            if ($modified > 0 && $modified <= $limit) {
+                $files[] = ['path' => $path, 'size' => (int) @filesize($base . $path), 'modified' => $modified, 'number_known' => isset($numbers[substr($path, 0, -13)])];
+            }
+        }
+        usort($files, static fn (array $a, array $b): int => [$b['modified'], $a['path']] <=> [$a['modified'], $b['path']]);
+
+        return $files;
+    }
+
+    /**
+     * Entfernt ausgewählte Dateien ohne Rechnung, höchstens ORPHAN_FILE_LIMIT. Prüft jede Datei direkt davor noch einmal: Name, Ort, Alter und
+     * dass keine Rechnung auf sie zeigt. Im Zweifel bleibt die Datei.
+     *
+     * @param array<mixed> $paths `path` aus orphanFiles()
+     * @return array{removed: list<string>, kept: list<string>}
+     */
+    public function removeOrphanFiles(array $paths): array
+    {
+        $result = ['removed' => [], 'kept' => []];
+        $base = (string) realpath(($this->storageDir)(''));
+        foreach (array_slice(array_unique(array_filter($paths, is_string(...))), 0, self::ORPHAN_FILE_LIMIT) as $path) {
+            $gone = false;
+            try {
+                if (preg_match(self::FILE_PATTERN, $path, $m) === 1 && $this->einvoiceAvailable()) {
+                    $file = $base . DIRECTORY_SEPARATOR . strtr($path, '/', DIRECTORY_SEPARATOR);
+                    // resolveFile() folgt Verknüpfungen; nur eine Datei, die wirklich hier liegt, kommt infrage.
+                    $gone = $this->resolveFile($path, $m[1]) === $file
+                        && (int) filemtime($file) <= ($this->clock)() - self::ORPHAN_FILE_AGE
+                        && $this->db->get_var("SELECT 1 FROM {$this->prefix}invoices WHERE pdf_path = ? OR xml_path = ? LIMIT 1", [$path, $path]) === null
+                        && @unlink($file);
+                }
+            } catch (\Throwable $e) {
+                $this->log('warning', 'Datei ohne Rechnung nicht entfernt.', ['exception' => $e::class]);
+            }
+            $result[$gone ? 'removed' : 'kept'][] = $path;
+        }
+
+        return $result;
+    }
+
     // ── Aufbewahrung und DSGVO ─────────────────────────────────────────────────────────────────────────────────
 
     /**
@@ -1484,6 +1571,7 @@ final class InvoiceService
         for ($attempt = 1; ; $attempt++) {
             $written = [];
             $conflict = null;
+            $hidden = null;
             $nested ? $pdo->exec('SAVEPOINT cms_invoice_issue') : $pdo->beginTransaction();
             try {
                 if ($nested && $mysql) {
@@ -1508,6 +1596,10 @@ final class InvoiceService
                     throw new \RuntimeException('Nummernkreis konnte nicht gelesen werden.');
                 }
                 $conflict = $precondition();
+                if ($conflict === null && $nested && $mysql && $row['type'] === self::TYPE_INVOICE && $row['order_id'] !== null) {
+                    $hidden = $this->invoiceMeanwhile($row['order_id'], $key, $sequenceNumber);
+                    $conflict = $hidden !== null ? 'Für diese Bestellung wurde soeben eine Rechnung erstellt.' : null;
+                }
                 if ($conflict !== null) {
                     throw new \RuntimeException($conflict);
                 }
@@ -1603,6 +1695,10 @@ final class InvoiceService
                 if (!$nested && $conflict === null && $attempt < self::MAX_ATTEMPTS && self::isRetryable($e)) {
                     usleep(100000 * $attempt);
                     continue;
+                }
+                if ($hidden !== null) {
+                    // Die eigene Transaktion sieht diese Zeile nicht, deshalb wie gerade gelesen zurückgeben.
+                    return ['success' => true, 'existing' => true, 'invoice' => $hidden];
                 }
                 if ($conflict !== null) {
                     $existing = $row['type'] === self::TYPE_INVOICE && $row['order_id'] !== null ? $this->activeInvoiceIdForOrder((int) $row['order_id']) : null;
@@ -2162,6 +2258,47 @@ final class InvoiceService
         } catch (\Throwable) {
             return false;
         }
+    }
+
+    /**
+     * Gültige Rechnung zur Bestellung, die nach dem Beginn einer fremden Transaktion entstanden und darin nicht zu sehen ist (4.6.0).
+     *
+     * Die Sperre des Nummernkreises liegt schon: Alle kleineren Nummern sind gespeichert und kommen nicht mehr dazu. Gelesen werden nur die
+     * Nummern, die der eigenen Transaktion fehlen, einzeln über den eindeutigen Schlüssel. So sperrt die Abfrage nur fertige Zeilen und
+     * keine Lücken; eine Lückensperre auf der Bestellung hielte gleichzeitige Stornos auf und könnte Deadlocks auslösen. Nur wenn es eine
+     * solche Rechnung gibt, warten neue Stornos bis zum Ende der Transaktion (Frage nach ihrem Storno).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function invoiceMeanwhile(int $orderId, string $key, int $nextNumber): ?array
+    {
+        // Selbst vergebene Nummern stehen oben und sind sichtbar. Eine Zeile mehr gehört sicher zum Stand vom Beginn der Transaktion.
+        $limit = count(self::$uncommitted) + 1;
+        $visible = [];
+        foreach ($this->db->get_results(
+            "SELECT sequence_number FROM {$this->prefix}invoices WHERE sequence_key = ? AND sequence_number < ? ORDER BY sequence_number DESC LIMIT {$limit}",
+            [$key, $nextNumber]
+        ) ?: [] as $row) {
+            $visible[(int) $row->sequence_number] = true;
+        }
+        $last = count($visible) === $limit ? (int) array_key_last($visible) : 0;
+        for ($number = $nextNumber - 1; $number > $last; $number--) {
+            if (isset($visible[$number])) {
+                continue;
+            }
+            $row = $this->db->get_row(
+                "SELECT * FROM {$this->prefix}invoices WHERE sequence_key = ? AND sequence_number = ? LOCK IN SHARE MODE",
+                [$key, $number]
+            );
+            if ($row === null) {
+                break; // Anfang des Nummernkreises
+            }
+            if ((int) $row->order_id === $orderId && $row->type === self::TYPE_INVOICE && !$this->cancelledMeanwhile((int) $row->id)) {
+                return $this->mapInvoice($row, true);
+            }
+        }
+
+        return null;
     }
 
     /**

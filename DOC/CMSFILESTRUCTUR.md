@@ -49,7 +49,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 
 | Area / Bereich | Files / Dateien |
 |---|---:|
-| `CMS/admin/` | 533 |
+| `CMS/admin/` | 534 |
 | `CMS/assets/` | 2873 (mostly bundled libraries; 88 of them generated `.min` files and the admin icon subset) |
 | `CMS/core/` | 893 |
 | `CMS/themes/` | 39 |
@@ -208,7 +208,7 @@ Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 - `Services/Webhooks/WebhookService.php`, outbound webhooks / ausgehende Webhooks
 - `Services/PublicApi/`, managed API (4.4.0) / verwaltete API (4.4.0): `ApiRegistry.php` (endpoints and schemas / Endpunkte und Schemas), `OpenApiDocument.php`, `ApiController.php` (dispatch and responses / Ablauf und Antworten), `ApiClientService.php` (integrations, secrets, limits / Integrationen, Geheimnisse, Limits), `ApiTokenService.php`, `ApiScopes.php`, `ApiContentSource.php` (visibility rule / Sichtbarkeitsregel), `ApiContentReader.php`, `ApiMediaReader.php`, `ApiClient.php`, `ApiPrincipal.php`, `ApiEndpoint.php`, `ApiParameter.php`, `ApiException.php`
 - `Services/Payments/`, `BillingCycle.php`, `PaymentService.php`, `PaymentSettings.php`, `PaymentGatewayInterface.php`, `AbstractGateway.php`, `StripeGateway.php`, `MollieGateway.php`, `UnpaidOrders.php`, `InvoiceService.php`, `InvoicePrivacy.php`, `InvoiceAlerts.php` (4.6.0)
-- `Services/Payments/EInvoice/`, e-invoices (4.6.0) / E-Rechnung (4.6.0): `EInvoicePolicy.php` (format / Format), `EInvoiceRules.php` (required data / Pflichtangaben), `EInvoiceProfile.php`, `EInvoiceCustomer.php`, `CountryCodes.php`, `CiiBuilder.php` (XML), `EInvoiceSetup.php` (setup and sample / Einrichtung und Muster); admin views / Ansichten: `admin/views/subscriptions/invoices-einvoice.php`, `invoices-form.php`
+- `Services/Payments/EInvoice/`, e-invoices (4.6.0) / E-Rechnung (4.6.0): `EInvoicePolicy.php` (format / Format), `EInvoiceRules.php` (required data / Pflichtangaben), `EInvoiceProfile.php`, `EInvoiceCustomer.php`, `CountryCodes.php`, `CiiBuilder.php` (XML), `EInvoiceSetup.php` (setup and sample / Einrichtung und Muster); admin views / Ansichten: `admin/views/subscriptions/invoices-einvoice.php`, `invoices-form.php`, `invoices-files.php`
 - `Services/FeatureHooks/` additions, `BackupOffsiteHooks`, `ContentExpiryHooks`, `ContentWorkflowHooks`, `ReusableBlockHooks`, `WebhookHooks`, `PublicApiHooks` (managed API: retention and erasure / verwaltete API: Löschfrist und Kontolöschung, 4.4.0), `AlertHooks` (alert webhook event, admin notice and event sources / Webhook-Ereignis, Admin-Hinweis und Quellen der Alarme, 4.3.0), `CommunityHooks` (community listeners, module-gated / Community-Listener, hinter dem Modul-Gate), `PrivacyHooks` (privacy export files on erasure and daily pruning / Datenschutz-Exportdateien bei Löschung und im Tageslauf, 4.3.6)
 - `Services/Newsletter/` additions, `NewsletterConsentLog.php`, `NewsletterMemberService.php`; layouts / Layouts (4.5.1): `NewsletterLayouts.php`, `NewsletterMailLayout.php`, `NewsletterColors.php`; campaigns from posts / Kampagnen aus Beiträgen (4.5.1): `NewsletterDigest.php`, `NewsletterDigestPosts.php`, `NewsletterDigestRenderer.php`
 - `Services/Timeline/TimelineBlock.php` (Editor.js block / Block „Zeitleiste“, 4.2.21) and/und `Services/Incident/IncidentBlock.php` (Block „Vorfallsanzeige“, 4.2.23): sanitizer and renderer, registered by / registriert über `FeatureHooks/TimelineHooks` and/und `FeatureHooks/IncidentHooks`
@@ -508,7 +508,7 @@ These folders were **not** found under `CMS/assets/` (older docs mentioned them)
 
 **English**
 
-`CMS/admin/` contains 533 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
+`CMS/admin/` contains 534 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
 
 Module directories: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 
@@ -516,7 +516,7 @@ Entry examples that match public admin routes include `index.php`, `pages.php`, 
 
 **Deutsch**
 
-`CMS/admin/` enthält 533 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
+`CMS/admin/` enthält 534 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
 
 Modulverzeichnisse: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 

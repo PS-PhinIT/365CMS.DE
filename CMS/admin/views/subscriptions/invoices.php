@@ -94,8 +94,8 @@ $invSenderFields = [
         <?php if ($invEinvoice['hint']): ?>
             <div class="alert alert-info mb-4" role="status">
                 <div class="fw-semibold mb-1">E-Rechnungen sind ausgeschaltet.</div>
-                <p class="mb-2">Seit dem 01.01.2027 müssen Unternehmen mit mehr als 800.000 Euro Umsatz im Vorjahr ihren Geschäftskunden in Deutschland E-Rechnungen ausstellen, ab 2028 fast alle.
-                    Ausgenommen sind Rechnungen bis 250 Euro und Kleinunternehmer. Deine Steuerberatung kennt deinen Fall.</p>
+                <p class="mb-2">Laut Fachbeiträgen gilt die Pflicht zur E-Rechnung an Geschäftskunden in Deutschland seit dem 01.01.2027 für Unternehmen mit mehr als 800.000 Euro Umsatz im Vorjahr, ab 2028 für fast alle.
+                    Ausgenommen sind Rechnungen bis 250 Euro und Kleinunternehmer. Kläre mit deiner Steuerberatung, was für dich gilt.</p>
                 <div class="d-flex flex-wrap gap-2 align-items-center">
                     <a class="btn btn-sm btn-outline-primary" href="#e-rechnung">E-Rechnung einrichten</a>
                     <a href="<?= $invE($invHelp) ?>">Hilfe zu E-Rechnungen und Fristen</a>
@@ -245,6 +245,7 @@ $invSenderFields = [
                     ?>
                     <div class="card-footer small text-secondary">Rechnungen sind unveränderlich (PDF und Daten festgeschrieben, SHA-256 geprüft). Korrekturen nur per Storno-Rechnung und neuer Rechnung. Aufbewahrung <?= InvoiceService::RETENTION_YEARS ?> Jahre; DSGVO-Löschungen setzen einen Sperrvermerk.</div>
                 </div>
+                <?php if (($invData['orphan_files'] ?? []) !== []) { require __DIR__ . '/invoices-files.php'; } ?>
             </div>
 
             <div class="<?= $invEinvoice['listed'] ? 'col-xxl-4' : 'col-xl-4' ?>">

@@ -241,7 +241,7 @@ T::run('Formular „Rechnung erstellen“', static function () use ($page, $post
     T::check(!str_contains($html = $page('?create=' . $evil), '<script>alert(1)') && !str_contains($html, '<img src=x'), 'Angaben aus der Bestellung maskiert');
 });
 
-T::run('Liste: Filter und Spalte', static function () use ($page, $pdo, $one, $post, $last): void {
+T::run('Liste: Filter und Spalte', static function () use ($page, $pdo, $one, $post, $last, $order, $text): void {
     foreach (['pdf' => 'einvoice_format IS NULL', 'zugferd' => "einvoice_format = 'zugferd'", 'xrechnung' => "einvoice_format = 'xrechnung'"] as $filter => $where) {
         $numbers = $pdo->query('SELECT invoice_number FROM cms_invoices WHERE ' . $where . ' ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
         $html = $page('?einvoice=' . $filter);
@@ -254,6 +254,25 @@ T::run('Liste: Filter und Spalte', static function () use ($page, $pdo, $one, $p
     T::check(str_contains($page(), 'name="as_zugferd"'), 'Storno eines PDF als ZUGFeRD wählbar');
     $post(['action' => 'cancel', 'invoice_id' => (string) $plain, 'reason' => 'Test', 'as_zugferd' => '1']);
     T::same(['zugferd', $plain], [$last()['einvoice_format'], (int) $last()['cancels_invoice_id']], 'Storno als ZUGFeRD');
+
+    // T460-41: Zeichen, die der Schrift im PDF fehlen.
+    $glyphHint = 'Im PDF steht „?“ für Zeichen, die der Schrift fehlen. Das XML enthält sie.';
+    T::check(!str_contains($text($page()), $glyphHint), 'ohne solche Zeichen kein Hinweis');
+    $post(['action' => 'create', 'order_id' => (string) $order(['order_number' => 'ORD-ZEICHEN', 'company' => '王小明 GmbH'])]);
+    T::check($last()['einvoice_format'] === 'zugferd' && str_contains($text($page()), $glyphHint), 'fehlende Zeichen: Hinweis in der Liste');
+});
+
+T::run('Vorlage der Datenschutzerklärung nennt die neuen Angaben nur bei eingeschalteter E-Rechnung', static function () use ($site, $set): void {
+    $privacy = static fn (): string => $site->runPhp("require_once dirname(__DIR__) . '/includes/functions.php'; ini_set('error_log', '/dev/null');\n"
+        . "require_once dirname(__DIR__) . '/admin/modules/legal/LegalSitesModule.php';\n\$class = new ReflectionClass(LegalSitesModule::class);\n"
+        . "\$defaults = ['legal_profile_has_shop' => '1'];\nforeach (['cookies', 'contact_form', 'registration', 'comments', 'newsletter', 'analytics', 'external_media', 'webfonts'] as \$name) { \$defaults['legal_profile_has_' . \$name] = '0'; }\n"
+        . "echo \$class->getMethod('buildPrivacyTemplate')->invoke(\$class->newInstanceWithoutConstructor(), \$defaults);");
+    $on = $privacy();
+    T::check(str_contains($on, '11. Vertrags- und Zahlungsabwicklung') && str_contains($on, 'ob Sie als Unternehmen oder als Privatperson bestellen') && str_contains($on, 'USt-IdNr.') && str_contains($on, 'Leitweg-ID') && str_contains($on, 'XML-Datei'), 'eingeschaltet: Absatz zu den neuen Angaben', mb_substr(strip_tags($on), 0, 800));
+    $set(['einvoice_mode' => 'off']);
+    $off = $privacy();
+    $set(['einvoice_mode' => 'business']);
+    T::check(str_contains($off, '11. Vertrags- und Zahlungsabwicklung') && !str_contains($off, 'Leitweg-ID') && !str_contains($off, 'Privatperson'), 'ausgeschaltet: Text ohne den Absatz');
 });
 
 T::run('Rechte, CSRF und fremde Ansicht', static function () use ($site, $admin, $post, $page, $order, $count, $setting, $set, $pdo, $one, $mia, $text): void {
@@ -293,12 +312,52 @@ T::run('Rechte, CSRF und fremde Ansicht', static function () use ($site, $admin,
     foreach (['?sample=zugferd', '?sample=xrechnung', '?create=' . $open, '?reissue=1'] as $query) {
         T::same(403, $site->request('/admin/invoices' . $query, $admin)['status'], 'fremde Ansicht: ' . $query . ' gesperrt');
     }
-    foreach (['preview', 'reissue', 'einvoice_settings', 'einvoice_hint'] as $action) {
+    foreach (['preview', 'reissue', 'remove_files', 'einvoice_settings', 'einvoice_hint'] as $action) {
         T::same(403, $site->request('/admin/invoices', $admin, ['csrf_token' => $token, 'action' => $action, 'order_id' => (string) $open, 'einvoice_mode' => 'off'])['status'], 'fremde Ansicht: ' . $action . ' gesperrt');
     }
     T::same([$before, 'business'], [$count(), $setting('einvoice_mode')], 'nichts geändert');
     preg_match('/name="view_as_token" value="([0-9a-f]{64})"/', $site->request('/admin', $admin)['body'], $m);
     $site->request('/view-as/end', $admin, ['view_as_token' => $m[1] ?? '']);
+});
+
+T::run('Dateien ohne Rechnung: Anzeige, Rechte, Bestätigung, Audit', static function () use ($site, $pdo, $one, $page, $post, $text, $admin): void {
+    T::check(!str_contains($page(), 'id="dateien-ohne-rechnung"'), 'ohne solche Dateien keine Karte');
+    $folder = $site->dir . '/private/invoices/' . date('Y') . '/';
+    $paths = [];
+    foreach (['RE-2026-90001-0123abcd.pdf', 'RE-2026-90001-4567abcd.xml', 'RE-2026-90002-0123abcd.pdf', 'RE-2026-90003-0123abcd.pdf'] as $i => $name) {
+        file_put_contents($folder . $name, 'x');
+        touch($folder . $name, time() - ($i === 3 ? 60 : 7200));
+        $paths[] = date('Y') . '/' . $name;
+    }
+    $invoice = (string) $one('SELECT pdf_path FROM cms_invoices ORDER BY id LIMIT 1');
+    touch($site->dir . '/private/invoices/' . $invoice, time() - 7200);
+    $html = $page();
+    $card = (string) strstr($html, 'id="dateien-ohne-rechnung"');
+    T::check(str_contains($card, 'Dateien ohne Rechnung: 3') && str_contains($card, 'RE-2026-90001-0123abcd.pdf') && !str_contains($card, 'RE-2026-90003') && !str_contains($card, basename($invoice)), 'Zahl und Namen, ohne neue Dateien und ohne Rechnungen');
+    T::check(str_contains($text($html), 'ältere Sicherung der Datenbank') && str_contains($text($html), 'Bei 3 von 3 Dateien kennt die Datenbank auch die Nummer im Namen nicht.'), 'Warnung zur eingespielten Datenbank');
+    T::check(!str_contains(substr($card, 0, (int) strpos($card, '</form>')), 'checked'), 'nichts vorgewählt');
+    $there = static fn (): array => array_map(static fn (string $path): bool => is_file($site->dir . '/private/invoices/' . $path), [...$paths, $invoice]);
+    $all = ['action' => 'remove_files', 'files[0]' => $paths[0], 'files[1]' => $invoice, 'files[2]' => $paths[3], 'files[3]' => '../../config.php', 'files[4]' => $paths[1]];
+
+    $editor = (string) $site->login('redaktion', IA_PASSWORD);
+    $site->grant('editor', 'invoices.manage');
+    $token = LiveSite::csrfToken($page('', $editor), 'method="post" action="/admin/invoices"');
+    $site->grant('editor', 'invoices.manage', false);
+    $card = (string) strstr($page('', $editor), 'id="dateien-ohne-rechnung"');
+    T::check(str_contains($card, 'RE-2026-90001-0123abcd.pdf') && !str_contains($card, 'name="files[]"') && !str_contains($card, 'Dateien entfernen'), 'nur lesen: Namen ohne Auswahl und Knopf');
+    T::check(str_contains($text($post($all + ['confirm' => '1'], $editor, $token)[2]), 'invoices.manage'), 'ohne invoices.manage abgelehnt');
+    $post($all + ['confirm' => '1'], null, 'falsch');
+    T::check(str_contains($post($all)[2], 'Bitte bestätige'), 'ohne Bestätigung abgelehnt');
+    T::check(str_contains($post(['action' => 'remove_files', 'confirm' => '1'])[2], 'mindestens eine Datei'), 'ohne Auswahl abgelehnt');
+    $site->request('/admin/invoices?action=remove_files&confirm=1&files[]=' . $paths[0], $admin);
+    T::same([true, true, true, true, true], $there(), 'alle Dateien noch da');
+
+    $answer = $post($all + ['confirm' => '1']);
+    T::check(str_contains($text($answer[2]), '2 Datei(en) ohne Rechnung entfernt. 3 blieben') && str_contains($answer[2], 'Dateien ohne Rechnung: 1'), 'Ergebnis genannt', mb_substr($text($answer[2]), 0, 1500));
+    T::same([false, false, true, true, true], $there(), 'nur ausgewählte Dateien ohne Rechnung entfernt');
+    $audit = $pdo->query("SELECT * FROM cms_audit_log WHERE action = 'invoices.remove_files'")->fetchAll(PDO::FETCH_ASSOC);
+    T::check(count($audit) === 1 && str_contains(json_encode($audit), 'RE-2026-90001-0123abcd.pdf') && !str_contains(json_encode($audit), basename($invoice)), 'ein Audit-Eintrag mit den Namen', json_encode($audit));
+    T::check(str_contains($post(['action' => 'remove_files', 'files[0]' => $invoice, 'confirm' => '1'])[2], 'Nichts entfernt.') && is_file($site->dir . '/private/invoices/' . $invoice), 'Datei einer Rechnung bleibt');
 });
 
 T::run('Eingeschaltet, aber Angaben fehlen', static function () use ($page, $post, $set, $setting, $text): void {
@@ -329,7 +388,7 @@ T::run('Browser: 390 und 1280 Pixel, Tastatur, axe', static function () use ($si
     $set(['einvoice_hint_hidden' => '0']);
     $pdo->exec('DELETE FROM cms_login_attempts');
     $id = $order(['order_number' => 'ORD-BROWSER', 'country' => 'Atlantis']);
-    exec(implode(' ', array_map(escapeshellarg(...), [$node, __DIR__ . '/browser.cjs', $site->base, LiveSite::ADMIN_USER, LiveSite::ADMIN_PASSWORD, (string) $id])) . ' 2>&1', $lines, $code);
+    exec(implode(' ', array_map(escapeshellarg(...), [$node, __DIR__ . '/browser.cjs', $site->base, LiveSite::ADMIN_USER, LiveSite::ADMIN_PASSWORD, (string) $id, 'mia', IA_PASSWORD])) . ' 2>&1', $lines, $code);
     $finished = false;
     foreach ($lines as $line) {
         $result = json_decode($line, true);

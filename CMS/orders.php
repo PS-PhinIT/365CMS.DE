@@ -713,7 +713,7 @@ ob_start();
         </div>
     <?php endif; ?>
 
-    <div class="checkout-grid"<?php echo $einvoiceOn ? '' : ' style="display: grid; grid-template-columns: 1fr 350px; gap: 40px;"'; ?>>
+    <div class="checkout-grid">
         
         <!-- Left: Form -->
         <div class="checkout-form-section">
@@ -930,13 +930,24 @@ $content = ob_get_clean();
     echo '<script ' . Security::instance()->nonceAttr() . '>document.querySelectorAll("[data-cms-print]").forEach(function(b){b.addEventListener("click",function(){window.print();});});</script>' . "\n";
 }, 50);
 
+if (!$success) {
+    // 4.6.0: Spalten der Kasse. Bis 4.5.4 standen hier feste 350 Pixel für die Übersicht; im Standard-Theme blieben dem Formular rund 200
+    // Pixel, auf dem Handy noch weniger. Der Umbruch richtet sich nach der Breite, die das Theme dem Inhalt gibt, nicht nach dem Fenster.
+    // Die dreifache Klasse wiegt so viel wie vorher das umgeschriebene style-Attribut: Regeln eines Themes wirken wie bisher mit !important.
+    \CMS\Hooks::addAction('head', static function (): void {
+        echo '<style ' . Security::instance()->nonceAttr() . '>'
+            . '.checkout-grid.checkout-grid.checkout-grid{display:flex;flex-wrap:wrap;gap:24px 40px}'
+            . '.checkout-form-section.checkout-form-section.checkout-form-section{flex:999 1 420px;min-width:0}'
+            . '.checkout-summary-section.checkout-summary-section.checkout-summary-section{flex:1 1 300px;min-width:0}'
+            . '.checkout-grid input,.checkout-grid select{box-sizing:border-box;max-width:100%}'
+            . '</style>' . "\n";
+    }, 30);
+}
+
 if ($einvoiceOn && !$success) {
     // 4.6.0: Regeln der Kasse mit Kundentyp. Ohne JavaScript bleiben alle Felder sichtbar, geprüft wird immer auf dem Server.
     \CMS\Hooks::addAction('head', static function (): void {
         echo '<style ' . Security::instance()->nonceAttr() . '>'
-            // Umbruch nach der Breite des Inhaltsbereichs, den das Theme vorgibt, nicht nach der des Fensters.
-            . '.checkout-grid{display:flex;flex-wrap:wrap;gap:24px 40px}.checkout-form-section{flex:999 1 420px;min-width:0}.checkout-summary-section{flex:1 1 300px;min-width:0}'
-            . '.checkout-grid input,.checkout-grid select{box-sizing:border-box;max-width:100%}'
             . '.checkout-fieldset{min-width:0;margin:0 0 20px;padding:0;border:0}.checkout-fieldset[hidden],.checkout-field[hidden]{display:none}'
             . '.checkout-fieldset legend{padding:0;margin-bottom:5px;font-weight:600}'
             . '.checkout-business{padding:15px;border:1px solid #cbd5e1;border-radius:6px}.checkout-business legend{padding:0 6px;margin:0}'

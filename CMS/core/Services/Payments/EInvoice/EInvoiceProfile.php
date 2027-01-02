@@ -48,9 +48,6 @@ final class EInvoiceProfile
     /** Version des Snapshots mit den Feldern oben. */
     public const SNAPSHOT_VERSION = 2;
 
-    /** Name des XML im PDF, von Factur-X fest vorgegeben. */
-    public const EMBEDDED_FILE = 'factur-x.xml';
-
     /** Zahlungsart nach UNTDID 4461: SEPA-Überweisung. */
     public const MEANS_TRANSFER = '58';
     /** Zahlungsart nach UNTDID 4461: gegenseitig vereinbart, mit Klartext. */

@@ -13,7 +13,8 @@ if (!defined('ABSPATH')) {
  * Storno-Rechnung erstellen, Mail erneut senden, Einstellungen (Nummernkreis, Absender, Steuermodus).
  * E-Rechnung (4.6.0): `?create=<Bestellung>` öffnet die Angaben einer Bestellung, `?reissue=<id>` dieselben zum Stornieren und neu Ausstellen,
  * `?sample=zugferd|zugferd-xml|xrechnung` liefert ein Muster ohne Nummer, Speicherung und Mail (`manage_settings`).
- * POST-Aktionen (Feld `action`): prepare, preview, create, reissue, cancel, resend, settings, einvoice_settings, einvoice_check, einvoice_hint.
+ * POST-Aktionen (Feld `action`): prepare, preview, create, reissue, cancel, resend, remove_files (Dateien ohne Rechnung), settings, einvoice_settings,
+ * einvoice_check, einvoice_hint.
  * Rechte (Audit 4.3.6, ACCESS-06, Entscheidung F8-10): Seite, Liste und Download mit `invoices.view` (lesend);
  * Erstellen, Storno und Versand zusätzlich `invoices.manage`; Einstellungen zusätzlich `manage_settings`.
  */
@@ -46,7 +47,7 @@ function cms_admin_invoices_can_access(): bool
 function cms_admin_invoices_action_capability(string $action): ?string
 {
     return match ($action) {
-        'create', 'cancel', 'resend', 'prepare', 'preview', 'reissue' => 'invoices.manage',
+        'create', 'cancel', 'resend', 'prepare', 'preview', 'reissue', 'remove_files' => 'invoices.manage',
         'settings', 'einvoice_settings', 'einvoice_check', 'einvoice_hint' => 'manage_settings',
         default => null,
     };
@@ -393,6 +394,30 @@ function cms_admin_invoices_check(InvoiceService $service, EInvoiceSetup $setup,
         : ['success' => true, 'message' => 'Alle Angaben sind da, und ein Muster ließ sich erzeugen. Gespeichert wurde noch nichts.'];
 }
 
+/**
+ * Entfernt ausgewählte Dateien ohne Rechnung (4.6.0). Der Dienst prüft jede noch einmal; ins Audit-Protokoll kommen die Namen.
+ *
+ * @return array<string, mixed>
+ */
+function cms_admin_invoices_remove_files(InvoiceService $service, array $post): array
+{
+    $files = is_array($post['files'] ?? null) ? $post['files'] : [];
+    if ($files === [] || empty($post['confirm'])) {
+        return ['success' => false, 'error' => $files === [] ? 'Bitte wähle mindestens eine Datei aus.' : 'Bitte bestätige, dass die ausgewählten Dateien zu keiner Rechnung gehören. Nichts wurde entfernt.'];
+    }
+    $result = $service->removeOrphanFiles($files);
+    if ($result['removed'] === []) {
+        return ['success' => false, 'error' => 'Nichts entfernt. Die Dateien gehören zu einer Rechnung, sind noch zu neu oder fehlen schon.'];
+    }
+
+    return cms_admin_invoices_audit(
+        ['success' => true, 'message' => count($result['removed']) . ' Datei(en) ohne Rechnung entfernt.' . ($result['kept'] !== [] ? ' ' . count($result['kept']) . ' blieben, weil sie die Prüfung nicht bestanden.' : '')],
+        'remove_files',
+        'Dateien ohne Rechnung entfernt',
+        ['files' => $result['removed']]
+    );
+}
+
 $sectionPageConfig = [
     'section' => 'invoices',
     'route_path' => '/admin/invoices',
@@ -432,6 +457,7 @@ $sectionPageConfig = [
             'invoices' => $service->listInvoices($filter, $paging['per_page'], $paging['offset'], $listState->sort),
             'list_state' => $listState,
             'pagination' => $paging,
+            'orphan_files' => $service->orphanFiles(),
             'orders' => $service->ordersWithoutInvoice(CMS_ADMIN_INVOICES_ORDER_LIMIT),
             'settings' => $settings,
             'seller' => $seller,
@@ -500,6 +526,7 @@ $sectionPageConfig = [
                 ['cancels_invoice_id' => (int) ($post['invoice_id'] ?? 0)]
             ),
             'resend' => $service->resendMail(max(0, (int) ($post['invoice_id'] ?? 0))),
+            'remove_files' => cms_admin_invoices_remove_files($service, $post),
             'settings' => cms_admin_invoices_audit($settings($post), 'settings', 'Rechnungseinstellungen gespeichert'),
             'einvoice_settings' => cms_admin_invoices_audit($einvoice($setup->save($post)), 'einvoice_settings', 'Einstellungen der E-Rechnung gespeichert', ['mode' => $text('einvoice_mode')]),
             'einvoice_check' => $einvoice(cms_admin_invoices_check($service, $setup, $post), true),

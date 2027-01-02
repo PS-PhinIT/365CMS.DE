@@ -285,7 +285,8 @@ function invMysqlSchema(PDO $pdo): void
 //   php TESTS/invoices/run.php --db-worker <datenbank> <ablage> <startdatei> <ergebnisdatei> <aufträge, kommagetrennt>
 // Auftrag: `<id>` oder `inv:<id>` = createForOrder(), `cancel:<rechnungs-id>` = createCancellation(),
 // `refund:<bestell-id>` bzw. `chargeback:<bestell-id>` = Erstattung/Rückbuchung über PaymentService::receive() (Transaktion des
-// Webhooks, Storno-Rechnung darin), `paid:<bestell-id>` = Zahlungseingang über receive() (Rechnung über InvoiceHooks).
+// Webhooks, Storno-Rechnung darin), `plugin:<id>` = createForOrder() in einer fremden Transaktion, die `invoices` schon gelesen hat (4.6.0),
+// `paid:<bestell-id>` = Zahlungseingang über receive() (Rechnung über InvoiceHooks).
 if (($argv[1] ?? '') === '--db-worker') {
     [, , $workerDb, $workerDir, $workerStart, $workerOut, $workerJobs] = $argv;
     $workerConnection = new MariaDbTestDatabase(MariaDbTestDatabase::connect($workerDb), $workerDb);
@@ -338,6 +339,13 @@ if (($argv[1] ?? '') === '--db-worker') {
         $result = [];
         if ($op === 'inv') {
             $result = $fixture['service']->createForOrder($id);
+        } elseif ($op === 'plugin') {
+            $workerPdo = $workerConnection->getPdo();
+            $workerPdo->beginTransaction();
+            $workerPdo->query('SELECT COUNT(*) FROM cms_invoices')->fetchAll();
+            usleep(random_int(0, 30000));
+            $result = $fixture['service']->createForOrder($id);
+            $workerPdo->commit();
         } elseif ($op === 'cancel') {
             $result = $fixture['service']->createCancellation($id, 'Paralleltest');
         } else {

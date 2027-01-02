@@ -1,11 +1,11 @@
 /*
- * Browserteil der Gruppe invoice-admin: node browser.cjs <Adresse> <Benutzer> <Passwort> <Bestellung mit fehlendem Land>
+ * Browserteil der Gruppe invoice-admin: node browser.cjs <Adresse> <Benutzer> <Passwort> <Bestellung mit fehlendem Land> <Mitglied> <dessen Passwort>
  * Gibt je Prüfung eine JSON-Zeile aus, am Ende „fertig“.
  */
 const fs = require('fs');
 const { chromium } = require('playwright');
 
-const [base, user, password, order] = process.argv.slice(2);
+const [base, user, password, order, member, memberPassword] = process.argv.slice(2);
 const check = (ok, label, detail = '') => console.log(JSON.stringify({ ok: Boolean(ok), label, detail: ok ? '' : String(typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 1500) }));
 const same = (expected, actual, label) => check(JSON.stringify(expected) === JSON.stringify(actual), label, 'erwartet ' + JSON.stringify(expected) + ' | ist ' + JSON.stringify(actual));
 const errors = [];
@@ -43,10 +43,13 @@ const press = async (page, selector) => { await page.focus(selector); await Prom
         page.setDefaultTimeout(20000);
         page.on('pageerror', (error) => errors.push(error.message));
         page.on('console', (message) => { if (/Content Security Policy|TrustedHTML/.test(message.text())) errors.push(message.text()); });
-        await page.goto('/cms-login');
-        await page.fill('form input[type="text"], form input[type="email"]', user);
-        await page.fill('form input[type="password"]', password);
-        await Promise.all([page.waitForNavigation(), page.keyboard.press('Enter')]);
+        const login = async (name, secret) => {
+            await page.goto('/cms-login');
+            await page.fill('form input[type="text"], form input[type="email"]', name);
+            await page.fill('form input[type="password"]', secret);
+            await Promise.all([page.waitForNavigation(), page.keyboard.press('Enter')]);
+        };
+        await login(user, password);
 
         await page.goto('/admin/invoices');
         await look(page, 'Rechnungen', '.page-body');
@@ -76,8 +79,11 @@ const press = async (page, selector) => { await page.focus(selector); await Prom
         await page.fill('#invFormReason', 'Testgrund');
         await press(page, '#rechnung-angaben .btn-danger');
         check((await page.textContent('.page-body')).includes('neu ausgestellt: ') && !page.url().includes('reissue='), 'neu ausgestellt, Formular zu', page.url());
+        await context.clearCookies();
+        await login(member, memberPassword);
         await page.goto('/member/invoices');
-        check((await page.textContent('body')).length > 0, 'Mitgliederseite lädt');
+        check((await page.textContent('body')).includes('ZUGFeRD'), 'Mitgliederseite zeigt E-Rechnungen');
+        await look(page, 'Mitgliederseite', 'section[aria-labelledby="member-invoices-title"]');
         same([], errors, 'keine Fehler im Browser');
     } finally {
         await browser.close();

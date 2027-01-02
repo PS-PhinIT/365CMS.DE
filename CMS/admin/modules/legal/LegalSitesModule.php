@@ -1455,6 +1455,7 @@ class LegalSitesModule
                 $html .= ' Eingesetzte Zahlungsdienstleister: ' . $this->escape($paymentProviders) . '.';
             }
             $html .= '</p>';
+            $html .= $this->buildEinvoicePrivacyParagraph();
             // 4.1.0 (5b): Rechnungen unterliegen der Aufbewahrungspflicht; Löschanfragen führen zur Sperrung.
             $html .= '<p>Rechnungen und die zugehörigen Bestelldaten bewahren wir aufgrund handels- und steuerrechtlicher Pflichten (§ 147 AO, § 14b UStG, § 257 HGB) acht Jahre ab Ende des Kalenderjahres der Ausstellung auf (Art. 6 Abs. 1 lit. c DSGVO). Bis zum Ablauf dieser Frist können wir sie nicht löschen; auf Ihren Antrag schränken wir die Verarbeitung ein (Sperrung), sodass die Daten nur noch zur Erfüllung der Aufbewahrungspflicht genutzt werden. Eine Auskunft umfasst auch Ihre Rechnungen.</p>';
         }
@@ -1500,6 +1501,20 @@ class LegalSitesModule
         } catch (\Throwable) {
             return '';
         }
+    }
+
+    /** Angaben, nach denen der Bestellablauf nur bei eingeschalteter E-Rechnung fragt (4.6.0); sonst leer. */
+    private function buildEinvoicePrivacyParagraph(): string
+    {
+        try {
+            $mode = \CMS\Services\Payments\InvoiceService::getInstance()->settings()['einvoice_mode'];
+        } catch (\Throwable) {
+            return '';
+        }
+
+        return $mode === \CMS\Services\Payments\InvoiceService::EINVOICE_OFF ? '' : '<p>Bei einer Bestellung fragen wir, ob Sie als Unternehmen oder als Privatperson bestellen. '
+            . 'Danach richtet sich das Format der Rechnung. Von Unternehmen speichern wir zusätzlich die Firma und, falls angegeben, die USt-IdNr., eine Referenz für die Rechnung (bei Behörden die Leitweg-ID) '
+            . 'und das gewünschte Rechnungsformat. Firma, USt-IdNr. und Referenz stehen auf der Rechnung und bei elektronischen Rechnungen auch in der XML-Datei.</p>';
     }
 
     private function buildMinimalPrivacyModeSection(array $profile): string

@@ -89,13 +89,16 @@ Ab Werk aus. Dann bleiben Snapshot, PDF und Mail wie in 4.5.4. Die Einstellung `
 - **SHA-256** in `pdf_sha256`; jeder Download vergleicht die Datei, verändert → kein Download, Fehler im Protokoll `invoices`.
 - **Korrektur nur per Storno-Rechnung:** *Stornieren …* in der Liste (Grund erscheint auf dem PDF). Die Storno-Rechnung hat eine eigene Nummer, verweist auf Nummer und Datum der Rechnung (`cancels_invoice_id`, Text im PDF), trägt die negativen Beträge und gehört demselben Konto. Je Rechnung genau ein Storno, keine Storno-Rechnung einer Storno-Rechnung. Danach kann für die Bestellung eine neue Rechnung erstellt werden.
 
+- **Dateien ohne Rechnung (seit 4.6.0):** Bricht PHP mitten in der Vergabe hart ab, können PDF oder XML ohne Rechnung liegen bleiben. Die Seite *Rechnungen* nennt dann Zahl und Namen, sobald die Dateien älter als eine Stunde sind. Gelöscht wird nichts von selbst: Mit `invoices.manage` lassen sich Dateien auswählen und nach einer Bestätigung entfernen, höchstens 100 je Vorgang. Jede wird davor noch einmal geprüft, die Namen stehen im Audit-Protokoll (`invoices.remove_files`).
+  **Vorsicht nach dem Einspielen einer älteren Datenbank ohne die Dateien:** Dann fehlen die Zeilen neuerer Rechnungen, ihre Dateien liegen aber noch da. Diese Rechnungen haben die Kunden schon, du musst sie aufbewahren. Entferne in diesem Fall nichts, auch nicht, wenn zwei Installationen denselben Ordner benutzen.
+
 ### Rechte
 
 | Wer | Was |
 |---|---|
 | Mitglied | `/member/subscription/invoices` (auch `/member/invoices`): eigene Rechnungen; Download `GET /member/invoices/{id}` nur für den Eigentümer (`user_id` der Bestellung), nicht bei Sperrvermerk. Fremde oder unbekannte IDs → 404. XML der E-Rechnung: `GET /member/invoices/{id}/xml` mit denselben Prüfungen, ohne XML 404 |
 | Admin oder delegierte Rolle mit `invoices.view` | `/admin/invoices` lesend: alle Rechnungen inkl. gesperrter, Download `?download=<id>`, XML `?xml=<id>` (seit 4.6.0), DSGVO-Exporte |
-| zusätzlich `invoices.manage` | Rechnung für eine Bestellung erstellen, Storno-Rechnung erstellen, Mail erneut senden |
+| zusätzlich `invoices.manage` | Rechnung für eine Bestellung erstellen, Storno-Rechnung erstellen, Mail erneut senden, Dateien ohne Rechnung entfernen |
 | zusätzlich `manage_settings` | Einstellungen (Nummernkreis, Steuermodus, Absender, Automatik), Karte *E-Rechnung* mit Muster (`?sample=…`) |
 
 Seit 4.3.6 (Audit 4.3.6 ACCESS-06, Entscheidung F8-10) prüft die Seite das Recht je Aktion: Ohne `invoices.manage` bzw. `manage_settings` blendet sie die Formulare aus und weist ein trotzdem gesendetes POST mit „Keine Berechtigung …“ ab. Bis 4.3.5 erlaubte `invoices.view` alle vier Schreibaktionen. Die Rolle `admin` hat alle drei Rechte; anderen Rollen wird `invoices.manage` nicht automatisch erteilt. Wer einer Rolle bisher `invoices.view` für die Buchhaltung gegeben hat, ergänzt unter *Benutzer → Rollen & Rechte* (Gruppe *payments*) `invoices.manage`.
@@ -112,7 +115,7 @@ Nach dem Erstellen geht eine Mail mit dem PDF als Anhang an die E-Mail der Beste
 - **DSGVO-Löschantrag** (`dsgvo_delete_data`) und **Löschen eines Kontos** (`cms_user_deleted`): Rechnungen und PDFs bleiben, erhalten aber einen **Sperrvermerk** (`restricted_at`, Art. 18 i. V. m. Art. 17 Abs. 3 lit. b DSGVO). Gesperrte Rechnungen erscheinen nicht mehr im Mitgliederbereich, nur noch für Admins mit `invoices.view` (Kennzeichnung *Gesperrt*). Die Tabellen haben keinen Fremdschlüssel auf `users`, nichts wird kaskadierend gelöscht.
 - **Käufe ohne Konto (seit 4.4.6):** Ein Löschantrag sperrt auch Rechnungen ohne Konto, deren Bestellung die geprüfte E-Mail-Adresse des Antrags trägt, wie sie die Auskunft zuordnet. Rechnungen eines anderen Kontos bleiben unberührt.
 - **DSGVO-Auskunft** (`dsgvo_export_data`, *Einstellungen → Auskunft & Löschen* → abschließen): alle Rechnungen der Person, auch gesperrte, zugeordnet über das Konto oder die E-Mail der Bestellung, als JSON mit Rechnungsdaten (`InvoicePrivacy`, privater Speicher `invoices/privacy-exports/`, Download unter *Abos → Rechnungen*, Löschung nach 30 Tagen). Die Selbstauskunft im Mitgliederbereich enthält den Schlüssel `invoices`.
-- **Datenschutzerklärung:** Die Vorlage unter *Rechtstexte* nennt im Abschnitt „Vertrags- und Zahlungsabwicklung“ die achtjährige Aufbewahrung (§ 147 AO, § 14b UStG, § 257 HGB) und die Sperrung statt Löschung; bestehende Texte neu erzeugen.
+- **Datenschutzerklärung:** Die Vorlage unter *Rechtstexte* nennt im Abschnitt „Vertrags- und Zahlungsabwicklung“ die achtjährige Aufbewahrung (§ 147 AO, § 14b UStG, § 257 HGB) und die Sperrung statt Löschung; bestehende Texte neu erzeugen. Seit 4.6.0 nennt sie bei eingeschalteter E-Rechnung auch Kundentyp, USt-IdNr., Referenz und Wunschformat aus der Kasse.
 - **Webhook** `invoice.created` (`invoice_id`, `type`, `order_id`) für ausgehende Webhooks (*Einstellungen → Webhooks*).
 
 ### Einstellungen (`invoices.*`)

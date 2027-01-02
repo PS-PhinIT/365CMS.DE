@@ -154,6 +154,23 @@ if (version_compare($release, '4.3.4', '>=')) {
     }
 }
 
+// S460-17: Die Prüfwerkzeuge der E-Rechnung (KoSIT, veraPDF, Mustang) und ihre Regeln gehören nicht ins Paket.
+if (class_exists(ZipArchive::class)) {
+    foreach ([$updateZip, $fullZip] as $package) {
+        $zip = new ZipArchive();
+        release340Assert($zip->open($package) === true, 'Release-Paket kann nicht geöffnet werden: ' . basename($package));
+        $tools = [];
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $entry = (string) $zip->getNameIndex($i);
+            if (preg_match('/\.(?:jar|whl|xslt|sch)$/i', $entry) === 1) {
+                $tools[] = $entry;
+            }
+        }
+        $zip->close();
+        release340Assert($tools === [], basename($package) . ' enthält Prüfwerkzeuge: ' . implode(', ', array_slice($tools, 0, 5)));
+    }
+}
+
 $updateHash = hash_file('sha256', $updateZip);
 $checksumFile = $root . 'RELEASE/PUBLIC/SHA256SUMS';
 $checksums = is_file($checksumFile) ? (string) file_get_contents($checksumFile) : '';

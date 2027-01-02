@@ -1,5 +1,6 @@
 /*
- * Browserteil der Gruppe checkout-business: node browser.cjs <Adresse>
+ * Browserteil der Gruppe checkout-business: node browser.cjs <Adresse> [spalten]
+ * Mit „spalten“ nur die Breite von Formular und Übersicht, bei jeder Einstellung der E-Rechnung.
  * Gibt je Prüfung eine JSON-Zeile aus, am Ende „fertig“.
  */
 const fs = require('fs');
@@ -66,9 +67,56 @@ const describedBy = (page, name) => page.evaluate((field) => {
     return (item.getAttribute('aria-describedby') || '').split(' ').filter((id) => id.startsWith('checkout-error-')).map((id) => document.getElementById(id).textContent).join(' ');
 }, name);
 
+/** Breite von Formular und Übersicht, mit dem Standard-Theme, mit Regeln anderer Themes und in einem breiten Inhaltsbereich. */
+async function columns(browser) {
+    const themes = {
+        'Standard-Theme': '',
+        'Theme mit den alten Spalten': '.checkout-grid{display:grid;grid-template-columns:1fr 350px;gap:40px}',
+        'Theme mit Breiten in Prozent': '.checkout-form-section{width:60%}.checkout-summary-section{width:40%}',
+        'Theme mit eigener Spalte': '.checkout-grid{grid-template-columns:1fr !important}',
+        'Theme mit Blöcken': '.checkout-grid{display:block !important}',
+    };
+    for (const [name, css] of Object.entries(themes)) {
+        const page = await (await browser.newContext({ baseURL: base })).newPage();
+        page.on('console', (message) => { if (/Content Security Policy/.test(message.text())) errors.push(message.text()); });
+        await page.route('**/orders.php*', async (route) => {
+            const response = await route.fetch();
+            const body = await response.text();
+            const nonce = (body.match(/nonce="([^"]+)"/) || [])[1];
+            await route.fulfill({ response, body: body.replace('</head>', `<style nonce="${nonce}">${css}</style></head>`) });
+        });
+        for (const width of [390, 768, 1280, 1600]) {
+            await page.setViewportSize({ width, height: 900 });
+            await page.goto('/orders.php?plan=1');
+            const seen = await page.evaluate(() => {
+                const size = (selector) => Math.round(document.querySelector(selector).getBoundingClientRect().width);
+                const limit = document.documentElement.clientWidth;
+                return { form: size('.checkout-form-section'), zip: size('[name="zip"]'), over: [...document.querySelectorAll('.checkout-container *')].filter((item) => item.getBoundingClientRect().right > limit + 1).length };
+            });
+            check(seen.form >= (width < 400 ? 260 : 420) && seen.zip >= 60 && seen.over === 0, `${name} ${width}: Formular breit genug, nichts ragt über den Rand`, seen);
+        }
+        if (css === '') {
+            // Gibt ein Theme dem Inhalt mehr Platz, stehen Formular und Übersicht nebeneinander.
+            const wide = await page.evaluate(() => {
+                for (let item = document.querySelector('.checkout-container').parentElement; item && item !== document.body; item = item.parentElement) { item.style.maxWidth = 'none'; item.style.display = 'block'; }
+                const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+                return [Math.round(box('.checkout-form-section').top - box('.checkout-summary-section').top), box('.checkout-form-section').width >= 420, box('.checkout-summary-section').width >= 280, box('.checkout-form-section').width > box('.checkout-summary-section').width];
+            });
+            same([0, true, true, true], wide, 'breiter Inhaltsbereich: Übersicht neben dem Formular');
+        }
+        await page.context().close();
+    }
+    same([], errors, 'keine Meldung der CSP');
+}
+
 (async () => {
     const browser = await chromium.launch();
     try {
+        if (process.argv[3] === 'spalten') {
+            await columns(browser);
+            console.log('fertig');
+            return;
+        }
         // Mit JavaScript: Unternehmen
         let page = await open(browser);
         same(false, await page.isVisible(business), 'mit JavaScript: Angaben zum Unternehmen zuerst ausgeblendet');

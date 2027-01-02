@@ -18,6 +18,7 @@ Since 4.6.0, 365CMS can issue invoices as ZUGFeRD 2.6 (PDF/A-3 with embedded XML
 5. *Muster ansehen* öffnet eine ZUGFeRD-Rechnung an einen erfundenen Kunden, auf Wunsch auch das XML. Das Muster nutzt die gespeicherten Angaben. Es verbraucht keine Nummer und wird weder gespeichert noch verschickt.
 6. Unter *E-Rechnungen ausstellen* „Für Geschäftskunden in Deutschland“ oder „Für alle Kunden“ wählen und speichern. Fehlt eine Angabe oder gelingt das Muster nicht, bleibt alles wie vorher, und die Meldung nennt den Grund.
 7. Nur bei Bedarf *XRechnung auf Wunsch anbieten*. Kunden können sie dann in der Kasse wählen und geben dabei ihre Referenz an, Behörden die Leitweg-ID.
+8. Datenschutzerklärung ergänzen: Die Kasse speichert jetzt auch Kundentyp, USt-IdNr., Referenz und gewünschtes Format. Die Vorlage unter *Einstellungen → Rechtstexte* enthält dazu einen Absatz, solange E-Rechnungen eingeschaltet sind und im Profil ein Shop oder Zahlungsanbieter eingetragen ist. Ein schon gespeicherter Text ändert sich nicht von selbst. Der Absatz ersetzt keine rechtliche Prüfung.
 
 Nach dem Einschalten fragt die Kasse, ob jemand als Unternehmen oder als Privatperson bestellt. Vorhandene Rechnungen bleiben unverändert.
 
@@ -37,7 +38,7 @@ Mitglieder laden PDF und XML unter `/member/subscription/invoices`. Sie sehen nu
 
 ### Fristen
 
-Stand Januar 2027, allgemein für Rechnungen zwischen Unternehmen in Deutschland (§ 14 und § 27 Abs. 38 UStG). Das ist keine Rechts- oder Steuerberatung. Was für dich gilt, klärt deine Steuerberatung.
+Stand Januar 2027, allgemein für Rechnungen zwischen Unternehmen in Deutschland (§ 14 und § 27 Abs. 38 UStG). Die Angaben stammen aus Fachbeiträgen, nicht aus den amtlichen Texten selbst. Das ist keine Rechts- oder Steuerberatung. Kläre mit deiner Steuerberatung, was für dich gilt.
 
 | Umsatz ausgeführt | Einfaches PDF noch möglich |
 |---|---|
@@ -46,9 +47,9 @@ Stand Januar 2027, allgemein für Rechnungen zwischen Unternehmen in Deutschland
 | 2027, Umsatz im Vorjahr über 800.000 Euro | nein |
 | ab 2028 | nein |
 
-Die Frist gilt auch, wenn du eine Rechnung stornierst und neu ausstellst. Ein PDF braucht das Einverständnis des Kunden, eine E-Rechnung im Rahmen der Pflicht nicht.
+Die Frist gilt auch, wenn du eine Rechnung stornierst und neu ausstellst. Ein PDF braucht laut Fachbeiträgen das Einverständnis des Kunden, eine E-Rechnung im Rahmen der Pflicht nicht.
 
-Nicht betroffen sind Rechnungen bis 250 Euro, Rechnungen von Kleinunternehmern, Rechnungen an Privatpersonen und Rechnungen an Kunden im Ausland. E-Rechnungen sind dort trotzdem möglich. Die Einstellung „Für Geschäftskunden in Deutschland“ stellt auch kleine Beträge als ZUGFeRD aus, wenn die Anschrift vollständig ist.
+Nicht betroffen sind laut Fachbeiträgen Rechnungen bis 250 Euro, Rechnungen von Kleinunternehmern, Rechnungen an Privatpersonen und Rechnungen an Kunden im Ausland. E-Rechnungen sind dort trotzdem möglich. Die Einstellung „Für Geschäftskunden in Deutschland“ stellt auch kleine Beträge als ZUGFeRD aus, wenn die Anschrift vollständig ist.
 
 Läuft ein Jahresabo über den Jahreswechsel, hängt es vom Einzelfall ab, welcher Zeitpunkt zählt. Frage dazu deine Steuerberatung.
 
@@ -63,11 +64,12 @@ Kommen solche Fälle öfter vor, ist das Einschalten einfacher. Der Hinweis übe
 
 ### Grenzen
 
-- Kein Empfang von E-Rechnungen. Jedes Unternehmen in Deutschland muss sie seit 2025 annehmen können; dafür reicht ein E-Mail-Postfach.
+- Kein Empfang von E-Rechnungen. Laut Fachbeiträgen muss jedes Unternehmen in Deutschland sie seit 2025 annehmen können; dafür reicht ein E-Mail-Postfach.
 - Kein Peppol, kein UBL, keine weiteren ZUGFeRD-Profile und keine Übertragung an Portale von Behörden. Die XML-Datei einer XRechnung reichst du dort selbst ein.
 - Eine USt-IdNr. prüft das CMS nur auf die richtige Schreibweise, nicht bei einer Behörde.
 - E-Rechnungen mit Reverse Charge gibt es nur für Kunden in der EU mit einer USt-IdNr. aus der EU, nicht mit einer Nummer aus der Schweiz, Großbritannien oder Nordirland.
 - Kein einfaches PDF als Ersatz: Scheitert eine E-Rechnung, bleibt die Bestellung ohne Rechnung in der Liste.
+- Nur Euro: Legt ein Plugin eine Bestellung in einer anderen Währung an und soll sie eine E-Rechnung bekommen, entsteht keine Rechnung. Die Bestellung bleibt in der Liste.
 - Zeichen, die der Schrift im PDF fehlen, erscheinen dort als „?“. Das XML enthält sie.
 
 ### Technik

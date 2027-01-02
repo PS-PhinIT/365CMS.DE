@@ -82,7 +82,7 @@ if ($invEinvoice['on']) {
         <?php if ($invOriginal !== null): ?>
             <p>Zuerst entsteht eine Storno-Rechnung, dann eine neue Rechnung mit eigener Nummer. Die alte Rechnung bleibt gespeichert.</p>
             <?php if ($invOriginal['einvoice_format'] === ''): ?>
-                <p class="form-hint">Für Leistungen aus 2025 und 2026 ist ein einfaches PDF zulässig, wenn die Rechnung bis zum 30.06.2027 beim Kunden ist. Für 2027 hängt es von deinem Umsatz im Vorjahr ab. <a href="<?= $invE($invHelp) ?>">Fristen in der Hilfe</a></p>
+                <p class="form-hint">Für Leistungen aus 2025 und 2026 reicht laut Fachbeiträgen ein einfaches PDF, wenn die Rechnung bis zum 30.06.2027 beim Kunden ist. Für 2027 kommt es auf deinen Umsatz im Vorjahr an. Kläre deinen Fall mit deiner Steuerberatung. <a href="<?= $invE($invHelp) ?>">Fristen in der Hilfe</a></p>
             <?php endif; ?>
         <?php endif; ?>
 

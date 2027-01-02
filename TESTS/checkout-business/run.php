@@ -202,7 +202,12 @@ T::run('T460-03: E-Rechnung aus, Kasse wie in 4.5.4', static function () use ($s
     }
     foreach ($states() as $name => $content) {
         T::check(strlen($content) > 200, $name . ': Ausschnitt gefunden');
-        T::same((string) file_get_contents(__DIR__ . '/fixtures/' . $name . '-454.txt'), $content, $name . ': Byte für Byte wie 4.5.4');
+        $expected = (string) file_get_contents(__DIR__ . '/fixtures/' . $name . '-454.txt');
+        // Einzige gewollte Abweichung (4.6.0): Die festen Spalten `1fr 350px` am Rahmen entfallen, weil dem Formular im Standard-Theme nur
+        // rund 200 Pixel blieben. Felder, Werte, Reihenfolge und alle übrigen Stile bleiben; das prüft weiter der ganze Vergleich.
+        $expected = str_replace('<div class="checkout-grid cms-s-f819741c6ac2">', '<div class="checkout-grid">', $expected, $columns);
+        T::same(in_array($name, ['formular', 'fehler'], true) ? 1 : 0, $columns, $name . ': Rahmen der Spalten');
+        T::same($expected, $content, $name . ': sonst Byte für Byte wie 4.5.4');
     }
     $page = $site->request('/orders.php?plan=1', $site->newJar())['body'];
     T::check(!str_contains($page, 'data-checkout-business') && !str_contains($page, 'checkout-fieldset') && !str_contains($page, 'customer_type'), 'weder Felder noch Skript oder Stile der E-Rechnung');
@@ -221,6 +226,36 @@ T::run('Spalten der E-Rechnung fehlen noch: Kasse wie ausgeschaltet', static fun
     T::same($columns, $pdo->query("SHOW CREATE TABLE cms_invoices")->fetch()['Create Table'], 'Tabelle wieder wie vorher');
 });
 
+/** Startet `browser.cjs` und übernimmt die Prüfungen; false ohne node oder Playwright. */
+$browser = static function (string ...$arguments) use ($site, $pdo): bool {
+    $node = trim((string) shell_exec('command -v node'));
+    exec(escapeshellarg($node ?: 'node') . ' -e ' . escapeshellarg('require("playwright")') . ' 2>&1', $ignored, $missing);
+    if ($node === '' || $missing !== 0) {
+        T::info('übersprungen: node oder Playwright fehlt (NODE_PATH setzen)');
+
+        return false;
+    }
+    $pdo->exec('DELETE FROM cms_login_attempts');
+    exec(implode(' ', array_map(escapeshellarg(...), [$node, __DIR__ . '/browser.cjs', $site->base, ...$arguments])) . ' 2>&1', $lines, $code);
+    $finished = false;
+    foreach ($lines as $line) {
+        $result = json_decode($line, true);
+        if (is_array($result) && isset($result['label'])) {
+            T::check($result['ok'] === true, $result['label'], (string) ($result['detail'] ?? ''));
+        } elseif (str_starts_with($line, 'axe-core fehlt')) {
+            T::info($line);
+        }
+        $finished = $finished || $line === 'fertig';
+    }
+    T::check($code === 0 && $finished, 'Ablauf vollständig', implode("\n", array_slice($lines, -25)));
+
+    return true;
+};
+
+T::run('E-Rechnung aus: Breite des Formulars bei 390 bis 1600 Pixeln, auch mit Regeln eines Themes', static function () use ($browser): void {
+    $browser('spalten');
+});
+
 $invoices(['einvoice_mode' => 'business', 'einvoice_allow_xrechnung' => '1', 'sender_name' => 'Beispiel GmbH', 'sender_street' => 'Weg 1', 'sender_zip' => '10115', 'sender_city' => 'Berlin', 'sender_country' => 'DE', 'tax_number' => '12/345/67890', 'send_mail' => '0']);
 
 T::run('T460-10: Unternehmen und Privatperson ohne JavaScript', static function () use ($site, $order, $last, $placed, $fieldError): void {
@@ -234,6 +269,8 @@ T::run('T460-10: Unternehmen und Privatperson ohne JavaScript', static function 
     T::same([true], array_values(array_unique($names)), 'alle sichtbar und bedienbar');
     T::same(0, $document->querySelectorAll('[name="customer_type"][checked]')->length, 'nichts vorgewählt');
     T::same(0, $document->querySelectorAll('.checkout-fieldset [style]')->length, 'neue Felder ohne style-Attribut');
+    $help = implode(' ', array_map(static fn (string $id): string => (string) $document->getElementById($id)?->textContent, array_filter(explode(' ', (string) $document->querySelector('[name="buyer_reference"]')?->getAttribute('aria-describedby')))));
+    T::check(str_contains($help, 'Leitweg-ID') && str_contains($help, 'Bitte keine persönlichen Angaben.'), 'S460-18: Hilfe am Feld Referenz warnt vor persönlichen Angaben', $help);
 
     T::check($placed($order(['customer_type' => 'business', 'company' => 'Muster & Söhne GmbH', 'vat_id' => 'de 123 456 789', 'buyer_reference' => '04011000-12345-34', 'xrechnung' => '1'])), 'Unternehmen: bestellt');
     $row = $last();
@@ -350,28 +387,11 @@ T::run('Englisch: Website in englischer Sprache', static function () use ($order
     $option('language', 'de');
 });
 
-T::run('Browser: 390 und 1280 Pixel, mit und ohne JavaScript, axe', static function () use ($site, $pdo): void {
-    $node = trim((string) shell_exec('command -v node'));
-    exec(escapeshellarg($node ?: 'node') . ' -e ' . escapeshellarg('require("playwright")') . ' 2>&1', $ignored, $missing);
-    if ($node === '' || $missing !== 0) {
-        T::info('übersprungen: node oder Playwright fehlt (NODE_PATH setzen)');
-
+T::run('Browser: 390 und 1280 Pixel, mit und ohne JavaScript, axe', static function () use ($browser, $pdo): void {
+    $pdo->exec('DELETE FROM cms_orders');
+    if (!$browser()) {
         return;
     }
-    $pdo->exec('DELETE FROM cms_login_attempts');
-    $pdo->exec('DELETE FROM cms_orders');
-    exec(implode(' ', array_map(escapeshellarg(...), [$node, __DIR__ . '/browser.cjs', $site->base])) . ' 2>&1', $lines, $code);
-    $finished = false;
-    foreach ($lines as $line) {
-        $result = json_decode($line, true);
-        if (is_array($result) && isset($result['label'])) {
-            T::check($result['ok'] === true, $result['label'], (string) ($result['detail'] ?? ''));
-        } elseif (str_starts_with($line, 'axe-core fehlt')) {
-            T::info($line);
-        }
-        $finished = $finished || $line === 'fertig';
-    }
-    T::check($code === 0 && $finished, 'Ablauf vollständig', implode("\n", array_slice($lines, -25)));
     $saved = array_map(static fn (array $row): array => array_values(array_intersect_key(json_decode((string) $row['contact_data'], true), array_flip(['company', ...Customer::CONTACT_KEYS]))), $pdo->query('SELECT contact_data FROM cms_orders ORDER BY id')->fetchAll());
     T::same([
         ['Muster GmbH', 'business', 'DE123456789', '04011000-12345-34', 'xrechnung'],
