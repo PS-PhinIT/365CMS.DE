@@ -766,14 +766,15 @@ final class InvoiceService
 
     /**
      * @param array{q?: string, type?: string, user_id?: int} $filter
+     * @param string $sort Sortierschlüssel aus ListRegistry (4.5.4); '' = neueste zuerst
      * @return list<array<string, mixed>>
      */
-    public function listInvoices(array $filter = [], int $limit = 100, int $offset = 0): array
+    public function listInvoices(array $filter = [], int $limit = 100, int $offset = 0, string $sort = ''): array
     {
         [$where, $params] = $this->invoiceFilter($filter);
         $rows = $this->db->get_results(
             "SELECT * FROM {$this->prefix}invoices{$where}"
-            . ' ORDER BY ' . self::LIST_ORDER . ' LIMIT ' . max(1, min(500, $limit)) . ' OFFSET ' . max(0, $offset),
+            . ' ORDER BY ' . ($sort === '' ? self::LIST_ORDER : \CMS\Services\AdminLists\ListRegistry::orderSql('invoices', $sort)) . ' LIMIT ' . max(1, min(500, $limit)) . ' OFFSET ' . max(0, $offset),
             $params
         ) ?: [];
         $cancelled = $this->cancelledIds(array_map(static fn (object $row): int => (int) $row->id, $rows));

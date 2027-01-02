@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Dateistruktur
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
 
 ## English (summary)
 
@@ -56,6 +56,9 @@ CMS/admin/
 | `translation-service.php` | JSON-Endpunkt: deutsche Editor-Inhalte mit dem Übersetzungsdienst nach Englisch |
 | `link-suggestions.php` | JSON-Endpunkt: Vorschläge für interne Links zum Text im Editor (4.4.2) |
 | `content-notes-api.php` | Endpunkt: Notizen und Aufgaben im Editor (4.5.1), Karte `views/partials/content-notes.php` ([pages-posts/NOTES.md](pages-posts/NOTES.md)) |
+| `list-views.php` | Endpunkt: Spalten, Vorlieben und gespeicherte Ansichten der Listen (4.5.4), Leiste `views/partials/list-views.php` ([LIST-VIEWS.md](LIST-VIEWS.md)) |
+| `accessibility-report.php` | Bericht *Barrierefreiheit prüfen* (4.5.4), Modul `modules/content/AccessibilityModule.php`, View `views/content/accessibility-report.php` ([pages-posts/ACCESSIBILITY-CHECK.md](pages-posts/ACCESSIBILITY-CHECK.md)) |
+| `accessibility-check.php` | Endpunkt: Text im Editor auf Barrieren prüfen, Funde ausblenden (4.5.4), Karte `views/partials/accessibility-card.php`, ohne JavaScript `views/content/accessibility-result.php` |
 | `content-reviews.php` | Freigaben und Aufgaben (4.5.1, `content.review`), Modul `modules/content/ContentReviewsModule.php`, Views `views/content/reviews.php` und `review.php` ([pages-posts/REVIEWS.md](pages-posts/REVIEWS.md)) |
 | `content-releases.php` | Release-Pakete (4.5.1, `content.releases`), Modul `modules/content/ContentReleasesModule.php`, Views `views/content/{releases,release,release-add}.php` ([pages-posts/RELEASES.md](pages-posts/RELEASES.md)) |
 | `upload-page.php` | Upload-Seite: Einstellungen und Einladungen (4.5.2, `uploads.settings`, `uploads.invite`), Modul `modules/uploads/UploadPageModule.php`, Views `views/uploads/page-{header,settings,invitations,invitation}.php` ([media/UPLOAD-PAGE.md](media/UPLOAD-PAGE.md)) |

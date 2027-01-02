@@ -343,6 +343,8 @@ $passwordPolicyTesterConfig = [
                 <button type="submit" class="btn btn-primary">Einstellungen speichern</button>
             </div>
         </form>
+
+        <?php require __DIR__ . '/settings-view-as.php'; ?>
     </div>
 </div>
 

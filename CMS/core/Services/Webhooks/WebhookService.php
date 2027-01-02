@@ -406,6 +406,9 @@ final class WebhookService
      */
     public function dispatch(string $event, array $payload, ?int $onlyEndpoint = null): int
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return 0;
+        }
         if ($event !== self::TEST_EVENT && !isset(self::events()[$event])) {
             return 0;
         }

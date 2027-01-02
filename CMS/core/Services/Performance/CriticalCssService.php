@@ -251,6 +251,9 @@ final class CriticalCssService
     /** @param array<string, mixed> $data */
     private function write(string $file, array $data): void
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return;
+        }
         $dir = dirname($file);
         if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
             return;

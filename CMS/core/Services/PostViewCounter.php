@@ -48,6 +48,10 @@ final class PostViewCounter
      */
     public static function record(int $postId): void
     {
+        // „Als Benutzer ansehen“ (4.5.4) zählt nicht.
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return;
+        }
         if ($postId <= 0) {
             return;
         }
@@ -72,6 +76,9 @@ final class PostViewCounter
      */
     public static function flushIfDue(): int
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return 0;
+        }
         $marker = self::directory() . self::MARKER_FILE;
         clearstatcache(true, $marker);
         if (!is_file($marker)) {
@@ -96,6 +103,9 @@ final class PostViewCounter
      */
     public static function flush(bool $force = true): int
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return 0;
+        }
         $directory = self::directory();
         $marker = $directory . self::MARKER_FILE;
         $handle = fopen($marker, 'c');

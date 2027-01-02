@@ -170,6 +170,10 @@ class Logger implements LoggerInterface
         if (!$this->isLevelEnabled($level)) {
             return;
         }
+        // „Als Benutzer ansehen“ (4.5.4): Nur Fehler stehen noch in der Datei, sonst bliebe ein Fehler in der Ansicht unbemerkt.
+        if (Http\ReadOnlyMode::active() && !$this->isAboveOrEqual($level, self::ERROR)) {
+            return;
+        }
 
         // Message interpolation (PSR-3 §1.2)
         $message = $this->interpolate($message, $context);

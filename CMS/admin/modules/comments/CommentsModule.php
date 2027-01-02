@@ -19,6 +19,8 @@ use CMS\Database;
 use CMS\Http\BulkAction;
 use CMS\Http\ListPagination;
 use CMS\Logger;
+use CMS\Services\AdminLists\ListState;
+use CMS\Services\AdminLists\ListStateResolver;
 use CMS\Services\CommentService;
 use CMS\Services\PermalinkService;
 
@@ -139,14 +141,15 @@ class CommentsModule
     /**
      * Daten für die Listenansicht
      */
-    public function getListData(string $status = 'all', array $filters = []): array
+    public function getListData(string $status = 'all', array $filters = [], ?ListState $listState = null): array
     {
+        $listState ??= ListStateResolver::fromRequest('comments');
         $counts = $this->service->getCounts();
         $status = $this->normalizeStatusFilter($status);
         $normalizedFilters = $this->normalizeFilters($filters);
         // Audit 4.3.6 (PERF-03, PERF-13): seitenweise (Standard 50) statt fest der neuesten 200 Kommentare. Ohne Suche und
         // Schnellfilter steht die Gesamtzahl schon in den Zählern der Reiter.
-        $perPage = ListPagination::perPage($_GET['per_page'] ?? null);
+        $perPage = $listState->perPage;
         $page = ListPagination::page($_GET['page'] ?? 1);
         $total = $normalizedFilters['query'] === '' && $normalizedFilters['author_scope'] === 'all' && $normalizedFilters['link_scope'] === 'all'
             ? (int) ($counts[$status] ?? 0)
@@ -154,12 +157,13 @@ class CommentsModule
         $pagination = ListPagination::resolve($total, $page, $perPage);
         $comments = array_map(
             fn(mixed $comment): array => $this->normalizeComment($comment),
-            $this->service->getComments($status, $pagination['per_page'], $pagination['offset'], $normalizedFilters)
+            $this->service->getComments($status, $pagination['per_page'], $pagination['offset'], $normalizedFilters, $listState->sort)
         );
 
         return [
             'comments' => $comments,
             'pagination' => $pagination,
+            'listState' => $listState,
             'counts'   => $counts,
             'status'   => $status,
             'tabs' => $this->buildTabs($counts, $normalizedFilters),

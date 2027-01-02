@@ -1,6 +1,6 @@
 # Interne JavaScript-Assets
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
 > **English summary:** `CMS/assets/js/` holds internal 365CMS scripts for the admin, frontend helpers and integrations (plus ES modules without a build step). Details in German below.
 
 ## Kurzbeschreibung
@@ -41,6 +41,7 @@ Beide Skripte setzen Laufzeitwerte über das CSSOM und nie als `style`-Attribut 
 
 - `admin-sidebar-editor.js`: Editor der Admin-Seitenleiste (Profil „Eigenes Layout“ unter *Einstellungen › Admin-Menü*, siehe [../../admin/ADMIN-MENU.md](../../admin/ADMIN-MENU.md)); nicht verwechseln mit `admin-menu-editor.js` (Menüs des Themes)
 - `admin-link-suggestions.js`: Karte *Passende interne Links* in den Editoren (4.4.2); schickt den Text an `POST /admin/link-suggestions` und setzt einen gewählten Link in den Editor, gespeichert wird erst mit dem Inhalt
+- `admin-accessibility.js`: Karte *Barrierefreiheit* in den Editoren und Fortschritt des Durchgangs im Bericht (4.5.4).
 - `admin-content-notes.js`: Karte *Notizen* in den Editoren (4.5.1); legt Notizen über `POST /admin/content-notes-api` an, ohne den Inhalt zu speichern, und zeigt die Markierungen am Rand. Das Blockmenü *Notiz* kommt aus `editor-init.js` ([../../admin/pages-posts/NOTES.md](../../admin/pages-posts/NOTES.md))
 - `admin-ai-assist.js`: KI-Hilfe im Editor eigener Inhaltstypen (4.4.3); ruft `POST /admin/ai-assist` auf und setzt den Vorschlag ins Formular, gespeichert wird erst mit dem Eintrag.
 - `admin-bulk.js`: Mehrfachauswahl in Listen (4.5.1): *Alle auf dieser Seite auswählen*, Zahl und Sperre von *Anwenden*; ohne Skript bleibt die Auswahl nutzbar ([../../admin/BULK-ACTIONS.md](../../admin/BULK-ACTIONS.md))

@@ -708,6 +708,10 @@ final class SiteSearchService
     /** Zählt eine Suche der anfragenden IP; false, wenn das Kontingent (alle Suchfelder der Website zusammen) ausgeschöpft ist. */
     public static function claimSearch(): bool
     {
+        // „Als Benutzer ansehen“ (4.5.4): ein Admin, kein Kontingent nötig; gezählt wird nicht.
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return true;
+        }
         $ip = \CMS\Security::getClientIp();
         if (!\CMS\Security::checkDbRateLimit($ip, 'site_search', self::RATE_LIMIT, self::RATE_WINDOW)) {
             return false;
@@ -782,6 +786,9 @@ final class SiteSearchService
      */
     private static function acquireScanSlot(): mixed
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return true;
+        }
         $slots = (int) \CMS\Hooks::applyFilters('cms_search_scan_concurrency', self::SCAN_CONCURRENCY);
         $dir = defined('ABSPATH') ? rtrim((string) ABSPATH, '/\\') . '/cache' : '';
         if ($slots <= 0 || $dir === '' || !is_dir($dir) || !is_writable($dir)) {

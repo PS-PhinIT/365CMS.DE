@@ -128,7 +128,7 @@ T::run('Feldlisten der Arbeitsfassung gegen die Formulare', static function () u
     // Arbeitsfassung (4.5.0): gelesener Stand, Ziel und je Editor-Text, ob ihn jemand bearbeitet hat
     $draftMeta = static fn (array $texts): array => ['_action', 'save_target', 'draft_version', 'draft_read', 'draft_controls', 'draft_workflow', 'draft_comment', ...array_merge(...array_map(static fn (string $text): array => [$text . '_original', $text . '_untouched'], $texts))];
     $custom = ['custom_fields_json' => ['custom_fields', 'custom_fields_present']];
-    $entryMeta = [...$meta, 'type', 'id', 'status', 'published_date', 'published_time', 'featured_image_temp_path', 'workflow_comment', 'workflow_action', 'publish_intent'];
+    $entryMeta = [...$meta, 'type', 'id', 'status', 'published_date', 'published_time', 'featured_image_temp_path', 'workflow_comment', 'workflow_action', 'publish_intent', 'accessibility_token'];
     $covers('Eintrag', $names('/admin/content-entries?type=phase&action=edit&id=' . $value("SELECT MAX(e.id) FROM cms_content_entries e JOIN cms_content_types t ON t.id = e.content_type_id WHERE t.slug = 'phase'"), 'title'), $lists['phase'], $custom, [...$entryMeta, ...$draftMeta(['content', 'content_en'])]);
     T::same(['title', 'slug', 'title_en', 'slug_en', 'custom_fields_json'], array_keys($lists['schmal']), 'abgeschaltete Bereiche fehlen in der Liste');
     $covers('Eintrag ohne Bereiche', $names('/admin/content-entries?type=schmal&action=edit', 'title'), array_diff_key($lists['schmal'], ['custom_fields_json' => 1]), [], $entryMeta);

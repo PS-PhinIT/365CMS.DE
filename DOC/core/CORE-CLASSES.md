@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Klassenübersicht
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Schema:** v32 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Schema:** v35 | **Status:** Stable
 
 ## English (summary)
 
@@ -27,7 +27,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Json` | `core/Json.php` | sichere JSON-Hilfen | `decodeArray()` u. a. |
 | `Slug` | `core/Slug.php` | gemeinsame URL-Slug-Erzeugung für Beiträge, Kategorien, Tags, Seiten und Community: `ä/ö/ü/ß` → `ae/oe/ue/ss`; `ł, ø, æ, œ, þ, đ, ð, ı` werden explizit transliteriert; zusammengesetzte oder zerlegte Akzente werden normalisiert bzw. über die lokale Akzenttabelle entfernt. Anschließend bleiben nur `[a-z0-9-]`, Bindestriche werden zusammengefasst/getrimmt und optional auf eine ASCII-Länge gekürzt. Nicht transliterierbare Schriften können einen leeren Slug ergeben. | `fromText()`, `transliterate()` |
 | `PlainText` | `core/PlainText.php` | `stripTags()` entfernt HTML-Tags aus Klartextfeldern, ohne Text nach einem „<“ zu verlieren (`TLS <1.2`, `<3`); ersetzt dort `strip_tags()`. Die Ausgabe escapt weiterhin. |
-| `Version` | `core/Version.php` | `CURRENT = '4.5.3'`, `RELEASE_DATE = '2027-01-01'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
+| `Version` | `core/Version.php` | `CURRENT = '4.5.4'`, `RELEASE_DATE = '2027-01-02'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
 | `VendorRegistry` | `core/VendorRegistry.php` | Inventar und Laden gebündelter Bibliotheken | `loadAssetsAutoloader()`, `loadPackage()`, `getDiagnostics()` |
 | `WP_Error` | `core/WP_Error.php` | WordPress-kompatibles Fehlerobjekt | `get_error_code()`, `get_error_message()`, `get_error_data()`, `add()` |
 | `Api` | `core/Api.php` | generische JSON-API (Rate-Limit, `pages`, `users`) | `handleRequest()` |
@@ -53,6 +53,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Services\Retention\PrivacyRequestRetention` | `core/Services/Retention/` | 4.4.4: erledigte DSGVO-Anträge ohne Angaben zur Person behalten |
 | `Services\AI\AiRetention` | `core/Services/AI/` | 4.4.4: tägliche Aufbewahrung für KI-Protokoll und Kontingentzähler |
 | `PluginGuard` | `core/PluginGuard.php` | 4.4.3: Fehlerschutz: Abstürze einem Plugin zuordnen und es pausieren (`paused()`, `incidents()`); `ownerFromPath()` ordnet eine Datei einem Plugin oder Theme zu (4.5.0) |
+| `Http\ReadOnlyMode` | `core/Http/ReadOnlyMode.php` | 4.5.4: Diese Anfrage darf nur lesen („Als Benutzer ansehen“). `active()` fragen, bevor Code nebenbei schreibt; `guard()` wirft `Db\ReadOnlyException`. Einschalten geht, ausschalten nicht |
 | `Services\Security\EmergencyAccessService`, `EmergencyAccessPage` | `core/Services/Security/` | 4.4.3: abgesicherter Modus ohne Plugins und Einmal-Link per Mail (`/cms-emergency`) |
 | `Services\Security\FileIntegrityService` | `core/Services/Security/` | 4.4.3: Dateien gegen `core/checksums.sha256` prüfen: `scan()`, `run()`, `accept()`, `verifyList()` |
 | `Services\Update\OwnFileKeeper` | `core/Services/Update/` | 4.5.1: eigene und geänderte Dateien bei Updates nach `backups/update-dateien/` sichern: `collect()`, `store()`, `folders()` |

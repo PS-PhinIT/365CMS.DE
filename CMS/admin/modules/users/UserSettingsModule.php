@@ -5,11 +5,16 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+use CMS\Auth;
 use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Auth\AuthManager;
 use CMS\Auth\LDAP\LdapAuthProvider;
+use CMS\Services\DataRetentionService;
 use CMS\Services\UserService;
+use CMS\Services\ViewAs\ViewAsLog;
+use CMS\Services\ViewAs\ViewAsPage;
+use CMS\Services\ViewAs\ViewAsService;
 
 class UserSettingsModule
 {
@@ -58,6 +63,7 @@ class UserSettingsModule
                 // 4.3.0 (W4.5): Knopf „Mit Firmenkonto anmelden“ im öffentlichen Login; aus = nur /cms-login?method=ldap.
                 'ldap_login_visible' => ($settings['ldap_login_visible'] ?? '0') === '1',
             ],
+            'view_as' => $this->viewAsData(),
             'roles' => $this->getAvailableRoles(),
             'stats' => $this->getAuthStats(),
             'providers' => $authManager->getAvailableProviders(),
@@ -142,6 +148,56 @@ class UserSettingsModule
 
             return ['success' => false, 'error' => 'Die Benutzer- und Authentifizierungseinstellungen konnten nicht gespeichert werden.'];
         }
+    }
+
+    /**
+     * Stand von „Als Benutzer ansehen“ (4.5.4).
+     *
+     * @return array{enabled: bool, ready: bool, retention_days: int}
+     */
+    private function viewAsData(): array
+    {
+        try {
+            $ready = ViewAsLog::ready();
+            $days = (int) (DataRetentionService::getInstance()->getRetentionDays()['view_as_sessions'] ?? 180);
+        } catch (\Throwable) {
+            [$ready, $days] = [false, 180];
+        }
+
+        return ['enabled' => ViewAsService::isEnabled(), 'ready' => $ready, 'retention_days' => $days];
+    }
+
+    /** „Als Benutzer ansehen“ ein- oder ausschalten; jede Änderung steht im Audit-Log. */
+    public function saveViewAs(bool $enable): array
+    {
+        if (!Auth::isAdmin() || !Auth::instance()->hasCapability(ViewAsService::CAPABILITY)) {
+            return ['success' => false, 'error' => ViewAsPage::text('error.forbidden')];
+        }
+        if ($enable && !ViewAsLog::ready()) {
+            return ['success' => false, 'error' => ViewAsPage::text('setting.not_ready')];
+        }
+        $message = ViewAsPage::text($enable ? 'setting.saved_on' : 'setting.saved_off');
+        if ($enable === ViewAsService::isEnabled()) {
+            return ['success' => true, 'message' => $message];
+        }
+        try {
+            $this->upsertSetting(ViewAsService::OPTION, $enable ? '1' : '0');
+        } catch (\Throwable $e) {
+            \CMS\Logger::instance()->withChannel('view.as')->error('„Als Benutzer ansehen“ ließ sich nicht umschalten.', ['exception' => $e]);
+
+            return ['success' => false, 'error' => ViewAsPage::text('setting.failed')];
+        }
+        AuditLogger::instance()->log(
+            AuditLogger::CAT_SECURITY,
+            $enable ? 'view_as_enabled' : 'view_as_disabled',
+            $enable ? '„Als Benutzer ansehen“ eingeschaltet.' : '„Als Benutzer ansehen“ ausgeschaltet.',
+            'setting',
+            null,
+            [],
+            'warning'
+        );
+
+        return ['success' => true, 'message' => $message];
     }
 
     public function syncLdapUsers(): array

@@ -141,6 +141,26 @@ T::run('Core-Update: eigene Einträge im CMS-Verzeichnis und in uploads/ bleiben
     T::check(str_contains((string) ($result['message'] ?? ''), 'sind geblieben: CHANGELOG.md, DOC, README.md, data'), 'Meldung nennt die Einträge', (string) ($result['message'] ?? ''));
 });
 
+T::run('Dateien aus dem Paket liegen nie in der Zukunft', static function () use ($old, $new): void {
+    // OPcache übergeht solche Dateien; ein am Tag der Veröffentlichung eingespieltes Update lief dadurch stundenlang ohne ihn.
+    $dir = ownTemp();
+    ownWrite($dir . '/site/CMS', ownList($old, '4.2.0'));
+    ownZip($dir . '/package.zip', $new);
+    $zip = new ZipArchive();
+    $zip->open($dir . '/package.zip');
+    $zip->setMtimeName('CMS/index.php', time() + 86400 * 2);
+    $zip->setMtimeName('CMS/core/Version.php', time() + 86400 * 2);
+    $zip->setMtimeName('CMS/admin/a.php', 1700000000);
+    $zip->close();
+    $result = ownRun($dir, ['mode' => 'install'])['result'] ?? [];
+    T::check(!empty($result['success']), 'Update erfolgreich', (string) ($result['message'] ?? ''));
+    clearstatcache();
+    foreach (['index.php', 'core/Version.php'] as $path) {
+        T::check(filemtime($dir . '/site/CMS/' . $path) <= time(), $path . ': Zeit auf jetzt gesetzt');
+    }
+    T::same(1700000000, filemtime($dir . '/site/CMS/admin/a.php'), 'vergangene Zeit bleibt');
+});
+
 T::run('Core-Update: Eigenes in ersetzten Ordnern wird gesichert', static function () use ($old, $new, $newFiles): void {
     $dir = ownTemp();
     $cms = $dir . '/site/CMS';

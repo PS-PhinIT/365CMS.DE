@@ -63,6 +63,8 @@ $capLabels = [
     'uploads.inbox' => 'Eingegangene Dateien bearbeiten',
     'uploads.invite' => 'Einladungen verwalten',
     'uploads.settings' => 'Upload-Seite einstellen',
+    'lists.share' => 'Listenansichten teilen',
+    'users.view_as' => 'Als Benutzer ansehen',
 ];
 // 4.5.1: Erläuterung unter dem Recht.
 $capHints = [
@@ -72,6 +74,8 @@ $capHints = [
     'uploads.inbox' => 'Einsendungen ansehen, herunterladen und ablehnen. Zum Übernehmen braucht das Konto zusätzlich das Recht für Medien oder Downloads.',
     'uploads.invite' => 'Einladungslinks anlegen, erneut senden und widerrufen.',
     'uploads.settings' => 'Seite einschalten, Zugänge, Dateiarten und Grenzen festlegen.',
+    'lists.share' => 'Gespeicherte Ansichten für andere freigeben. Eine geteilte Ansicht gibt niemandem mehr Rechte an den Einträgen.',
+    'users.view_as' => 'Website so sehen wie ein Mitglied, ohne etwas ändern zu können. Wirkt nur bei der Rolle Administrator.',
 ];
 foreach (\CMS\Services\Content\Types\ContentTypeRepository::getInstance()->all() as $contentType) {
     $capLabels[$contentType->editCapability()] = $contentType->label . ': eigene Einträge bearbeiten';

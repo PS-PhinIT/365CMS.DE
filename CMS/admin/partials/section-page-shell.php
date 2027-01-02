@@ -149,7 +149,8 @@ function cms_admin_section_shell_keep_list_query(string $target, string $routePa
     }
     parse_str(ltrim($listQuery, '?'), $kept);
     $dropped = $succeeded ? ['action', 'edit', 'id', 'link', 'new_url'] : ['action', 'edit', 'id'];
-    $kept = array_filter($kept, static fn (mixed $value, mixed $key): bool => is_string($value) && $value !== '' && !in_array($key, $dropped, true), ARRAY_FILTER_USE_BOTH);
+    // Neben einer Ansicht (4.5.4) heißt ein leerer Wert „ohne diesen Filter“.
+    $kept = array_filter($kept, static fn (mixed $value, mixed $key): bool => is_string($value) && ($value !== '' || isset($kept['view'])) && !in_array($key, $dropped, true), ARRAY_FILTER_USE_BOTH);
     $merged = $query + $kept;
 
     return $path . ($merged !== [] ? '?' . http_build_query($merged) : '');

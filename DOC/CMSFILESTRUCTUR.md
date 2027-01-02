@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | CMSFILESTRUCTUR
-> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable | **Schema:** v32
+> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable | **Schema:** v35
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -49,9 +49,9 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 
 | Area / Bereich | Files / Dateien |
 |---|---:|
-| `CMS/admin/` | 517 |
-| `CMS/assets/` | 2868 (mostly bundled libraries; 88 of them generated `.min` files and the admin icon subset) |
-| `CMS/core/` | 863 |
+| `CMS/admin/` | 531 |
+| `CMS/assets/` | 2873 (mostly bundled libraries; 88 of them generated `.min` files and the admin icon subset) |
+| `CMS/core/` | 884 |
 | `CMS/themes/` | 39 |
 | `CMS/member/` | 18 |
 | `CMS/plugins/` | 16 |
@@ -62,7 +62,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/views/` | 33 |
 | `CMS/licenses/` | 17 |
 | `CMS/assets/css/` | 46 stylesheets |
-| `CMS/assets/js/` | 77 scripts + 37 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
+| `CMS/assets/js/` | 78 scripts + 37 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
 
 Minified companions / Minifizierte Begleiter (since/seit 4.3.6): next to every own admin source matching `css/admin*.css`, `css/editor-ui.css`, `js/admin*.js`, `js/editor-*.js` and `js/editor-blocks/*.js` lies a generated `*.min.css` or `*.min.js` (`CMS\Services\AdminAssetMinifier`). They are not counted or listed above; `cms_asset_url()` serves them while they match their source. / Neben jeder eigenen Admin-Quelle aus diesen Mustern liegt eine erzeugte Datei `*.min.css` bzw. `*.min.js`; sie sind oben nicht gezählt und nicht einzeln genannt. Icon subset / Icon-Teilmenge: `tabler-icons/tabler-icons.admin.css` holds only the Tabler icon classes named in the code (`CMS\Services\AdminIconSubset`); generated together with the minified files. / enthält nur die im Code genannten Tabler-Icon-Klassen und wird mit den minifizierten Dateien erzeugt.
 
@@ -160,7 +160,7 @@ Root-Klassen in `CMS/core/`:
 - `PlainText.php`
 - `PluginManager.php`
 - `Router.php`
-- `SchemaManager.php` (`SCHEMA_VERSION = 'v34'` seit 4.5.3, v33 seit 4.5.2, v32 seit 4.5.1, v31 seit 4.5.0, v30 seit 4.4.0, v29 seit 4.3.6; `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`, `FEATURE_TABLES_V29`, `FEATURE_TABLES_V30`, `FEATURE_TABLES_V31`, `FEATURE_TABLES_V32`, `FEATURE_TABLES_V33`, `FEATURE_TABLES_V34`)
+- `SchemaManager.php` (`SCHEMA_VERSION = 'v35'` seit 4.5.4, v34 seit 4.5.3, v33 seit 4.5.2, v32 seit 4.5.1, v31 seit 4.5.0, v30 seit 4.4.0, v29 seit 4.3.6; `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`, `FEATURE_TABLES_V29`, `FEATURE_TABLES_V30`, `FEATURE_TABLES_V31`, `FEATURE_TABLES_V32`, `FEATURE_TABLES_V33`, `FEATURE_TABLES_V34`, `FEATURE_TABLES_V35`)
 - `Security.php`
 - `Slug.php`
 - `SubscriptionManager.php`
@@ -187,7 +187,7 @@ Subdirectories:
 
 Service PHP files currently present at `core/Services/` root include: `AccountPrivacyExport`, `AdminAssetMinifier`, `AdminIconSubset`, `AdminListIcons` (4.3.6), `AdminNavigationService`, `AdminNoticeService`, `AdminSiteContextService`, `AdminToolbarService`, `AdminUiPreferenceService`, `AnalyticsService`, `AntispamService`, `AssetOptimizerService`, `AzureMailTokenProvider`, `BackupService`, `BatchJobService`, `CmsAuthPageService`, `CommentService`, `ContentChangesService`, `ContentEditPermission`, `ContentLocalizationService`, `ContentMediaPlacementService`, `CookieConsentService`, `CoreModuleService`, `CoreWebVitalsService`, `CronExpressionAdapter`, `CronRunnerService`, `CryptoService`, `CsvExchange`, `DashboardService`, `DataRetentionService`, `EditorialCalendarService`, `EditorJsRenderer`, `EditorJsService`, `EditorService`, `EmailChangeService`, `EmailVerificationService`, `EnvironmentInfoService`, `ErrorReportService`, `FeatureUsageService`, `FeedService`, `FieldConditions` (4.4.0), `FileUploadService`, `FixedTextTranslator` (4.4.4), `GraphApiService`, `ImageService`, `IndexingService`, `IntegratedPluginService`, `JwtService`, `LandingPageService`, `LocalFontStyles` (4.4.0), `LoginThrottleSettings`, `MailLogService`, `MailQueueService`, `MailService`, `MarketplaceEndpoints`, `MediaDeliveryService`, `MediaService`, `MediaUsageService`, `MemberContentService`, `MemberService`, `MessageService`, `MonitoringTrendService`, `NotificationService`, `OpcacheWarmupService`, `OptionStore`, `PageTemplateService`, `PdfService`, `PerformanceSafetyNetService`, `PermalinkService`, `PluginSiteAssignmentService`, `PostPublishChecklistService`, `PostRevisionService`, `PostViewCounter`, `PrivacyExportFiles`, `PrivateStorageService`, `PurifierService`, `RedirectService`, `RevisionMaintenanceService` (4.3.9), `RoleReferences` (4.4.6), `SearchService`, `SecurityAlertService`, `SecurityRuntimeService`, `SeoAnalysisService`, `SEOService`, `SeoTrendService`, `SiteTimeZone` (4.4.0), `SettingsService`, `SitemapService`, `SiteSearchService`, `SiteTableService`, `StatusService`, `SystemService`, `ThemeCustomizer`, `TrackingService`, `TranslationService`, `TranslationStatusService`, `TrustedProxyService`, `UpdateService`, `UserDataEraser`, `UserDataExporter`, `UserService`, `VisitorKey`, `WeakEncryptionKeyException`.
 
-Service subfolders: `AdminMenu/`, `AI/`, `Alerts/`, `Backup/`, `Community/`, `Content/`, `ContentTypes/`, `Cookies/`, `Downloads/`, `EditorJs/`, `Exchange/`, `FeatureHooks/`, `Feed/`, `Forms/`, `Incident/`, `Knowledgebase/`, `Landing/`, `Legal/`, `Links/`, `Media/`, `Newsletter/`, `Payments/`, `Performance/`, `PluginMigration/`, `PublicApi/`, `PublicUpload/`, `Retention/`, `ReusableBlocks/`, `Schema/`, `Search/`, `Security/`, `SEO/`, `SiteTable/`, `Timeline/`, `Trash/`, `Update/`, `Webhooks/`, `Video/`, `WebServer/`.
+Service subfolders: `Accessibility/`, `AdminLists/`, `AdminMenu/`, `AI/`, `Alerts/`, `Backup/`, `Community/`, `Content/`, `ContentTypes/`, `Cookies/`, `Downloads/`, `EditorJs/`, `Exchange/`, `FeatureHooks/`, `Feed/`, `Forms/`, `Incident/`, `Knowledgebase/`, `Landing/`, `Legal/`, `Links/`, `Media/`, `Newsletter/`, `Payments/`, `Performance/`, `PluginMigration/`, `PublicApi/`, `PublicUpload/`, `Retention/`, `ReusableBlocks/`, `Schema/`, `Search/`, `Security/`, `SEO/`, `SiteTable/`, `Timeline/`, `Trash/`, `Update/`, `Webhooks/`, `Video/`, `ViewAs/`, `WebServer/`.
 
 Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 
@@ -406,6 +406,7 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 ### JavaScript (`CMS/assets/js/`)
 
 - `a11y-scroll-regions.js`
+- `admin-accessibility.js`
 - `admin-ai-assist.js`
 - `admin-ai-services.js`
 - `admin-batch-runner.js`
@@ -506,7 +507,7 @@ These folders were **not** found under `CMS/assets/` (older docs mentioned them)
 
 **English**
 
-`CMS/admin/` contains 517 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
+`CMS/admin/` contains 531 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
 
 Module directories: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 
@@ -514,7 +515,7 @@ Entry examples that match public admin routes include `index.php`, `pages.php`, 
 
 **Deutsch**
 
-`CMS/admin/` enthält 517 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
+`CMS/admin/` enthält 531 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
 
 Modulverzeichnisse: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 

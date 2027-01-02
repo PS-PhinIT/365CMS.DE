@@ -307,7 +307,7 @@ class ThemeManager
             }
         }
 
-        if ($cleanFlag !== '' && (is_dir($cacheDir) || @mkdir($cacheDir, 0755, true))) {
+        if ($cleanFlag !== '' && !Http\ReadOnlyMode::active() && (is_dir($cacheDir) || @mkdir($cacheDir, 0755, true))) {
             $existingFlags = glob($cacheDir . '/theme_scan_*.ok') ?: [];
             if (count($existingFlags) >= 32) {
                 array_map('unlink', array_filter($existingFlags, 'is_file'));

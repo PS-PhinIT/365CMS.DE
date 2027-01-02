@@ -24,6 +24,9 @@ $ceIsTrash = $ceStatus === ContentStatus::TRASH;
 $ceCounts = (array) $ceData['counts'];
 $ceItems = (array) $ceData['items'];
 $ceRoute = ContentEntriesModule::ROUTE;
+/** @var \CMS\Services\AdminLists\ListState $listState */
+$listState = $ceData['list_state'];
+$ceExtra = $listState->extraColumns(array_column($ceItems, 'id'));
 $ceFilters = ['' => 'Alle'];
 foreach ([...ContentStatus::EDITABLE, ContentStatus::TRASH] as $ceKey) {
     $ceFilters[$ceKey] = ContentStatus::label($ceKey);
@@ -44,13 +47,13 @@ if ($ceIsTrash && is_array($ceData['confirmation'] ?? null)) {
             <?php foreach ($ceFilters as $ceKey => $ceLabel): ?>
                 <?php $ceCount = (int) ($ceCounts[$ceKey === '' ? 'all' : $ceKey] ?? 0); ?>
                 <?php if ($ceKey === '' || $ceCount > 0 || $ceKey === $ceStatus): ?>
-                    <li class="nav-item"><a class="nav-link<?= $ceKey === $ceStatus ? ' active' : '' ?>"<?= $ceKey === $ceStatus ? ' aria-current="page"' : '' ?> href="<?= $ceE($ceType->adminUrl(['status' => $ceKey])) ?>"><?= $ceE($ceLabel) ?> (<?= $ceCount ?>)</a></li>
+                    <li class="nav-item"><a class="nav-link<?= $ceKey === $ceStatus ? ' active' : '' ?>"<?= $ceKey === $ceStatus ? ' aria-current="page"' : '' ?> href="<?= $ceE($listState->url(['status' => $ceKey, 'q' => ''])) ?>"><?= $ceE($ceLabel) ?> (<?= $ceCount ?>)</a></li>
                 <?php endif; ?>
             <?php endforeach; ?>
         </ul>
         <form method="get" action="<?= $ceE($ceRoute) ?>" class="ms-auto d-flex gap-2" role="search">
-            <input type="hidden" name="type" value="<?= $ceE($ceType->key) ?>">
-            <?php if ($ceStatus !== ''): ?><input type="hidden" name="status" value="<?= $ceE($ceStatus) ?>"><?php endif; ?>
+            <?= $listState->hiddenFields(['q']) ?>
+
             <input type="search" class="form-control form-control-sm" name="q" value="<?= $ceE($ceData['search']) ?>" maxlength="100" placeholder="Titel oder Slug" aria-label="Einträge durchsuchen">
             <button type="submit" class="btn btn-sm">Suchen</button>
         </form>
@@ -66,16 +69,24 @@ if ($ceIsTrash && is_array($ceData['confirmation'] ?? null)) {
         ?>
     <?php endif; ?>
 
+    <?php
+    $listColumnLabels = ['status' => 'Status', 'author' => 'Autor', 'updated' => $ceIsTrash ? 'Gelöscht' : 'Geändert'];
+    $listSortLabels = ['updated' => 'Geändert', 'title' => 'Titel', 'status' => 'Status'];
+    require __DIR__ . '/../partials/list-views.php';
+    ?>
+
     <?php if ($ceItems === []): ?>
         <div class="card-body"><p class="text-secondary mb-0"><?= $ceIsTrash ? 'Der Papierkorb ist leer.' : ((string) $ceData['search'] !== '' || $ceStatus !== '' ? 'Keine Einträge gefunden.' : 'Noch keine Einträge.') ?></p></div>
     <?php else: ?>
         <form method="post" action="<?= $ceE($ceRoute) ?>">
+            <?= $listState->returnField() ?>
+
             <input type="hidden" name="csrf_token" value="<?= $ceE($csrfToken) ?>">
             <input type="hidden" name="type" value="<?= $ceE($ceType->key) ?>">
             <input type="hidden" name="action" value="bulk">
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">
-                    <thead><tr><th scope="col" class="w-1"><span class="visually-hidden">Auswahl</span></th><th scope="col">Titel</th><th scope="col">Status</th><th scope="col">Autor</th><th scope="col"><?= $ceIsTrash ? 'Gelöscht' : 'Geändert' ?></th></tr></thead>
+                    <thead><tr><th scope="col" class="w-1"><span class="visually-hidden">Auswahl</span></th><?= $listState->header('title', 'Titel') ?><?= $listState->shows('status') ? $listState->header('status', 'Status') : '' ?><?php if ($listState->shows('author')): ?><th scope="col">Autor</th><?php endif; ?><?= $listState->shows('updated') ? $listState->header('updated', $listColumnLabels['updated']) : '' ?><?= $listState::extraHeaders($ceExtra) ?></tr></thead>
                     <tbody>
                         <?php foreach ($ceItems as $ceRow): ?>
                             <?php
@@ -89,9 +100,15 @@ if ($ceIsTrash && is_array($ceData['confirmation'] ?? null)) {
                                     <?php if (isset($ceData['drafts'][(int) $ceRow['id']]) || isset($ceData['in_review'][(int) $ceRow['id']])): ?><span class="badge bg-purple-lt text-purple ms-2"><?= $ceE(__(isset($ceData['in_review'][(int) $ceRow['id']]) ? 'content_drafts.badge_review' : 'content_drafts.badge')) ?></span><?php endif; ?>
                                     <div class="text-secondary small">/<?= $ceE($ceType->routePrefix) ?>/<?= $ceE($ceIsTrash && (string) $ceRow['trash_slug'] !== '' ? $ceRow['trash_slug'] : $ceRow['slug']) ?><?= trim((string) $ceRow['title_en']) !== '' ? ' · DE/EN' : '' ?></div>
                                 </td>
-                                <td><span class="badge <?= $ceE(ContentStatus::badgeClass((string) $ceRow['status'])) ?>"><?= $ceE(ContentStatus::label((string) $ceRow['status'])) ?></span><?php if ($ceScheduled): ?><div class="text-secondary small">ab <?= $ceE($ceDate($ceRow['published_at'])) ?></div><?php endif; ?></td>
-                                <td><?= $ceE((string) $ceRow['author_name'] !== '' ? $ceRow['author_name'] : '–') ?></td>
-                                <td><?= $ceE($ceDate($ceIsTrash ? $ceRow['trashed_at'] : $ceRow['updated_at'])) ?></td>
+                                <?php if ($listState->shows('status')): ?><td><span class="badge <?= $ceE(ContentStatus::badgeClass((string) $ceRow['status'])) ?>"><?= $ceE(ContentStatus::label((string) $ceRow['status'])) ?></span><?php if ($ceScheduled): ?><div class="text-secondary small">ab <?= $ceE($ceDate($ceRow['published_at'])) ?></div><?php endif; ?></td><?php endif; ?>
+
+
+                                <?php if ($listState->shows('author')): ?><td><?= $ceE((string) $ceRow['author_name'] !== '' ? $ceRow['author_name'] : '–') ?></td><?php endif; ?>
+
+                                <?php if ($listState->shows('updated')): ?><td><?= $ceE($ceDate($ceIsTrash ? $ceRow['trashed_at'] : $ceRow['updated_at'])) ?></td><?php endif; ?>
+
+                                <?= $listState::extraCells($ceExtra, (int) $ceRow['id']) ?>
+
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
@@ -115,8 +132,9 @@ if ($ceIsTrash && is_array($ceData['confirmation'] ?? null)) {
         <?php
         $listPagination = $ceData['pagination'];
         $listPaginationUrl = $ceRoute;
-        $listPaginationQuery = ['type' => $ceType->key, 'status' => $ceStatus, 'q' => $ceData['search']];
-        $listPaginationSizes = [];
+        $listPaginationQuery = $listState->paginationQuery();
+        $listPaginationSizes = $listState->list->sizes;
+        $listPaginationDefaultSize = $listState->defaultPerPage();
         $listPaginationLabel = 'Einträgen';
         require __DIR__ . '/../partials/list-pagination.php';
         ?>

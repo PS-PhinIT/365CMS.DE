@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Bestellungen & Zuweisung
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
 > **Route:** `/admin/orders` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_orders`
 
 ## English (summary)

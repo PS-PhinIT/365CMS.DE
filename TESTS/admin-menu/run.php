@@ -92,6 +92,9 @@ const RESERVED_FILES = [
  * String-Literal, und der Katalog führt genau diese Capabilities.
  */
 const MANUAL_ACCESS = [
+    // Bericht zur Barrierefreiheit: AccessibilityModule::canOpen() verlangt das Recht an mindestens einer Inhaltsart (AccessibilityScope).
+    'content.accessibility' => ['admin/accessibility-report.php', ['edit_all_posts', 'edit_own_posts', 'manage_pages', 'blocks.reusable', 'manage_knowledgebase', 'manage_downloads']],
+
     // KI-Dienste: Wrapper um admin/ai-page.php, Gate über CMS_ADMIN_AI_READ_CAPABILITIES.
     'ai.dashboard' => ['admin/ai-page.php', ['manage_settings', 'manage_system', 'manage_ai_services']],
     'ai.translation' => ['admin/ai-page.php', ['manage_settings', 'manage_system', 'manage_ai_services']],
@@ -173,6 +176,8 @@ const NOT_IN_MENU = [
     'admin/ai-generate-seo-metadata.php' => ['endpoint', 'KI: SEO-Metadaten erzeugen (JSON)'],
     'admin/ai-translate-editorjs.php' => ['endpoint', 'KI: Editor.js-Inhalte übersetzen (JSON)'],
     'admin/link-suggestions.php' => ['endpoint', 'Passende interne Links für den Text im Editor (JSON)'],
+    'admin/list-views.php' => ['endpoint', 'Spalten, Vorlieben und gespeicherte Ansichten der Listen'],
+    'admin/accessibility-check.php' => ['endpoint', 'Barrierefreiheit des Textes im Editor prüfen, Funde ausblenden'],
     'admin/content-notes-api.php' => ['endpoint', 'Notizen und Aufgaben im Editor: anlegen, antworten, erledigen, löschen, Personensuche'],
     'admin/ai-assist.php' => ['endpoint', 'KI-Hilfe im Editor eigener Inhaltstypen (JSON)'],
     'admin/translation-service.php' => ['endpoint', 'Übersetzungsdienst: Editor-Inhalte nach Englisch (JSON)'],
@@ -955,7 +960,7 @@ T::run('Teil 4: Profile', static function () use ($catalogList, $tabler, $option
     T::same(['content.reusable-blocks', 'content.knowledgebase', 'content.hub-sites', 'content.site-tables', 'content.toc', 'content.content-types', 'content.custom-fields'],
         am_group_items($classic, 'building-blocks'), 'classic: Bausteine mit Vorlagen, Knowledgebase, Hub-Sites, Tabellen, Inhaltsverzeichnis, eigenen Feldern');
     T::same('Bausteine', am_node($classic, 'building-blocks')['label'] ?? null, 'classic: Gruppe heißt „Bausteine“');
-    T::same(['content.posts', 'content.pages', 'content.post-categories', 'content.post-tags', 'content.reviews', 'content.releases', 'content.editorial-calendar'],
+    T::same(['content.posts', 'content.pages', 'content.post-categories', 'content.post-tags', 'content.reviews', 'content.releases', 'content.editorial-calendar', 'content.accessibility'],
         am_group_items($classic, 'posts'), 'classic: Seiten unter Beiträge (keine eigene Gruppe „Seiten“)');
     T::same('Inhalte', am_node($classic, 'posts')['label'] ?? null, 'classic: Gruppe „Beiträge“ heißt „Inhalte“');
     T::check(!in_array('content.reusable-blocks', am_group_items($classic, 'media'), true), 'classic: Vorlagen nicht mehr unter Medien');

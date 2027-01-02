@@ -180,6 +180,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['users'])) {
     exit;
 }
 
+$ordersListState = null;
 $sectionPageConfig = [
     'route_path' => '/admin/orders',
     'view_file' => __DIR__ . '/views/subscriptions/orders.php',
@@ -192,8 +193,13 @@ $sectionPageConfig = [
     'access_checker' => static fn (): bool => Auth::instance()->isAdmin()
         && Auth::instance()->hasCapability(CMS_ADMIN_ORDERS_CAPABILITY)
         && CoreModuleService::getInstance()->isAdminPageEnabled('orders'),
-    'request_context_resolver' => static function (OrdersModule $module): array {
-        $statusFilter = cms_admin_orders_normalize_status_filter((string) ($_GET['status'] ?? ''));
+    'request_context_resolver' => static function (OrdersModule $module) use (&$ordersListState): array {
+        // Ältere Bezeichnungen in der Adresse (confirmed, completed) gelten als „bezahlt“.
+        if (is_string($_GET['status'] ?? null)) {
+            $_GET['status'] = cms_admin_orders_normalize_status_filter($_GET['status']);
+        }
+        $listState = $ordersListState = \CMS\Services\AdminLists\ListStateResolver::fromRequest('orders');
+        $statusFilter = $listState->filter('status');
 
         return [
             'section' => $statusFilter,
@@ -201,15 +207,15 @@ $sectionPageConfig = [
             'data' => $module->getData(
                 $statusFilter,
                 \CMS\Http\ListPagination::page($_GET['page'] ?? 1),
-                \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null),
-                \CMS\Http\ListPagination::page($_GET['assignments_page'] ?? 1)
-            )->toArray(),
+                $listState->perPage,
+                \CMS\Http\ListPagination::page($_GET['assignments_page'] ?? 1),
+                $listState->sort
+            )->toArray() + ['list_state' => $listState],
         ];
     },
-    'redirect_path_resolver' => static function (OrdersModule $module, string $section): string {
-        $statusFilter = cms_admin_orders_normalize_status_filter($section);
-
-        return cms_admin_orders_build_redirect_path($statusFilter);
+    // Stand der Liste aus der Adresse; ohne Angaben öffnet der Rücksprung wieder die Startansicht (4.5.4).
+    'redirect_path_resolver' => static function () use (&$ordersListState): string {
+        return $_GET === [] ? '/admin/orders' : $ordersListState->url();
     },
     'post_handler' => static function (OrdersModule $module, string $section, array $post): array {
         $action = cms_admin_orders_normalize_action($post['action'] ?? '');

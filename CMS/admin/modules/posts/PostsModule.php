@@ -28,6 +28,7 @@ use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\AdminLists\ListStateResolver;
 use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\ApprovalStages;
@@ -174,10 +175,6 @@ class PostsModule
             ],
         ],
     ];
-
-    /** Feste Reihenfolge der Liste, die Nummer hält Seiten bei gleichen Werten stabil (4.5.0). */
-    private const LIST_ORDER = 'p.created_at DESC, p.id DESC';
-    private const TRASH_ORDER = 'p.trashed_at DESC, p.id DESC';
 
     /** @var string[] */
     private const ALLOWED_LIST_STATUSES = ['published', 'scheduled', 'pending', 'draft', 'private', 'trash'];
@@ -595,6 +592,7 @@ class PostsModule
      */
     public function getListData(): array
     {
+        $listState = ListStateResolver::fromRequest('posts');
         $currentDateTime = date('Y-m-d H:i:s');
         $visibilityWhere = [];
         $visibilityParams = [];
@@ -620,12 +618,12 @@ class PostsModule
             $counts[$countKey] = (int) ($countRow->{$countKey} ?? 0);
         }
 
-        $statusFilter   = $this->normalizeListStatus((string)($_GET['status'] ?? ''));
-        $categoryFilter = $this->normalizeExistingCategoryId((int)($_GET['category'] ?? 0));
-        $search         = $this->sanitizeSearchTerm((string)($_GET['q'] ?? ''));
+        $statusFilter   = $this->normalizeListStatus($listState->filter('status'));
+        $categoryFilter = $this->normalizeExistingCategoryId((int) $listState->filter('category'));
+        $search         = $this->sanitizeSearchTerm($listState->filter('q'));
         // Filter „Nur Anzeigen“ (4.3.5, S-02): Vorauswahl per LIKE auf die kanonische Schreibweise von `_cms.sponsored`
         // (kein JSON-SQL, MySQL/MariaDB-neutral), danach Prüfung in PHP.
-        $sponsoredFilter = is_scalar($_GET['sponsored'] ?? null) && (string) $_GET['sponsored'] === '1';
+        $sponsoredFilter = $listState->filter('sponsored') === '1';
 
         $where  = [];
         $params = [];
@@ -685,7 +683,7 @@ class PostsModule
 
         // Audit 4.3.6 (PERF-03): seitenweise statt fest der neuesten 200 Einträge. Ohne Kategorie, Suche und Anzeigenfilter
         // steht die Gesamtzahl schon in den Zählern; sonst eine Zählung mit denselben Bedingungen.
-        $perPage = \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null);
+        $perPage = $listState->perPage;
         $requestedPage = \CMS\Http\ListPagination::page($_GET['page'] ?? 1);
         $countKeyByStatus = ['' => 'total', 'published' => 'published', 'scheduled' => 'scheduled', 'draft' => 'drafts', 'pending' => 'pending', 'private' => 'private', 'trash' => 'trash'];
         if ($categoryFilter === 0 && $search === '' && !$sponsoredFilter && isset($countKeyByStatus[$statusFilter])) {
@@ -706,7 +704,7 @@ class PostsModule
              LEFT JOIN {$this->prefix}post_categories c ON p.category_id = c.id
              LEFT JOIN {$this->prefix}users tu ON p.trashed_by = tu.id
              {$whereClause}
-             ORDER BY " . ($isTrashView ? self::TRASH_ORDER : self::LIST_ORDER) . "
+             ORDER BY " . $listState->orderSql() . "
              LIMIT " . $paging['per_page'] . ' OFFSET ' . $paging['offset'],
             array_merge($fromParams, $params)
         ) ?: [];
@@ -737,6 +735,7 @@ class PostsModule
             'categories' => $categories,
             'counts'     => $counts,
             'pagination' => $paging,
+            'listState' => $listState,
             'filter'     => $statusFilter,
             'catFilter'  => $categoryFilter,
             'search'     => $search,

@@ -11,8 +11,9 @@ if (!defined('ABSPATH')) {
  */
 
 use CMS\Auth;
+use CMS\Services\ViewAs\ViewAsService;
 
-const CMS_ADMIN_USERS_ALLOWED_ACTIONS = ['save', 'delete', 'revoke_sessions', 'cancel_email_change', 'bulk'];
+const CMS_ADMIN_USERS_ALLOWED_ACTIONS = ['save', 'delete', 'revoke_sessions', 'cancel_email_change', 'view_as', 'bulk'];
 const CMS_ADMIN_USERS_ALLOWED_VIEWS = ['list', 'edit'];
 const CMS_ADMIN_USERS_ALLOWED_BULK_ACTIONS = ['activate', 'deactivate', 'revoke_sessions', 'delete', 'hard_delete'];
 const CMS_ADMIN_USERS_WRITE_CAPABILITY = 'manage_users';
@@ -272,6 +273,21 @@ $sectionPageConfig = [
             $result['redirect_path'] = cms_admin_users_target_url($payload['id']);
 
             return $result;
+        }
+
+        // 4.5.4: Website als dieses Mitglied ansehen. Rolle, Recht, Konto, Grund und Passwort prüft der Dienst selbst.
+        if ($payload['action'] === 'view_as') {
+            $started = ViewAsService::start(
+                $payload['id'],
+                is_string($post['view_as_reason'] ?? null) ? $post['view_as_reason'] : '',
+                Auth::passwordInput($post['view_as_password'] ?? '')
+            );
+            if ($started['success']) {
+                header('Location: ' . $started['redirect'], true, 303);
+                exit;
+            }
+
+            return ['success' => false, 'error' => $started['error'], 'redirect_path' => cms_admin_users_target_url($payload['id'])];
         }
 
         if ($payload['bulk_action'] === '') {

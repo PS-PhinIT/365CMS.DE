@@ -76,7 +76,7 @@ $run = static function (string $code) use ($site, $provider): mixed {
 };
 $alerts = static fn (): array => $pdo->query('SELECT alert_key FROM cms_alert_state ORDER BY alert_key')->fetchAll(PDO::FETCH_COLUMN);
 $post = static function (string $path, array $fields) use ($site, $jar): string {
-    $token = LiveSite::csrfToken($site->request($path, $jar)['body']);
+    $token = LiveSite::pageToken($site->request($path, $jar)['body']);
     $site->request($path, $jar, ['csrf_token' => $token] + $fields);
 
     return html_entity_decode($site->request($path, $jar)['body']);

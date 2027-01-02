@@ -23,6 +23,11 @@ if (!defined('ABSPATH')) {
 
 final class SchemaTrackingPdo extends PDO
 {
+    /** Der Server öffnet danach jede Transaktion dieser Verbindung nur lesend, auch einzelne Anweisungen. */
+    public const READ_ONLY_SESSION = 'SET SESSION TRANSACTION READ ONLY';
+
+    private bool $readOnly = false;
+
     /** @var (\Closure(string): void)|null */
     private ?\Closure $ddlListener = null;
 
@@ -30,6 +35,19 @@ final class SchemaTrackingPdo extends PDO
     public function onSchemaChange(\Closure $listener): void
     {
         $this->ddlListener = $listener;
+    }
+
+    /**
+     * 4.5.4: Verbindung nur noch lesend, auch für Code, der sie über Database::getPdo() bekommt ({@see \CMS\Http\ReadOnlyMode}).
+     *
+     * @throws \PDOException wenn der Server die Nur-Lese-Sitzung ablehnt
+     */
+    public function enterReadOnly(): void
+    {
+        if (!$this->readOnly) {
+            parent::exec(self::READ_ONLY_SESSION);
+            $this->readOnly = true;
+        }
     }
 
     public function exec(string $statement): int|false
@@ -55,6 +73,9 @@ final class SchemaTrackingPdo extends PDO
 
     private function notice(string $sql): void
     {
+        if ($this->readOnly && !\CMS\Http\ReadOnlyMode::allows($sql)) {
+            throw new ReadOnlyException('In dieser Anfrage gesperrt: ' . (\CMS\Database::statementKeyword($sql) ?: 'unbekannte Anweisung'));
+        }
         if ($this->ddlListener === null) {
             return;
         }

@@ -102,7 +102,8 @@ class Debug {
      * Schreibt einen Log-Eintrag in /logs/debug-YYYY-MM-DD.log
      */
     private static function writeToFile(string $type, string $message, mixed $data = null): void {
-        if (!self::$enabled) {
+        // „Als Benutzer ansehen“ (4.5.4) schreibt nichts nebenbei. Vor dem Autoloader ist die Sperre nie an.
+        if (!self::$enabled || (class_exists(Http\ReadOnlyMode::class, false) && Http\ReadOnlyMode::active())) {
             return;
         }
         

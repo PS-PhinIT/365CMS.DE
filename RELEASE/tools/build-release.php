@@ -12,7 +12,7 @@
  *                                    RELEASE/, README.md, Changelog.md, LICENSE und CODE_OF_CONDUCT.md
  *   365CMS-<version>-SHA256SUMS.txt  Prüfsummen von Update-Paket, Vollpaket und Manifest
  *
- * Alle Einträge tragen das Veröffentlichungsdatum (`released` im Manifest, 00:00 Uhr) und keine Verzeichniseinträge; zwei
+ * Alle Einträge tragen das Veröffentlichungsdatum (`released` im Manifest, kurz nach 00:00 Uhr) und keine Verzeichniseinträge; zwei
  * Läufe mit demselben Stand ergeben dieselben Inhalte. Vor dem Schreiben prüft das Werkzeug den Stand: Version in
  * `Version::CURRENT`, `CMS/update.json` und Changelog gleich, Schema in SchemaManager, MigrationManager und Manifest gleich,
  * `cli.php` im Paket und von `CMS/.htaccess` gesperrt, `RELEASE/README-<version>.md` vorhanden, seit 4.3.6
@@ -258,10 +258,11 @@ function releaseBuild(string $root, string $ref, string $out): string
     $files = releaseTree($root, $ref);
     $state = releaseValidate($files, $root, $out);
     $version = $state['version'];
-    // Uhrzeit aus der Version (4.4.5 = 04:05): Zwei Releases am selben Tag hätten sonst gleiche Zeiten, und `rsync` oder FTP
-    // („nur neuere“) überspringen gleich große Dateien wie core/Version.php.
+    // Uhrzeit aus der Version (4.5.4 = 00:09:08): Zwei Releases am selben Tag hätten sonst gleiche Zeiten, und `rsync` oder FTP
+    // („nur neuere“) überspringen gleich große Dateien wie core/Version.php. Kurz nach Mitternacht, weil OPcache Dateien aus der Zukunft
+    // übergeht; zwei Sekunden Abstand, weil ZIP-Archive nicht feiner zählen.
     [, $minor, $patch] = array_map(intval(...), explode('.', $version));
-    $mtime = (int) strtotime($state['released'] . ' 00:00:00') + ($minor * 60 + $patch) * 60;
+    $mtime = (int) strtotime($state['released'] . ' 00:00:00') + ($minor * 60 + $patch) * 2;
     $base = $out . '/365CMS-' . $version;
 
     $entries = releaseEntries($files, $version, '', '');

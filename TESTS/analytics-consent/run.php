@@ -19,6 +19,7 @@ namespace CMS\Services\SEO {
 namespace {
     $root = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR;
     define('ABSPATH', $root . 'CMS' . DIRECTORY_SEPARATOR);
+    require ABSPATH . 'core/Http/ReadOnlyMode.php';
     require ABSPATH . 'core/Services/SEO/SeoAnalyticsRenderer.php';
 
     use CMS\Services\SEO\SeoAnalyticsRenderer;

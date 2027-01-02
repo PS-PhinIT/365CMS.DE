@@ -327,6 +327,7 @@ function cms_admin_pages_view_config(PagesModule $module, string $view, ?array $
         $pageAssets['css'][] = cms_asset_url('css/admin-editor-tools.css');
         $pageAssets['css'][] = cms_asset_url('css/admin-content-notes.css');
         $pageAssets['js'][] = cms_asset_url('js/admin-content-notes.js');
+        $pageAssets['js'][] = cms_asset_url('js/admin-accessibility.js');
         $pageAssets['modules'] = [...($pageAssets['modules'] ?? []), cms_asset_url('js/post-editor/page-editor.js')];
 
         $id = cms_admin_pages_normalize_positive_id($_GET['id'] ?? 0);

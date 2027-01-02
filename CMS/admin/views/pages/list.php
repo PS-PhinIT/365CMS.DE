@@ -51,6 +51,10 @@ foreach ($pages as $pageAuthorRow) {
     }
 }
 $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
+/** @var \CMS\Services\AdminLists\ListState $listState */
+$listState = $listData['listState'];
+$showAuthor = $listState->shows('author', $pagesHasMultipleAuthors);
+$extraColumns = $listState->extraColumns(array_column($pages, 'id'));
 ?>
 
 <div class="page-header d-print-none">
@@ -81,6 +85,8 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
         <?= \CMS\Services\AdminListIcons::sprite(['edit', 'trash', 'trash-x', 'restore']) ?>
         <?php /* Audit 4.3.6 (PERF-03): ein Formular für die Zeilenaktionen; die Schaltflächen tragen Aktion und ID als data-Attribute. */ ?>
         <form method="post" action="<?= $pagesAdminBaseUrl ?>" id="pagesRowActionForm" class="d-none">
+            <?= $listState->returnField() ?>
+
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="action" value="">
             <input type="hidden" name="id" value="">
@@ -143,11 +149,11 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                     </div>
                     <div class="content-listing-filters__actions">
                         <?php if ($pagesHasActiveFilters): ?>
-                            <a href="<?= $pagesAdminBaseUrl ?>" class="btn btn-sm btn-outline-secondary">Filter zurücksetzen</a>
+                            <a href="<?= htmlspecialchars($listState->url(['view' => 0]), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-sm btn-outline-secondary">Filter zurücksetzen</a>
                         <?php endif; ?>
                     </div>
                 </div>
-                <form method="get" action="<?= $pagesAdminBaseUrl ?>" id="pagesFilterForm" class="js-pages-filter-form"><?php if ((int) ($pagination['per_page'] ?? 0) !== \CMS\Http\ListPagination::PAGE_SIZES[0] && (int) ($pagination['per_page'] ?? 0) > 0): ?><input type="hidden" name="per_page" value="<?= (int) $pagination['per_page'] ?>"><?php /* Audit 4.3.6 (PERF-03): Seitengröße beim Filtern behalten. */ ?><?php endif; ?></form>
+                <form method="get" action="<?= $pagesAdminBaseUrl ?>" id="pagesFilterForm" class="js-pages-filter-form"><?= $listState->hiddenFields(['status', 'category', 'q']) ?></form>
             </div>
 
             <?php if ($isTrashView): ?>
@@ -166,6 +172,8 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
 
             <div class="card-body border-bottom py-2 d-none content-listing-bulkbar" id="bulkBarPages">
                 <form method="post" action="<?= $pagesAdminBaseUrl ?>" id="bulkFormPages" class="d-flex flex-wrap align-items-center gap-2">
+                    <?= $listState->returnField() ?>
+
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                     <input type="hidden" name="action" value="bulk">
                     <input type="hidden" name="list_status" value="<?= htmlspecialchars($filter, ENT_QUOTES, 'UTF-8') ?>">
@@ -205,6 +213,13 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                 </form>
             </div>
 
+            <?php
+            $listColumnLabels = ['slug' => 'Slug', 'category' => 'Kategorie', 'status' => 'Status', 'author' => 'Autor', 'updated' => 'Aktualisiert'];
+            $listSortLabels = ['created' => 'Angelegt', 'updated' => 'Aktualisiert', 'title' => 'Titel', 'status' => 'Status'];
+            $listDefaultColumns = $pagesHasMultipleAuthors ? $listState->list->columns : ['slug', 'category', 'status', 'updated'];
+            require __DIR__ . '/../partials/list-views.php';
+            ?>
+
             <div class="table-responsive">
                 <table class="table table-vcenter card-table content-listing-table js-content-listing-table" id="pagesListingTable">
                     <thead>
@@ -212,33 +227,30 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                             <th class="w-1">
                                 <input class="form-check-input" type="checkbox" id="pagesSelectAll" aria-label="Alle Seiten auswählen">
                             </th>
-                            <th class="content-listing-table__title-col">
-                                <button type="button" class="content-listing-sort js-content-sort" data-sort-key="title" data-sort-type="text">
-                                    Titel <i class="ti ti-arrows-sort" aria-hidden="true"></i>
-                                </button>
-                            </th>
+                            <?= $listState->header('title', 'Titel', 'content-listing-table__title-col') ?>
+
+                            <?php if ($listState->shows('slug')): ?>
                             <th>Slug</th>
+                            <?php endif; ?>
+                            <?php if ($listState->shows('category')): ?>
                             <th class="text-nowrap">Kategorie</th>
-                            <th class="text-nowrap">
-                                <button type="button" class="content-listing-sort js-content-sort" data-sort-key="status" data-sort-type="text">
-                                    Status <i class="ti ti-arrows-sort" aria-hidden="true"></i>
-                                </button>
-                            </th>
-                            <?php if ($pagesHasMultipleAuthors): ?>
+                            <?php endif; ?>
+                            <?= $listState->shows('status') ? $listState->header('status', 'Status', 'text-nowrap') : '' ?>
+
+                            <?php if ($showAuthor): ?>
                                 <th class="text-nowrap">Autor</th>
                             <?php endif; ?>
-                            <th class="text-nowrap">
-                                <button type="button" class="content-listing-sort js-content-sort" data-sort-key="updated" data-sort-type="number">
-                                    <?= $isTrashView ? $tt('trash.list.column_trashed') : 'Aktualisiert' ?> <i class="ti ti-arrows-sort" aria-hidden="true"></i>
-                                </button>
-                            </th>
+                            <?= $listState->shows('updated') ? $listState->header('updated', $isTrashView ? \CMS\Services\Trash\TrashSupport::t('trash.list.column_trashed') : 'Aktualisiert', 'text-nowrap') : '' ?>
+
+                            <?= $listState::extraHeaders($extraColumns) ?>
+
                             <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>
                     <?php if (empty($pages)): ?>
                         <?php
-                        $emptyStateColspan = $pagesHasMultipleAuthors ? 8 : 7;
+                        $emptyStateColspan = 3 + count(array_filter(['slug', 'category', 'status', 'updated'], $listState->shows(...))) + (int) $showAuthor + count($extraColumns);
                         $emptyStateMessage = $isTrashView && $search === '' ? \CMS\Services\Trash\TrashSupport::t('trash.list.empty') : 'Keine Seiten gefunden.';
                         $emptyStateSubtitle = $isTrashView && $search === '' ? \CMS\Services\Trash\TrashSupport::t('trash.list.empty_hint') : 'Prüfen Sie Filter oder Suche – die serverseitige Liste liefert aktuell keine Einträge.';
                         $emptyStateIcon = 'file-text';
@@ -263,14 +275,12 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                                     $pageUpdatedAtLabel = date('d.m.Y · H:i', $pageUpdatedTimestamp);
                                 }
                             }
-                            $pageUpdatedSort = $pageUpdatedTimestamp ?? strtotime((string)($page->created_at ?? '')) ?? 0;
                             $pagePreviousStatus = (string)($page->previous_status ?? '');
                             $pageTrashedBy = trim((string)($page->trashed_by_name ?? ''));
                             if ($isTrashView) {
                                 $pageTrashedAt = trim((string)($page->trashed_at ?? ''));
                                 $pageTrashedTimestamp = $pageTrashedAt !== '' ? strtotime($pageTrashedAt) : false;
                                 $pageUpdatedAtLabel = $pageTrashedTimestamp !== false ? date('d.m.Y · H:i', $pageTrashedTimestamp) : '';
-                                $pageUpdatedSort = $pageTrashedTimestamp !== false ? $pageTrashedTimestamp : 0;
                             }
                             $pageHasEnglishVariant = !empty($page->has_english_variant);
                             $pageIsEnglishOnly = !empty($page->is_english_only);
@@ -294,10 +304,7 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                             $pageAuthorHue = abs((int)crc32($pageAuthorSeed !== '' ? $pageAuthorSeed : 'na')) % 360;
                             ?>
                             <tr class="content-listing-table__row"
-                                <?php if (!$isTrashView): ?>data-edit-url="<?= $pagesAdminBaseUrl ?>?action=edit&id=<?= $pageId ?>"<?php endif; ?>
-                                data-sort-title="<?= htmlspecialchars(strtolower((string)($pageTitle !== '' ? $pageTitle : 'Ohne Titel')), ENT_QUOTES, 'UTF-8') ?>"
-                                data-sort-status="<?= htmlspecialchars(strtolower((string)$pageStatusLabel), ENT_QUOTES, 'UTF-8') ?>"
-                                data-sort-updated="<?= (int)$pageUpdatedSort ?>">
+                                <?php if (!$isTrashView): ?>data-edit-url="<?= $pagesAdminBaseUrl ?>?action=edit&id=<?= $pageId ?>"<?php endif; ?>>
                                 <td>
                                     <input class="form-check-input" type="checkbox" name="ids[]" value="<?= $pageId ?>" form="bulkFormPages" aria-label="Seite #<?= $pageId ?> auswählen">
                                 </td>
@@ -322,12 +329,15 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                                         <span class="badge bg-yellow-lt ms-2"><?= htmlspecialchars((string) $data['editors'][$pageId]) ?> bearbeitet gerade</span>
                                     <?php endif; ?>
                                 </td>
+                                <?php if ($listState->shows('slug')): ?>
                                 <td class="text-secondary content-listing-table__slug-cell">
                                     /<?= htmlspecialchars($pageSlug) ?>
                                     <?php if ($pageSlugEn !== '' && $pageSlugEn !== $pageSlug): ?>
                                         <div class="small mt-1">/en/<?= htmlspecialchars($pageSlugEn) ?></div>
                                     <?php endif; ?>
                                 </td>
+                                <?php endif; ?>
+                                <?php if ($listState->shows('category')): ?>
                                 <td>
                                     <?php if ($pageCategory !== ''): ?>
                                         <span class="badge bg-azure-lt"><?= htmlspecialchars($pageCategory) ?></span>
@@ -335,13 +345,16 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                                         <span class="text-secondary">–</span>
                                     <?php endif; ?>
                                 </td>
+                                <?php endif; ?>
+                                <?php if ($listState->shows('status')): ?>
                                 <td>
                                     <span class="badge <?= htmlspecialchars($pageStatusClass) ?>"><?= htmlspecialchars($pageStatusLabel) ?></span>
                                     <?php if ($isTrashView && isset($statusLabels[$pagePreviousStatus])): ?>
                                         <div class="small text-secondary mt-1"><?= $tt('trash.list.previous_status', $statusLabels[$pagePreviousStatus][0]) ?></div>
                                     <?php endif; ?>
                                 </td>
-                                <?php if ($pagesHasMultipleAuthors): ?>
+                                <?php endif; ?>
+                                <?php if ($showAuthor): ?>
                                     <td>
                                         <div class="content-listing-author">
                                             <span class="content-listing-author__avatar"
@@ -353,12 +366,16 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                                         </div>
                                     </td>
                                 <?php endif; ?>
+                                <?php if ($listState->shows('updated')): ?>
                                 <td class="text-secondary">
                                     <?= htmlspecialchars($pageUpdatedAtLabel !== '' ? $pageUpdatedAtLabel : '–') ?>
                                     <?php if ($isTrashView && $pageTrashedBy !== ''): ?>
                                         <div class="small"><?= $tt('trash.list.trashed_by', $pageTrashedBy) ?></div>
                                     <?php endif; ?>
                                 </td>
+                                <?php endif; ?>
+                                <?= $listState::extraCells($extraColumns, $pageId) ?>
+
                                 <td class="table-actions content-listing-table__actions-cell">
                                     <div class="table-row-actions table-row-actions--icons">
                                         <?php if ($isTrashView): ?>
@@ -379,7 +396,8 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
             <?php
             $listPagination = $pagination;
             $listPaginationUrl = $pagesAdminBaseUrl;
-            $listPaginationQuery = ['status' => $filter, 'category' => $catFilter, 'q' => $search];
+            $listPaginationQuery = $listState->paginationQuery();
+            $listPaginationDefaultSize = $listState->defaultPerPage();
             $listPaginationSizes = \CMS\Http\ListPagination::PAGE_SIZES;
             $listPaginationLabel = 'Seiten';
             require __DIR__ . '/../partials/list-pagination.php';
@@ -412,10 +430,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var filterForm = document.getElementById('pagesFilterForm');
     var filterInputs = Array.prototype.slice.call(document.querySelectorAll('.js-pages-filter-submit'));
     var table = document.getElementById('pagesListingTable');
-    var sortButtons = Array.prototype.slice.call(document.querySelectorAll('#pagesListingTable .js-content-sort'));
     var rowActionForm = document.getElementById('pagesRowActionForm');
-    var currentSortKey = '';
-    var currentSortDirection = 'asc';
 
     filterInputs.forEach(function (input) {
         input.addEventListener('change', function () {
@@ -478,44 +493,6 @@ document.addEventListener('DOMContentLoaded', function () {
             cmsSubmitFormSafely(rowActionForm);
         }
     }, true);
-
-    function applySort() {
-        if (!table || !table.tBodies.length || !currentSortKey) {
-            return;
-        }
-        var tbody = table.tBodies[0];
-        var rows = getRows();
-        rows.sort(function (rowA, rowB) {
-            var key = 'sort' + currentSortKey.charAt(0).toUpperCase() + currentSortKey.slice(1);
-            var valA = rowA.dataset[key] || '';
-            var valB = rowB.dataset[key] || '';
-            if (currentSortKey === 'updated') {
-                var numA = parseInt(valA, 10) || 0;
-                var numB = parseInt(valB, 10) || 0;
-                return currentSortDirection === 'asc' ? numA - numB : numB - numA;
-            }
-            var cmp = String(valA).localeCompare(String(valB), 'de', { sensitivity: 'base', numeric: true });
-            return currentSortDirection === 'asc' ? cmp : -cmp;
-        });
-
-        rows.forEach(function (row) {
-            tbody.appendChild(row);
-        });
-    }
-
-    function syncSortIndicators() {
-        sortButtons.forEach(function (button) {
-            var icon = button.querySelector('i');
-            var isActive = button.dataset.sortKey === currentSortKey;
-            button.classList.toggle('is-active', isActive);
-            if (!icon) {
-                return;
-            }
-            icon.className = 'ti ' + (isActive
-                ? (currentSortDirection === 'asc' ? 'ti-arrow-up' : 'ti-arrow-down')
-                : 'ti-arrows-sort');
-        });
-    }
 
     function updateSelectionState() {
         var rowCheckboxes = getRowCheckboxes();
@@ -644,23 +621,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    sortButtons.forEach(function (button) {
-        button.addEventListener('click', function () {
-            var key = button.dataset.sortKey || '';
-            if (key === '') {
-                return;
-            }
-            if (currentSortKey === key) {
-                currentSortDirection = currentSortDirection === 'asc' ? 'desc' : 'asc';
-            } else {
-                currentSortKey = key;
-                currentSortDirection = 'asc';
-            }
-            syncSortIndicators();
-            applySort();
-        });
-    });
-
     if (bulkForm) {
         bulkForm.addEventListener('submit', function (event) {
             var selectedCheckboxes = getRowCheckboxes().filter(function (checkbox) {
@@ -718,8 +678,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
     syncBulkCategoryVisibility();
     updateSelectionState();
-    syncSortIndicators();
-    applySort();
 });
 </script>
 

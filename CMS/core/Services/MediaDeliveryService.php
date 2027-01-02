@@ -331,6 +331,9 @@ final class MediaDeliveryService
 
     private function ensureDirectUploadFileReadable(string $relativePath): void
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return;
+        }
         $absolutePath = $this->resolveAbsolutePath($relativePath);
         if ($absolutePath instanceof WP_Error || !is_file($absolutePath)) {
             return;
@@ -604,6 +607,10 @@ final class MediaDeliveryService
 
     private function canAccessPrivateMemberPath(string $relativePath): bool
     {
+        // „Als Benutzer ansehen“ (4.5.4): private Dateien bleiben zu, auch die des angesehenen Kontos.
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return false;
+        }
         $auth = Auth::instance();
         if (!$auth->isLoggedIn()) {
             return false;

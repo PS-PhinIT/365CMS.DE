@@ -105,7 +105,7 @@ class PluginManager
         // In den Core integrierte Plugins (cms-feed, cms-downloads, cms-contact) nie mehr laden.
         $integratedPlugins = Services\IntegratedPluginService::getInstance();
         [$this->activePlugins, $retiredPlugins] = $integratedPlugins->filterActivePlugins($this->activePlugins);
-        if ($retiredPlugins !== []) {
+        if ($retiredPlugins !== [] && !Http\ReadOnlyMode::active()) {
             $this->saveActivePlugins();
             $integratedPlugins->markRetired($retiredPlugins);
         }
@@ -153,7 +153,7 @@ class PluginManager
             }
         }
 
-        if (!empty($disabledPlugins)) {
+        if ($disabledPlugins !== [] && !Http\ReadOnlyMode::active()) {
             $this->activePlugins = array_values(array_diff($this->activePlugins, $disabledPlugins));
             $this->saveActivePlugins();
             PluginGuard::forgetSitemaps();

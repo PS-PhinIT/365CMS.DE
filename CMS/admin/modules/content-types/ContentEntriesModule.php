@@ -11,6 +11,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+use CMS\Services\AdminLists\ListRegistry;
+use CMS\Services\AdminLists\ListStateResolver;
 use CMS\Security;
 use CMS\Services\AI\AiRoleAccess;
 use CMS\Services\Content\Approval\ApprovalRunService;
@@ -40,7 +42,6 @@ use CMS\Services\Trash\TrashService;
 final class ContentEntriesModule
 {
     public const ROUTE = '/admin/content-entries';
-    private const PER_PAGE = 50;
     private const FORM_FIELDS = ['title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status'];
     /** Einheiten, die eine Fassung aus dem Verlauf mitbringt; Texte gelten für beide Sprachen */
     private const REVISION_UNITS = ['title', 'content', 'excerpt', 'featured_image', 'custom_fields'];
@@ -84,8 +85,9 @@ final class ContentEntriesModule
     /** @return array<string, mixed> */
     private function listData(): array
     {
-        $status = is_string($_GET['status'] ?? null) && in_array($_GET['status'], [...ContentStatus::EDITABLE, ContentStatus::TRASH], true) ? $_GET['status'] : '';
-        $search = is_string($_GET['q'] ?? null) ? mb_substr(trim($_GET['q']), 0, 100) : '';
+        $listState = ListStateResolver::fromRequest(ListRegistry::CONTENT_ENTRIES . ':' . $this->type->key);
+        $status = $listState->filter('status');
+        $search = $listState->filter('q');
         $author = $this->canManage ? 0 : $this->userId;
         $inReview = ContentDraftService::getInstance()->pendingIds('content_entry');
         $counts = $this->entries->statusCounts($this->type, $author);
@@ -93,13 +95,14 @@ final class ContentEntriesModule
             // Veröffentlichte Einträge, deren Änderung auf eine Freigabe wartet, zählen unter „Zur Prüfung“ mit.
             $counts[ContentStatus::PENDING] = $this->entries->adminList($this->type, ['status' => ContentStatus::PENDING, 'author' => $author, 'in_review' => $inReview], 1, 1)['total'];
         }
-        $list = $this->entries->adminList($this->type, ['in_review' => $inReview, 'status' => $status, 'search' => $search, 'author' => $author], is_scalar($_GET['page'] ?? null) ? (int) $_GET['page'] : 1, self::PER_PAGE);
+        $list = $this->entries->adminList($this->type, ['in_review' => $inReview, 'status' => $status, 'search' => $search, 'author' => $author], is_scalar($_GET['page'] ?? null) ? (int) $_GET['page'] : 1, $listState->perPage, $listState->sort);
 
         return [
             'view' => 'list',
             'type' => $this->type,
             'items' => $list['items'],
-            'pagination' => ['page' => $list['page'], 'pages' => $list['pages'], 'per_page' => self::PER_PAGE, 'total' => $list['total']],
+            'pagination' => ['page' => $list['page'], 'pages' => $list['pages'], 'per_page' => $listState->perPage, 'total' => $list['total']],
+            'list_state' => $listState,
             'drafts' => $status === ContentStatus::TRASH ? [] : ContentDraftService::getInstance()->states('content_entry', array_map(static fn (array $row): int => (int) $row['id'], $list['items'])),
             'in_review' => array_fill_keys($inReview, true),
             'counts' => $counts,
@@ -167,7 +170,7 @@ final class ContentEntriesModule
             'section' => 'edit',
             'page_title' => $this->type->singular . ((int) $data['entry']['id'] > 0 ? ' bearbeiten' : ' anlegen'),
             'data' => $data,
-            'page_assets' => ['css' => [...($data['draft_state'] !== null ? [cms_asset_url('css/admin-editor-tools.css')] : []), cms_asset_url('css/admin-content-notes.css')], 'js' => [cms_asset_url('js/admin-content-editor.js'), cms_asset_url('js/admin-content-notes.js'), cms_asset_url('js/admin-link-suggestions.js'), ...($aiTasks !== [] ? [cms_asset_url('js/admin-ai-assist.js')] : [])]],
+            'page_assets' => ['css' => [...($data['draft_state'] !== null ? [cms_asset_url('css/admin-editor-tools.css')] : []), cms_asset_url('css/admin-content-notes.css')], 'js' => [cms_asset_url('js/admin-content-editor.js'), cms_asset_url('js/admin-content-notes.js'), cms_asset_url('js/admin-accessibility.js'), cms_asset_url('js/admin-link-suggestions.js'), ...($aiTasks !== [] ? [cms_asset_url('js/admin-ai-assist.js')] : [])]],
             'template_vars' => ['editorMediaToken' => Security::instance()->generateToken('editorjs_media')],
         ];
     }

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Benutzer
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Rolle:** `moderator` als Community-Systemrolle | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Rolle:** `moderator` als Community-Systemrolle | **Status:** Stable
 > **Route:** `/admin/users` | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_users`
 
 ## English (summary)
@@ -79,6 +79,10 @@ Umgesetzt in `CMS/core/Services/EmailChangeService.php`.
 ### Sitzungen & API-Tokens
 
 **Überall abmelden** (`action=revoke_sessions`) meldet den Benutzer auf allen Geräten ab und macht ausgestellte API-Tokens (Access und Refresh) ungültig, ohne das Passwort zu ändern, etwa bei Verdacht auf eine übernommene Sitzung. `Auth::revokeAllSessions()` erhöht dazu die Token-Version (`user_meta` `auth_token_version`) und löscht die Sitzungszeilen; Audit-Eintrag `sessions_revoked`. Ein neues Passwort beendet die anderen Sitzungen weiterhin automatisch.
+
+### Als Benutzer ansehen (seit 4.5.4)
+
+Ist die Funktion eingeschaltet, steht bei aktiven Mitgliedern *Ansehen* in der Liste und *Als Benutzer ansehen* im Konto. Du siehst die Website dann 15 Minuten lang wie das Mitglied, ohne etwas ändern zu können. Einzelheiten und Datenschutz: [VIEW-AS.md](VIEW-AS.md).
 
 ### Löschen
 

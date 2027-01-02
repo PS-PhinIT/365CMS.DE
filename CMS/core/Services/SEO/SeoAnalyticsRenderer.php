@@ -73,7 +73,7 @@ final class SeoAnalyticsRenderer
      */
     public function getCspSources(): array
     {
-        if ($this->shouldExcludeAdmins()) {
+        if ($this->isExcluded()) {
             return [];
         }
 
@@ -107,7 +107,7 @@ final class SeoAnalyticsRenderer
 
     public function getAnalyticsHeadCode(): string
     {
-        if ($this->shouldExcludeAdmins()) {
+        if ($this->isExcluded()) {
             return '';
         }
 
@@ -173,10 +173,10 @@ final class SeoAnalyticsRenderer
         return $host === '' ? '' : 'https://' . $host . ($port !== null && $port !== false ? ':' . (int) $port : '');
     }
 
-    private function shouldExcludeAdmins(): bool
+    /** In „Als Benutzer ansehen“ (4.5.4) zählt kein Anbieter: In der Sitzung steht dann das angesehene Konto, im Browser die Einwilligung des Admins. */
+    private function isExcluded(): bool
     {
-        return $this->settings->getSetting('analytics_exclude_admins') === '1'
-            && isset($_SESSION['user_role'])
-            && $_SESSION['user_role'] === 'admin';
+        return \CMS\Http\ReadOnlyMode::active()
+            || ($this->settings->getSetting('analytics_exclude_admins') === '1' && ($_SESSION['user_role'] ?? '') === 'admin');
     }
 }

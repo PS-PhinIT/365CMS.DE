@@ -403,6 +403,7 @@ final class EditorJsTranslationPipeline
 
             case 'image':
                 $this->appendSegment($segments, ['blocks', $blockIndex, 'data', 'caption'], (string) ($data['caption'] ?? ''));
+                $this->appendSegment($segments, ['blocks', $blockIndex, 'data', 'alt'], is_scalar($data['alt'] ?? null) ? (string) $data['alt'] : '', true);
                 return;
 
             case 'table':

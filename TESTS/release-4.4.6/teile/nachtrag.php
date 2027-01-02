@@ -144,7 +144,7 @@ T::run('Früher bezahlte Bestellungen ohne Zahlungszeit gelten nach dem Stornier
             'email' => 'altkunde@example.test', 'customer_email' => 'altkunde@example.test', 'payment_method' => 'invoice', 'created_at' => '2025-03-01 10:00:00', 'updated_at' => '2025-03-01 10:00:00']);
     };
     $change = static function (int $id, string $status) use ($site, $admin): void {
-        $site->request('/admin/orders', $admin, ['csrf_token' => LiveSite::csrfToken($site->request('/admin/orders', $admin)['body']), 'action' => 'update_status', 'id' => $id, 'status' => $status]);
+        $site->request('/admin/orders', $admin, ['csrf_token' => LiveSite::pageToken($site->request('/admin/orders', $admin)['body']), 'action' => 'update_status', 'id' => $id, 'status' => $status]);
     };
     $paid = $order('paid');
     $completed = $order('completed');

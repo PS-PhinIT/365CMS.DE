@@ -219,7 +219,7 @@ class Auth
      */
     private function touchSessionRegistry(int $userId, int $lifetime, int $sessionStart, bool $force = false): void
     {
-        if ($userId <= 0 || session_status() !== PHP_SESSION_ACTIVE) {
+        if ($userId <= 0 || session_status() !== PHP_SESSION_ACTIVE || Http\ReadOnlyMode::active()) {
             return;
         }
 
@@ -254,7 +254,7 @@ class Auth
 
     private function removeSessionRegistryEntry(): void
     {
-        if (session_status() !== PHP_SESSION_ACTIVE || session_id() === '') {
+        if (session_status() !== PHP_SESSION_ACTIVE || session_id() === '' || Http\ReadOnlyMode::active()) {
             return;
         }
 
@@ -276,7 +276,7 @@ class Auth
      */
     public function rotateCurrentSession(): void
     {
-        if (session_status() !== PHP_SESSION_ACTIVE || (int) ($_SESSION['user_id'] ?? 0) <= 0) {
+        if (session_status() !== PHP_SESSION_ACTIVE || (int) ($_SESSION['user_id'] ?? 0) <= 0 || Http\ReadOnlyMode::active()) {
             return;
         }
 
@@ -286,6 +286,41 @@ class Auth
             $this->keepRememberedCookie((string) ($_SESSION['user_role'] ?? 'member'), (int) ($_SESSION['session_start_time'] ?? time()));
         }
         unset($_SESSION['session_registry_touched_at']);
+    }
+
+    /**
+     * 4.5.4 („Als Benutzer ansehen“): Konto für den Rest dieser Anfrage, nur im Speicher. Die Sitzung des Admins bleibt, wie sie ist;
+     * davor muss die Anfrage auf Nur-Lesen stehen ({@see Http\ReadOnlyMode}). false, wenn das Konto nicht aktiv ist.
+     */
+    public function assumeForViewing(int $userId): bool
+    {
+        if (!Http\ReadOnlyMode::active()) {
+            throw new \LogicException('Ein Konto lässt sich nur in einer lesenden Anfrage ansehen.');
+        }
+        $user = $this->getUserById($userId);
+        if ($user === null || (string) $user->role === 'admin') {
+            $this->currentUser = null;
+
+            return false;
+        }
+        unset($user->password_fingerprint);
+        $this->currentUser = $user;
+        $this->bearerAuthenticated = false;
+
+        return true;
+    }
+
+    /** 4.5.4: Nach „Als Benutzer ansehen“ bekommt die Sitzung des Admins eine neue Nummer und gleich wieder ihren Eintrag in `sessions`. */
+    public function renewSessionAfterViewing(): void
+    {
+        $userId = (int) ($this->currentUser->id ?? 0);
+        if ($userId <= 0 || session_status() !== PHP_SESSION_ACTIVE) {
+            return;
+        }
+        $this->rotateCurrentSession();
+        $this->bindCurrentSessionToDeviceCookie($userId);
+        $role = (string) ($_SESSION['user_role'] ?? 'member');
+        $this->touchSessionRegistry($userId, $this->getConfiguredSessionLifetime($role), (int) ($_SESSION['session_start_time'] ?? time()), true);
     }
 
     /**
@@ -418,6 +453,13 @@ class Auth
      */
     private function forceExpireSession(): void
     {
+        if (Http\ReadOnlyMode::active()) {
+            $this->currentUser = null;
+            return;
+        }
+        if (isset($_SESSION[Services\ViewAs\ViewAsService::SESSION_KEY])) {
+            Services\ViewAs\ViewAsService::closeWithSession();
+        }
         $this->clearDeviceCookie();
         $this->removeSessionRegistryEntry();
 
@@ -1139,6 +1181,12 @@ class Auth
      */
     public function logout(): void
     {
+        if (Http\ReadOnlyMode::active()) {
+            return;
+        }
+        if (isset($_SESSION[Services\ViewAs\ViewAsService::SESSION_KEY])) {
+            Services\ViewAs\ViewAsService::closeWithSession();
+        }
         $this->clearDeviceCookie();
         $this->removeSessionRegistryEntry();
 
@@ -1163,7 +1211,7 @@ class Auth
 
     public function bindCurrentSessionToDeviceCookie(int $userId): void
     {
-        if ($userId <= 0 || session_status() !== PHP_SESSION_ACTIVE) {
+        if ($userId <= 0 || session_status() !== PHP_SESSION_ACTIVE || Http\ReadOnlyMode::active()) {
             return;
         }
 

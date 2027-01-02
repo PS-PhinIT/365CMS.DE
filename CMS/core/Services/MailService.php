@@ -395,6 +395,9 @@ class MailService
      */
     private function dispatchMessageDetailed(string $to, string $subject, Email $email, callable $fallback, array $headers = []): array
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return ['success' => false, 'error' => 'In dieser Anfrage geht keine Mail hinaus.', 'retryable' => false];
+        }
         $config = $this->getEffectiveConfig();
         $source = $this->resolveSource($headers);
 

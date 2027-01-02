@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Löschanträge (Art. 17 DSGVO)
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
 > **Route:** `/admin/data-requests` (Bereich „Löschung“; `/admin/deletion-requests` leitet um) | **Capability:** `manage_settings` | **Core-Modul:** `legal`
 
 ## English (summary)
@@ -35,6 +35,7 @@ Erasure requests (`type = deletion` in `cms_privacy_requests`) are handled by `C
 | Kontobezogene Theme-Anpassungen, offene Passwort-Links und Anmeldeversuche des Kontos (über Adresse, Benutzername und kontobezogene Sperrschlüssel, seit 4.3.6) | gelöscht |
 | Seitenaufrufe, Core Web Vitals und Funktionsnutzung (seit 4.3.6) | die Zeile bleibt für die Statistik, der Kontobezug (`user_id`) wird entfernt |
 | Uploads unter `uploads/member/user-<id>/` und Editor-Bilder unter `uploads/editorjs/user-<id>/` (seit 4.3.6) | Ordner samt Dateien und Medienzeilen gelöscht, unumkehrbar. Beiträge, die solche Bilder einbinden, zeigen an ihrer Stelle „Bild entfernt“ |
+| Listenansichten, Protokoll „Als Benutzer ansehen“ und ausgeblendete Funde zur Barrierefreiheit (seit 4.5.4) | Eigene Listenansichten gelöscht, geteilte bleiben ohne Konto. Im Protokoll entfallen beim angesehenen Konto Bezug und Grund, beim Admin Bezug und Name („Gelöschtes Konto“). Ausgeblendete Funde bleiben ausgeblendet. Bricht das Löschen ab, räumt der tägliche Lauf auf |
 | Datenschutz-Exportdateien der Person (Konto, Rechnungen, Formulare, Newsletter, Community; seit 4.3.6) | gelöscht, auch vor Ablauf der 30 Tage |
 | Beiträge/Seiten des Benutzers | bleiben bestehen (Autor-Zuordnung prüfen, ggf. Anzeigename ändern) |
 | Kommentare | Text bleibt, weil Antworten anderer sich darauf beziehen; Name, E-Mail, IP und Kontobezug werden entfernt, der Kommentar erscheint unter „Gelöschtes Konto“. Gast-Kommentare mit der geprüften Adresse ebenso. Soll auch der Text weg, den Kommentar unter `/admin/comments` löschen |

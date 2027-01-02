@@ -19,6 +19,7 @@ Alles geht auch ohne JavaScript, nur die Zahl der ausgewählten und *Alle auf di
 | Themes | Löschen; das aktive Theme hat kein Kästchen | 10 |
 | Broken Link Checker | Erneut prüfen, Ignorieren, Wieder melden | 100 |
 | Broken Link Checker | Vorschlag übernehmen | 20 |
+| Barrierefreiheit prüfen | Funde mit einem Grund ausblenden, Wieder anzeigen (4.5.4) | 100 |
 | Weiterleitungen | Aktivieren, Deaktivieren, Löschen | 100 |
 | Tabellen, Hub-Sites | Duplizieren | 20 |
 | Tabellen | Löschen | 100 |

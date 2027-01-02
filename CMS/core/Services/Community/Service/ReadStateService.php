@@ -91,6 +91,10 @@ final class ReadStateService
      */
     public function advance(int $userId, int $topicId, int $postId): bool
     {
+        // „Als Benutzer ansehen“ (4.5.4): Ungelesenes bleibt ungelesen.
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return false;
+        }
         if ($userId < 1 || $topicId < 1 || $postId < 1) {
             return false;
         }
@@ -120,6 +124,9 @@ final class ReadStateService
      */
     public function markTopicPageRead(int $userId, int $topicId, array $visiblePostIds): bool
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return false;
+        }
         $ids = array_filter(array_map('intval', $visiblePostIds), static fn (int $id): bool => $id > 0);
 
         return $ids !== [] && $this->advance($userId, $topicId, max($ids));
@@ -131,6 +138,9 @@ final class ReadStateService
      */
     public function markForumRead(int $userId, int $forumId = 0): bool
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return false;
+        }
         if ($userId < 1 || $forumId < 0) {
             return false;
         }
@@ -159,6 +169,9 @@ final class ReadStateService
      */
     public function touchSeen(int $userId): bool
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return false;
+        }
         if ($userId < 1) {
             return false;
         }

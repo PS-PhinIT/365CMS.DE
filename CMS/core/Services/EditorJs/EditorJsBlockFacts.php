@@ -27,7 +27,7 @@ final class EditorJsBlockFacts
     /** Angaben, die auf der Website wörtlich erscheinen oder eine Adresse sind: Ein „<“ darin ist kein Tag. */
     private const LITERAL_KEYS = [
         'code' => 1, 'command' => 1, 'output' => 1, 'requestExample' => 1, 'responseExample' => 1, 'path' => 1, 'url' => 1, 'link' => 1,
-        'sourceUrl' => 1, 'src' => 1, 'poster' => 1, 'file' => 1, 'version' => 1, 'date' => 1, 'label' => 1,
+        'sourceUrl' => 1, 'src' => 1, 'poster' => 1, 'file' => 1, 'version' => 1, 'date' => 1, 'label' => 1, 'alt' => 1,
     ];
     /** Angaben mit eigener Zeile im Vergleich, in dieser Reihenfolge */
     public const KINDS = ['image', 'link', 'address', 'hint', 'anchor', 'template'];

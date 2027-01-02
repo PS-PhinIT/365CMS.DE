@@ -110,7 +110,7 @@ final class ProfileLayouts
                 self::item('system.updates'),
                 // Seiten hatten nur noch „Alle Seiten“ – deshalb hier eingegliedert.
                 self::group('posts', 'Inhalte', 'article', [
-                    'content.posts', 'content.pages', 'content.post-categories', 'content.post-tags', 'content.reviews', 'content.releases', 'content.editorial-calendar',
+                    'content.posts', 'content.pages', 'content.post-categories', 'content.post-tags', 'content.reviews', 'content.releases', 'content.editorial-calendar', 'content.accessibility',
                 ]),
                 self::group('media', 'Medien', 'photo', [
                     'media.library', 'media.featured', 'media.categories', 'media.check',
@@ -234,7 +234,7 @@ final class ProfileLayouts
                     'ai.settings',
                     'system.backups', 'system.backup-settings', 'system.webhooks', 'system.api-integrations', 'system.content-exchange', 'system.search-index',
                 ], LayoutValidator::DISPLAY_TILES),
-                self::group('reports', 'Berichte', 'report-analytics', self::reportItems(), LayoutValidator::DISPLAY_TILES),
+                self::group('reports', 'Berichte', 'report-analytics', ['content.accessibility', ...self::reportItems()], LayoutValidator::DISPLAY_TILES),
             ],
             'labels' => [
                 'ai.translation' => 'Übersetzung',
@@ -310,7 +310,7 @@ final class ProfileLayouts
     private static function reportItems(): array
     {
         return [
-            'logs.overview', 'logs.operational', 'logs.security-audit', 'logs.php-errors', 'logs.channels',
+            'logs.overview', 'logs.operational', 'logs.security-audit', 'logs.view-as', 'logs.php-errors', 'logs.channels',
             'monitor.assets', 'monitor.response-time', 'monitor.cron-status', 'monitor.disk-usage',
             'monitor.scheduled-tasks', 'monitor.health-check', 'monitor.email-alerts', 'monitor.warnings',
             'security.audit',

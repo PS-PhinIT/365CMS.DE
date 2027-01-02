@@ -83,6 +83,9 @@ final class NotificationService
      */
     public function create(int $userId, string $type, string $title, string $message = '', string $url = ''): int
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return 0;
+        }
         $this->unreadMemo = [];
         $type = strtolower(trim($type));
         if ($userId <= 0 || !self::isKnownType($type)) {
@@ -225,6 +228,9 @@ final class NotificationService
      */
     public function countUnreadByType(int $userId): array
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return [];
+        }
         if ($userId <= 0) {
             return [];
         }
@@ -286,6 +292,10 @@ final class NotificationService
 
     public function countUnread(int $userId): int
     {
+        // „Als Benutzer ansehen“ (4.5.4): Benachrichtigungen sind gesperrt, also auch ihre Zahl und der Auszug im Dashboard.
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return 0;
+        }
         if ($userId <= 0) {
             return 0;
         }
@@ -316,6 +326,9 @@ final class NotificationService
      */
     public function getRecent(int $userId, int $limit = 20, bool $unreadOnly = false): array
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return [];
+        }
         if ($userId <= 0) {
             return [];
         }

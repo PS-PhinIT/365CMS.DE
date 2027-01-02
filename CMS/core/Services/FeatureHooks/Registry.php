@@ -50,6 +50,7 @@ final class Registry
         ReusableBlockHooks::class,
         ContentExpiryHooks::class,
         LinkCheckHooks::class,
+        AccessibilityHooks::class,
         BackupOffsiteHooks::class,
         WebhookHooks::class,
         PublicApiHooks::class,

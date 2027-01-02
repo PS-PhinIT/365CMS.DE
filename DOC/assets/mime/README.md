@@ -1,6 +1,6 @@
 # Symfony Mime
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
 > **English summary:** Symfony Mime builds the e-mail objects, headers and attachments for the local mail transport. Details in German below.
 
 ## Kurzbeschreibung

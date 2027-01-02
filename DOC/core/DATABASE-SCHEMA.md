@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Core: Datenbank & Schema
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Schema:** `v34` | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Schema:** `v35` | **Status:** Stable
 
 ## English (summary)
 
-365CMS stores its data in MySQL 5.7 or later or in MariaDB, accessed through the PDO wrapper `CMS\Database`. Every table name starts with `DB_PREFIX` (default `cms_`); tables use InnoDB and `utf8mb4_unicode_ci`. The base schema (149 tables) is defined once in `SchemaManager::getSchemaQueries()`: 44 core tables, 2 admin tables and the 30 feature tables of `SchemaManager::FEATURE_TABLES` (v25), 14 tables of v26, 28 Community tables of v27, the alert table `alert_state` of v28 (4.3.0) and, since v29 (4.3.6), `spam_blacklist` and `monitoring_trends`, which were previously only created on demand, and since v30 (4.4.0) `custom_field_groups`, `custom_fields`, `content_types`, `content_entries`, `content_entry_revisions`, `content_translations`, `content_translation_revisions`, `link_targets`, `link_usages`, `content_edit_locks`, `api_clients` and `api_client_usage`, since v31 (4.5.0) `content_drafts`, since v32 (4.5.1) `content_notes`, `content_note_mentions`, `content_approval_stages`, `content_approval_runs`, `content_approvals`, `content_releases` and `content_release_items`, since v33 (4.5.2) `upload_invitations`, `upload_submissions` and `upload_files`, and since v34 (4.5.3) `downloads_images`, `downloads_sources`, `downloads_source_items`, `downloads_source_releases` and `downloads_source_runs`. Schema v30 also adds the column `custom_fields_json` to `posts`, `pages`, their revision tables, `downloads_items` and `kb_entries`; schema v31 adds `source` to the four revision tables and `draft` and `locale` to `content_preview_links`; schema v34 adds `cover_texts_json` and `cover_source_url` to `downloads_items` and `image_media` to `downloads_terms`. The one-time step `capabilities_v28` grants the right `manage_alerts` to `admin` and copies `security_alerts.last_sent` into `alert_state`, so the security mail cooldown survives the update. Schema v29 adds three indexes (author archive, comment list, tag archive), the column `post_tag_rel.sort_at` and four one-time data steps: `published_at` for published posts, tags from the free-text column `posts.tags` into `post_tags`/`post_tag_rel`, `sort_at`, and replacing raw PHP session IDs in `page_views` and `core_web_vitals` with a keyed hash. On tables above 5,000 rows these indexes and steps run only in the explicit database update, never in a web request. A fresh installation creates every table from that list. Existing installations are brought up to date by `MigrationManager` (once per schema version) and by an idempotent runtime check. The database update (*Updates* or `update.php`) repairs the schema, verifies it against the integrity lists `REQUIRED_COLUMNS`, `REQUIRED_COLUMN_DEFINITIONS` and `REQUIRED_INDEXES`, and only then records the new version. Since 4.3.0 it runs under the job lock `schema` and writes an audit entry. Since 4.3.3 the automatic migration on first open, a restore and the repair actions under *Website-Zustand → Diagnose (Datenbank)* use the same lock, so they never run at the same time; an automatic migration that finds the lock held is skipped and a later request catches up. A few tables (redirects, menus, cookie consent and others) are created on demand by their services. None of these steps deletes content.
+365CMS stores its data in MySQL 5.7 or later or in MariaDB, accessed through the PDO wrapper `CMS\Database`. Every table name starts with `DB_PREFIX` (default `cms_`); tables use InnoDB and `utf8mb4_unicode_ci`. The base schema (154 tables) is defined once in `SchemaManager::getSchemaQueries()`: 44 core tables, 2 admin tables and the 30 feature tables of `SchemaManager::FEATURE_TABLES` (v25), 14 tables of v26, 28 Community tables of v27, the alert table `alert_state` of v28 (4.3.0) and, since v29 (4.3.6), `spam_blacklist` and `monitoring_trends`, which were previously only created on demand, and since v30 (4.4.0) `custom_field_groups`, `custom_fields`, `content_types`, `content_entries`, `content_entry_revisions`, `content_translations`, `content_translation_revisions`, `link_targets`, `link_usages`, `content_edit_locks`, `api_clients` and `api_client_usage`, since v31 (4.5.0) `content_drafts`, since v32 (4.5.1) `content_notes`, `content_note_mentions`, `content_approval_stages`, `content_approval_runs`, `content_approvals`, `content_releases` and `content_release_items`, since v33 (4.5.2) `upload_invitations`, `upload_submissions` and `upload_files`, since v34 (4.5.3) `downloads_images`, `downloads_sources`, `downloads_source_items`, `downloads_source_releases` and `downloads_source_runs`, and since v35 (4.5.4) `admin_list_views`, `accessibility_checks`, `accessibility_findings`, `view_as_sessions` and `view_as_requests`. Schema v30 also adds the column `custom_fields_json` to `posts`, `pages`, their revision tables, `downloads_items` and `kb_entries`; schema v31 adds `source` to the four revision tables and `draft` and `locale` to `content_preview_links`; schema v34 adds `cover_texts_json` and `cover_source_url` to `downloads_items` and `image_media` to `downloads_terms`. The one-time step `capabilities_v28` grants the right `manage_alerts` to `admin` and copies `security_alerts.last_sent` into `alert_state`, so the security mail cooldown survives the update. Schema v29 adds three indexes (author archive, comment list, tag archive), the column `post_tag_rel.sort_at` and four one-time data steps: `published_at` for published posts, tags from the free-text column `posts.tags` into `post_tags`/`post_tag_rel`, `sort_at`, and replacing raw PHP session IDs in `page_views` and `core_web_vitals` with a keyed hash. On tables above 5,000 rows these indexes and steps run only in the explicit database update, never in a web request. A fresh installation creates every table from that list. Existing installations are brought up to date by `MigrationManager` (once per schema version) and by an idempotent runtime check. The database update (*Updates* or `update.php`) repairs the schema, verifies it against the integrity lists `REQUIRED_COLUMNS`, `REQUIRED_COLUMN_DEFINITIONS` and `REQUIRED_INDEXES`, and only then records the new version. Since 4.3.0 it runs under the job lock `schema` and writes an audit entry. Since 4.3.3 the automatic migration on first open, a restore and the repair actions under *Website-Zustand → Diagnose (Datenbank)* use the same lock, so they never run at the same time; an automatic migration that finds the lock held is skipped and a later request catches up. A few tables (redirects, menus, cookie consent and others) are created on demand by their services. None of these steps deletes content.
 
 ## Deutsch
 
@@ -14,11 +14,11 @@
 |---|---|
 | Datenbank | MySQL ab 5.7 oder MariaDB; die Vorprüfung vor Updates sperrt ältere Versionen |
 | Zugriff | `CMS\Database`: PDO mit nativen Prepared Statements, Fehler als Exception |
-| Tabellen | 149 im Schema `v34`, dazu einige bedarfsweise angelegte Tabellen |
+| Tabellen | 154 im Schema `v35`, dazu einige bedarfsweise angelegte Tabellen |
 | Präfix | `DB_PREFIX` aus `config/app.php`, Standard `cms_`. Diese Seite nennt Tabellen ohne Präfix |
 | Engine und Zeichensatz | InnoDB, `utf8mb4` mit der festen Kollation `utf8mb4_unicode_ci` (nicht der Standard des Servers) |
 | Zeitwerte | `DATETIME` in Ortszeit der Website, `TIMESTAMP` rechnet die Datenbank um. Welche Spalten Ortszeit und welche UTC enthalten, steht in `SiteTimeZone::LOCAL_COLUMNS` und `OTHER_COLUMNS`; UTC schreiben unter anderem Community, `alert_state` und `payment_events` |
-| Schemastand | Code: `SchemaManager::SCHEMA_VERSION` und `MigrationManager::SCHEMA_VERSION` (beide `v34`); Datenbank: Option `db_schema_version` |
+| Schemastand | Code: `SchemaManager::SCHEMA_VERSION` und `MigrationManager::SCHEMA_VERSION` (beide `v35`); Datenbank: Option `db_schema_version` |
 
 ### Datenbankschicht (`CMS\Database`)
 
@@ -58,8 +58,8 @@ Die Definition jeder Tabelle steht nur einmal in `SchemaManager::getSchemaQuerie
 
 | Weg | Auslöser | Ablauf |
 |---|---|---|
-| Neuinstallation und erster Request | Flag-Datei `cache/db_schema_v34.flag` fehlt | `createTables()`: alle Anweisungen aus `getSchemaQueries()`, danach `MigrationManager::run()`, Laufzeitprüfung und Standard-Admin, zuletzt die Flag-Datei |
-| Jeder weitere Request | Flag-Datei vorhanden | nur die Laufzeitprüfung, und die nur, wenn `cache/db_runtime_schema_v34_<hash>.flag` fehlt. Der Hash stammt aus `SchemaManager.php`, ein neuer Codestand löst also genau einen Lauf aus |
+| Neuinstallation und erster Request | Flag-Datei `cache/db_schema_v35.flag` fehlt | `createTables()`: alle Anweisungen aus `getSchemaQueries()`, danach `MigrationManager::run()`, Laufzeitprüfung und Standard-Admin, zuletzt die Flag-Datei |
+| Jeder weitere Request | Flag-Datei vorhanden | nur die Laufzeitprüfung, und die nur, wenn `cache/db_runtime_schema_v35_<hash>.flag` fehlt. Der Hash stammt aus `SchemaManager.php`, ein neuer Codestand löst also genau einen Lauf aus |
 | Migration | `db_schema_version` liegt unter der Zielversion | `MigrationManager::run()` führt die `ALTER`-Schritte bis zur Zielversion aus und speichert danach die Version |
 | Datenbank-Update | *Updates* oder `update.php` | Reparatur, Integritätsprüfung, Versionsstände schreiben (siehe unten) |
 
@@ -129,6 +129,9 @@ Die Spalten stehen in der Reihenfolge der Definition. Typen, Standardwerte und I
 | `blocked_ips` | id, ip_address, reason, expires_at, permanent, created_at, updated_at | Derzeit ungenutzt; Sperren stehen in den Firewall-Regeln | Basis |
 | `user_groups` | id, name, slug, description, role_id, plan_id, is_active, created_at, updated_at | Benutzergruppen mit zugeordneter Rolle und zugeordnetem Paket | Basis |
 | `user_group_members` | id, user_id, group_id, joined_at | Gruppenmitgliedschaften, eindeutig je Konto und Gruppe | Basis |
+| `admin_list_views` | id, site_id, user_id, list_key, name, is_shared, state_json, created_at, updated_at | Gespeicherte Listenansichten (4.5.4), je Website, Konto, Liste und Name eine. `state_json` enthält Filter, Sortierung und Spalten; eine Ansicht gibt keine Rechte. Geteilte Ansichten (`is_shared`) bleiben ohne `user_id`, wenn das Konto gelöscht wird | v35 |
+| `view_as_sessions` | id, admin_id, admin_name, target_id, reason, started_at, expires_at, ended_at, end_reason | Protokoll „Als Benutzer ansehen“: wer (`admin_id`, `admin_name`) wann welches Konto mit welchem Grund angesehen hat. `ended_at` leer: bis `expires_at` offen. Alte Ansichten löscht die Aufbewahrungsregel `view_as_sessions` | v35 |
+| `view_as_requests` | id, view_id, requested_at, method, path, result | Aufrufe je Ansicht; `path` ohne Abfragewerte, bei gesperrten Wegen nur der erste Teil, `result`: `allowed`, `blocked` | v35 |
 
 #### Inhalte
 
@@ -224,6 +227,8 @@ Den Papierkorb von Seiten, Beiträgen und Hub-Sites beschreibt [CONTENT-TYPE-PRO
 | `upload_invitations` | id, site_id, label, token_hash, email, max_submissions, used_submissions, limits_json, expires_at, revoked_at, created_by, created_at, updated_at | Einladungen der Upload-Seite (4.5.2). `token_hash` ist der SHA-256 des Links (eindeutig), der Link selbst steht nirgends. `used_submissions` zählt beim Abschluss einer Einsendung unter Zeilensperre, `limits_json` enthält eigene Grenzen, leer = Grenzen der Einstellungen | v33 |
 | `upload_submissions` | id, site_id, reference, access_mode, invitation_id, user_id, sender_name, sender_email, message, consent_text_hash, status, handled_by, handled_at, created_at, updated_at | Einsendungen. `reference` ist die Vorgangsnummer (eindeutig) und der Name des Ordners unter `private/public-uploads/`; `access_mode`: `login`, `password`, `invitation`, `open`; `status`: `new`, `accepted`, `rejected`. `consent_text_hash`: SHA-256 des bestätigten Einwilligungstexts. Ohne IP-Adresse | v33 |
 | `upload_files` | id, submission_id, original_name, stored_name, extension, mime, size_bytes, sha256, scan_result, target_type, target_ref | Dateien einer Einsendung. `stored_name` ist zufällig und ohne Endung, der ursprüngliche Name steht nur in `original_name`. `scan_result`: `unchecked`, `clean`, `infected`, `pending`, `error`; `target_type` und `target_ref` nennen nach der Übernahme das Ziel | v33 |
+| `accessibility_checks` | id, source_type, source_id, locale, source_title, source_status, content_hash, rules_version, error_count, hint_count, unchecked_blocks, checked_at, seen_at | Stand des Prüfers für Barrierefreiheit je Inhalt und Sprache (`source_type` + `source_id` + `locale` eindeutig). `content_hash` ist der SHA-1 des geprüften Inhalts, `unchecked_blocks` zählt Blöcke aus Plugins, `seen_at` nennt den letzten Lauf, der den Inhalt gesehen hat | v35 |
+| `accessibility_findings` | id, check_id, rule_key, severity, fingerprint, field, block_index, excerpt, first_seen_at, ignored_at, ignored_by, ignore_reason | Funde je Prüfung (`check_id` + `fingerprint` eindeutig). `severity`: `error`, `hint`; der Fingerabdruck enthält keine Blockposition, damit „Ausblenden“ (`ignored_at`, `ignore_reason`) ein Verschieben übersteht | v35 |
 | `alert_state` | alert_key, source, severity, title, message, context_json, first_raised_at, last_raised_at, last_sent_at, last_channels, occurrences, suppressed_count, acknowledged_at, acknowledged_by, resolved_at | Zustand der Alarme (seit 4.3.0): eine Zeile je Schlüssel (`cron.failed:daily`), Zeiten in UTC, `context_json` redigiert; `acknowledged_by` ist eine Konto-ID ohne Fremdschlüssel, beim Löschen des Kontos setzt `UserDataEraser` sie auf NULL. Entwarnte Zeilen löscht die Aufbewahrung nach 90 Tagen (Regel `alert_state`, Spalte `resolved_at`); einzelne Vorkommen stehen im Audit-Log, nicht hier. Seit 4.3.2 Obergrenze 1 000 Zeilen für neue Plugin-Schlüssel (`plugin:*`) | v28 |
 | `webhook_deliveries` | id, endpoint_id, delivery_uuid, event, payload_json, status, attempts, next_attempt_at, response_status, last_error, created_at, delivered_at | Zustell-Warteschlange der Webhooks mit Wiederholungen; `delivery_uuid` eindeutig | v26 |
 
@@ -337,7 +342,7 @@ Eigenschaften aller Community-Tabellen: InnoDB, `utf8mb4_unicode_ci`, keine Frem
 
 Mit dem Präfix `cms_` tragen elf ältere Fremdschlüssel feste Namen (`fk_…`), alle übrigen vergibt der Server. Seit 4.5.3 gilt das bei einem anderen Präfix für alle, damit sich zwei neue Installationen eine Datenbank teilen können. Vorhandene Tabellen behalten ihre Namen.
 
-Nur die folgenden 22 Beziehungen sind als Fremdschlüssel angelegt. Alle anderen Bezüge, darunter sämtliche Tabellen aus v26 und v27, sichern die Dienste. Wer Zeilen aus solchen Tabellen löscht, entfernt abhängige Zeilen selbst; die DSGVO-Löschung (`dsgvo_delete_data`) tut das für personenbezogene Daten.
+Nur die folgenden 32 Beziehungen sind als Fremdschlüssel angelegt. Alle anderen Bezüge, darunter sämtliche Tabellen aus v26 und v27, sichern die Dienste. Wer Zeilen aus solchen Tabellen löscht, entfernt abhängige Zeilen selbst; die DSGVO-Löschung (`dsgvo_delete_data`) tut das für personenbezogene Daten.
 
 | Tabelle.Spalte | verweist auf | beim Löschen |
 |---|---|---|
@@ -368,6 +373,8 @@ Nur die folgenden 22 Beziehungen sind als Fremdschlüssel angelegt. Alle anderen
 | `downloads_source_releases.item_id` | `downloads_source_items.id` | mitlöschen |
 | `downloads_source_releases.version_id` | `downloads_versions.id` | auf NULL setzen |
 | `downloads_source_runs.source_id` | `downloads_sources.id` | mitlöschen |
+| `accessibility_findings.check_id` | `accessibility_checks.id` | mitlöschen |
+| `view_as_requests.view_id` | `view_as_sessions.id` | mitlöschen |
 | `feeds_sources.category_id` | `feeds_categories.id` | mitlöschen |
 | `feeds_items.source_id` | `feeds_sources.id` | mitlöschen |
 | `feeds_fetch_queue.source_id` | `feeds_sources.id` | mitlöschen |
@@ -508,6 +515,18 @@ Nur hinzufügend (`Services/Schema/SchemaV34.php`):
 - keine Datenübernahme. Einstellungen in der Gruppe `downloads`: `show_card_images` (`0`, auch bei Neuinstallationen) und `source_run_retention_days` (`90`, `0` = unbegrenzt); der Zugangsschlüssel für GitHub steht verschlüsselt in `downloads_github.token`;
 - der Zwischenspeicher unter `private/download-sources/` gehört nicht in die Sicherung, der nächste Abgleich lädt ihn neu;
 - Rückweg: Ein Code-Stand von 4.5.2 läuft gegen ein v34-Schema weiter und ignoriert Tabellen und Spalten; sein Datenbank-Update verweigert den Schema-Downgrade. Übernommene Downloads bleiben erhalten.
+
+#### Schema v35 (4.5.4)
+
+Nur hinzufügend (`Services/Schema/SchemaV35.php`):
+
+- Tabelle `admin_list_views` (`SchemaManager::FEATURE_TABLES_V35`): gespeicherte Ansichten der Listen in der Verwaltung. Die persönlichen Vorlieben eines Kontos stehen in `user_meta` unter `admin_list_prefs`;
+- Tabellen `accessibility_checks` und `accessibility_findings`: geprüfte Inhalte und Funde des Prüfers für Barrierefreiheit;
+- Tabellen `view_as_sessions` und `view_as_requests`: Protokoll der Funktion „Als Benutzer ansehen“;
+- keine Datenübernahme und keine neuen Einträge in `settings`. Ohne Eintrag gelten: `view_as_enabled` = `0`, `accessibility_check_enabled` = `1`, `data_retention_view_as_days` = `180` (mindestens 90, `0` = unbegrenzt);
+- neue Rechte `lists.share` und `users.view_as`, ab Werk nur für die Rolle `admin`;
+- nach dem Einspielen einer Sicherung von vor v35 bleiben die Tabellen stehen. Die Migration entfernt dann Ansichten, Kontobezüge und Prüfstände, deren Konto oder Inhalt es nicht mehr gibt, weil die Datenbank diese Nummern neu vergibt;
+- Rückweg: Ein Code-Stand von 4.5.3 läuft gegen ein v35-Schema weiter und ignoriert die Tabellen; sein Datenbank-Update verweigert den Schema-Downgrade.
 
 ### Wichtige Optionen in `settings`
 

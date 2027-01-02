@@ -63,8 +63,11 @@ class SchemaManager
      *
      * v34 (Release 4.5.3, nur hinzufügend): Tabellen FEATURE_TABLES_V34 (Screenshots der Downloads, Verbindungen zu GitHub) und die Spalten
      * aus Services\Schema\SchemaV34::COLUMNS. Es werden keine Daten übernommen.
+     *
+     * v35 (Release 4.5.4, nur hinzufügend): Tabellen FEATURE_TABLES_V35 (Listenansichten, Prüfer für Barrierefreiheit, Als Benutzer
+     * ansehen). Es werden keine Daten übernommen.
      */
-    public const SCHEMA_VERSION = 'v34';
+    public const SCHEMA_VERSION = 'v35';
 
     /**
      * Tabellen der Core-Funktionen seit v25 (Formulare, Downloads, Feed-Aggregator) in Abhängigkeitsreihenfolge.
@@ -184,6 +187,14 @@ class SchemaManager
      */
     public const FEATURE_TABLES_V34 = ['downloads_images', 'downloads_sources', 'downloads_source_items', 'downloads_source_releases', 'downloads_source_runs'];
 
+    /**
+     * v35 (Release 4.5.4): gespeicherte Listenansichten, geprüfte Inhalte mit ihren Funden zur Barrierefreiheit, Protokoll der fremden
+     * Ansicht, in Abhängigkeitsreihenfolge. Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
+     *
+     * @var list<string>
+     */
+    public const FEATURE_TABLES_V35 = ['admin_list_views', 'accessibility_checks', 'accessibility_findings', 'view_as_sessions', 'view_as_requests'];
+
     /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
     public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions', 'downloads_items', 'kb_entries'];
 
@@ -250,6 +261,11 @@ class SchemaManager
         'downloads_source_items' => ['id', 'source_id', 'download_id', 'version_id', 'repo_id', 'repo_name', 'kind', 'path', 'target_hash', 'object_sha', 'readme_sha', 'state', 'previous_status', 'written_json', 'missing_since', 'created_at', 'updated_at'],
         'downloads_source_releases' => ['id', 'item_id', 'release_id', 'tag', 'version_id', 'state', 'written_json', 'published_at', 'created_at'],
         'downloads_source_runs' => ['id', 'source_id', 'mode', 'user_id', 'result', 'commit_sha', 'requests', 'counts_json', 'details_json', 'started_at', 'finished_at'],
+        'admin_list_views' => ['id', 'site_id', 'user_id', 'list_key', 'name', 'is_shared', 'state_json', 'created_at', 'updated_at'],
+        'accessibility_checks' => ['id', 'source_type', 'source_id', 'locale', 'source_title', 'source_status', 'content_hash', 'rules_version', 'error_count', 'hint_count', 'unchecked_blocks', 'checked_at', 'seen_at'],
+        'accessibility_findings' => ['id', 'check_id', 'rule_key', 'severity', 'fingerprint', 'field', 'block_index', 'excerpt', 'first_seen_at', 'ignored_at', 'ignored_by', 'ignore_reason'],
+        'view_as_sessions' => ['id', 'admin_id', 'admin_name', 'target_id', 'reason', 'started_at', 'expires_at', 'ended_at', 'end_reason'],
+        'view_as_requests' => ['id', 'view_id', 'requested_at', 'method', 'path', 'result'],
     ];
 
     /**
@@ -363,6 +379,22 @@ class SchemaManager
         ],
         'downloads_source_releases' => ['idx_downloads_source_release_version' => ['version_id']],
         'downloads_source_runs' => ['idx_downloads_source_run_source' => ['source_id', 'started_at']],
+        // v35 (4.5.4): ebenso.
+        'admin_list_views' => [
+            'idx_admin_list_view_shared' => ['site_id', 'list_key', 'is_shared'],
+            'idx_admin_list_view_user' => ['user_id'],
+        ],
+        'accessibility_checks' => [
+            'idx_accessibility_check_due' => ['checked_at'],
+            'idx_accessibility_check_seen' => ['seen_at'],
+        ],
+        'accessibility_findings' => ['idx_accessibility_finding_rule' => ['rule_key']],
+        'view_as_sessions' => [
+            'idx_view_as_session_admin' => ['admin_id', 'started_at'],
+            'idx_view_as_session_target' => ['target_id', 'started_at'],
+            'idx_view_as_session_started' => ['started_at'],
+        ],
+        'view_as_requests' => ['idx_view_as_request_view' => ['view_id', 'requested_at']],
     ];
 
     /**
@@ -3122,6 +3154,89 @@ class SchemaManager
                 KEY idx_downloads_source_run_source (source_id, started_at),
                 FOREIGN KEY (source_id) REFERENCES {$p}downloads_sources(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Berichte der Abgleiche mit GitHub'",
+
+            // ── v35 (Release 4.5.4): Listenansichten, Prüfer für Barrierefreiheit, Protokoll der fremden Ansicht. `state_json` enthält nur
+            // Filter, Sortierung und Spalten; `user_id` ist leer, wenn das Konto einer geteilten Ansicht gelöscht wurde.
+            'admin_list_views' => "CREATE TABLE IF NOT EXISTS {$p}admin_list_views (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                site_id INT UNSIGNED NOT NULL DEFAULT 1,
+                user_id INT UNSIGNED DEFAULT NULL,
+                list_key VARCHAR(80) NOT NULL,
+                name VARCHAR(80) NOT NULL,
+                is_shared TINYINT(1) NOT NULL DEFAULT 0,
+                state_json TEXT NOT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                UNIQUE KEY uq_admin_list_view (site_id, user_id, list_key, name),
+                KEY idx_admin_list_view_shared (site_id, list_key, is_shared),
+                KEY idx_admin_list_view_user (user_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Gespeicherte Ansichten der Listen'",
+
+            // `content_hash` ist der SHA-1 des geprüften Inhalts, `seen_at` der letzte Lauf, der die Quelle gesehen hat.
+            'accessibility_checks' => "CREATE TABLE IF NOT EXISTS {$p}accessibility_checks (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                source_type VARCHAR(40) NOT NULL,
+                source_id INT UNSIGNED NOT NULL,
+                locale VARCHAR(10) NOT NULL DEFAULT '',
+                source_title VARCHAR(255) NOT NULL DEFAULT '',
+                source_status VARCHAR(20) NOT NULL DEFAULT '',
+                content_hash CHAR(40) NOT NULL DEFAULT '',
+                rules_version SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+                error_count INT UNSIGNED NOT NULL DEFAULT 0,
+                hint_count INT UNSIGNED NOT NULL DEFAULT 0,
+                unchecked_blocks INT UNSIGNED NOT NULL DEFAULT 0,
+                checked_at DATETIME NOT NULL,
+                seen_at DATETIME NOT NULL,
+                UNIQUE KEY uq_accessibility_check (source_type, source_id, locale),
+                KEY idx_accessibility_check_due (checked_at),
+                KEY idx_accessibility_check_seen (seen_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Barrierefreiheit: geprüfte Inhalte'",
+
+            'accessibility_findings' => "CREATE TABLE IF NOT EXISTS {$p}accessibility_findings (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                check_id INT UNSIGNED NOT NULL,
+                rule_key VARCHAR(40) NOT NULL,
+                severity VARCHAR(10) NOT NULL DEFAULT 'hint',
+                fingerprint CHAR(40) NOT NULL,
+                field VARCHAR(40) NOT NULL DEFAULT '',
+                block_index INT UNSIGNED DEFAULT NULL,
+                excerpt VARCHAR(190) NOT NULL DEFAULT '',
+                first_seen_at DATETIME NOT NULL,
+                ignored_at DATETIME DEFAULT NULL,
+                ignored_by INT UNSIGNED DEFAULT NULL,
+                ignore_reason VARCHAR(40) NOT NULL DEFAULT '',
+                UNIQUE KEY uq_accessibility_finding (check_id, fingerprint),
+                KEY idx_accessibility_finding_rule (rule_key),
+                FOREIGN KEY (check_id) REFERENCES {$p}accessibility_checks(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Barrierefreiheit: Funde'",
+
+            // `admin_name` bleibt lesbar, wenn das Konto später anders heißt; beim Löschen steht dort „Gelöschtes Konto“.
+            'view_as_sessions' => "CREATE TABLE IF NOT EXISTS {$p}view_as_sessions (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                admin_id INT UNSIGNED DEFAULT NULL,
+                admin_name VARCHAR(100) NOT NULL DEFAULT '',
+                target_id INT UNSIGNED DEFAULT NULL,
+                reason VARCHAR(500) NOT NULL DEFAULT '',
+                started_at DATETIME NOT NULL,
+                expires_at DATETIME NOT NULL,
+                ended_at DATETIME DEFAULT NULL,
+                end_reason VARCHAR(40) NOT NULL DEFAULT '',
+                KEY idx_view_as_session_admin (admin_id, started_at),
+                KEY idx_view_as_session_target (target_id, started_at),
+                KEY idx_view_as_session_started (started_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Als Benutzer ansehen: Ansichten'",
+
+            // `path` ohne Abfragewerte, bei gesperrten Wegen nur der erste Teil.
+            'view_as_requests' => "CREATE TABLE IF NOT EXISTS {$p}view_as_requests (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                view_id INT UNSIGNED NOT NULL,
+                requested_at DATETIME NOT NULL,
+                method VARCHAR(10) NOT NULL DEFAULT 'GET',
+                path VARCHAR(500) NOT NULL DEFAULT '',
+                result VARCHAR(10) NOT NULL DEFAULT 'allowed',
+                KEY idx_view_as_request_view (view_id, requested_at),
+                FOREIGN KEY (view_id) REFERENCES {$p}view_as_sessions(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Als Benutzer ansehen: Aufrufe'",
         ];
     }
 
@@ -4022,7 +4137,7 @@ class SchemaManager
     private function ensureFeatureSchema(): void
     {
         $queries = self::getSchemaQueries($this->prefix, $this->charset);
-        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31, self::FEATURE_TABLES_V32, self::FEATURE_TABLES_V33, self::FEATURE_TABLES_V34) as $table) {
+        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31, self::FEATURE_TABLES_V32, self::FEATURE_TABLES_V33, self::FEATURE_TABLES_V34, self::FEATURE_TABLES_V35) as $table) {
             if (!isset($queries[$table])) {
                 continue;
             }
@@ -4159,6 +4274,16 @@ class SchemaManager
             }
         } catch (\Throwable $e) {
             error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v34) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
+        }
+        // v35 (4.5.4): wie v33, dazu Reste gelöschter Konten und Inhalte nach dem Einspielen einer älteren Sicherung.
+        try {
+            foreach (\CMS\Services\Schema\SchemaV35::migrate($this->db, false) as $column => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log(sprintf('SchemaManager::ensureFeatureSchema(%s) failed: %s', $column, $this->sanitizeDiagnosticText(substr($outcome, 8))));
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v35) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
         }
         // Eine aus dem früheren Plugin übernommene Tabelle bekommt content_text erst durch NewsletterInstaller, samt dieser Spalte.
         if ($this->db->columnExists($this->prefix . 'newsletter_campaigns', 'content_text')) {

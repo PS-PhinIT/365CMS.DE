@@ -54,15 +54,16 @@ class SecurityAuditModule
     }
 
     /**
-     * @return array{activity_log:int, audit_log:int, minimum:int}
+     * @return array{activity_log:int, audit_log:int, view_as_sessions:int, minimum:int}
      */
     private function getLogRetention(): array
     {
-        $days = ['activity_log' => 0, 'audit_log' => 0];
+        $days = ['activity_log' => 0, 'audit_log' => 0, 'view_as_sessions' => 180];
         try {
             $configured = \CMS\Services\DataRetentionService::getInstance()->getRetentionDays();
             $days['activity_log'] = (int) ($configured['activity_log'] ?? 0);
             $days['audit_log'] = (int) ($configured['audit_log'] ?? 0);
+            $days['view_as_sessions'] = (int) ($configured['view_as_sessions'] ?? 180);
         } catch (\Throwable) {
         }
 
@@ -82,12 +83,14 @@ class SecurityAuditModule
             $saved = $service->saveLogRetentionDays([
                 'activity_log' => $rejected->number('Aktivitätsprotokoll', $post['activity_log_days'] ?? null, 0, 3650, (int) ($current['activity_log'] ?? 0)),
                 'audit_log' => $rejected->number('Audit-Protokoll', $post['audit_log_days'] ?? null, 0, 3650, (int) ($current['audit_log'] ?? 0)),
-            ]);
+            ] + (isset($post['view_as_days']) ? [
+                'view_as_sessions' => $rejected->number('Protokoll „Als Benutzer ansehen“', $post['view_as_days'], 0, 3650, (int) ($current['view_as_sessions'] ?? 180)),
+            ] : []));
 
             AuditLogger::instance()->log(
                 AuditLogger::CAT_SETTING,
                 'security.audit.log_retention',
-                'Aufbewahrungsfristen für Aktivitäts-/Audit-Protokoll gespeichert',
+                'Aufbewahrungsfristen der Protokolle gespeichert',
                 'setting',
                 null,
                 $saved,

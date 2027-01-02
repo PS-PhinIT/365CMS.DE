@@ -136,10 +136,11 @@ $sectionPageConfig = [
     'csrf_action' => 'admin_comments',
     'module_file' => __DIR__ . '/modules/comments/CommentsModule.php',
     'module_factory' => static fn (): CommentsModule => new CommentsModule(),
-    'data_loader' => static fn (CommentsModule $module): array => $module->getListData(
-        $module->normalizeStatusFilter((string) ($_GET['status'] ?? 'all')),
-        cms_admin_comments_normalize_filters($module, $_GET)
-    ),
+    'data_loader' => static function (CommentsModule $module): array {
+        $listState = \CMS\Services\AdminLists\ListStateResolver::fromRequest('comments');
+
+        return $module->getListData($module->normalizeStatusFilter($listState->filter('status')), cms_admin_comments_normalize_filters($module, array_filter($listState->filters, static fn (string $value): bool => $value !== '')), $listState);
+    },
     'access_checker' => static fn (): bool => Auth::isLoggedIn() && function_exists('current_user_can') && current_user_can('comments.view'),
     'redirect_path_resolver' => static function (CommentsModule $module): string {
         $status = $module->normalizeStatusFilter((string) ($_GET['status'] ?? 'all'));

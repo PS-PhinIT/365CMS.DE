@@ -113,14 +113,16 @@ $sectionPageConfig = [
     'csrf_action' => 'admin_invoices',
     'module_factory' => static fn (): InvoiceService => InvoiceService::getInstance(),
     'data_loader' => static function (InvoiceService $service): array {
-        $query = is_string($_GET['q'] ?? null) ? mb_substr(trim((string) $_GET['q']), 0, 40) : '';
+        $listState = \CMS\Services\AdminLists\ListStateResolver::fromRequest('invoices');
+        $query = $listState->filter('q');
         // 4.4.6: seitenweise statt fest der neuesten 200; ältere Rechnungen waren nur über ihre Nummer zu finden.
-        $paging = ListPagination::resolve($service->countInvoices(['q' => $query]), ListPagination::page($_GET['page'] ?? 1), ListPagination::perPage($_GET['per_page'] ?? null));
+        $paging = ListPagination::resolve($service->countInvoices(['q' => $query]), ListPagination::page($_GET['page'] ?? 1), $listState->perPage);
         $settings = $service->settings();
         $seller = $service->seller($settings);
 
         return [
-            'invoices' => $service->listInvoices(['q' => $query], $paging['per_page'], $paging['offset']),
+            'invoices' => $service->listInvoices(['q' => $query], $paging['per_page'], $paging['offset'], $listState->sort),
+            'list_state' => $listState,
             'pagination' => $paging,
             'orders' => $service->ordersWithoutInvoice(CMS_ADMIN_INVOICES_ORDER_LIMIT),
             'settings' => $settings,

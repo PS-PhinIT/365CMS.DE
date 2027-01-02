@@ -172,6 +172,9 @@ final class SearchTermStatsService
      */
     public function record(string $query, int $hits, string $locale): bool
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return false;
+        }
         if (!$this->isLoggingEnabled() || !$this->isAvailable()) {
             return false;
         }

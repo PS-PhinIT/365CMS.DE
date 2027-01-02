@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: SEO-Suite
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
 > **Routen:** `/admin/seo-dashboard`, `/admin/seo-audit`, `/admin/seo-meta`, `/admin/seo-social`, `/admin/seo-schema`, `/admin/seo-sitemap`, `/admin/seo-search-engines`, `/admin/seo-technical`, `/admin/seo-broken-links`, `/admin/seo-internal-links` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_seo_suite` | **Core-Modul:** `seo`
 
 ## English (summary)
@@ -156,7 +156,9 @@ Information, keine Rechtsberatung.
 
 ### SEO-Felder im Editor
 
-Seiten- und Beitragseditor zeigen SEO-Score, Lesbarkeitsanalyse und erweiterte Felder (`admin-seo-editor.js`). Die Analyse liest neben Text-, Listen- und Bildblöcken auch die Texte der Blöcke „Zeitleiste“ (Titel, Text, Bilder mit Alternativtext) und „Vorfallsanzeige“ (Überschrift, Anbieter, Name, Auswirkung, Ursachen, Maßnahmen, Verlauf) mit. Gespeichert in `cms_seo_meta`:
+Seiten- und Beitragseditor zeigen SEO-Score, Lesbarkeitsanalyse und erweiterte Felder (`admin-seo-editor.js`). Die Analyse liest neben Text-, Listen- und Bildblöcken auch die Texte der Blöcke „Zeitleiste“ (Titel, Text, Bilder mit Alternativtext) und „Vorfallsanzeige“ (Überschrift, Anbieter, Name, Auswirkung, Ursachen, Maßnahmen, Verlauf) mit. Die Übersicht *SEO-Audit* zählt Bilder ohne Alternativtext seit 4.5.4 mit dem Prüfer für Barrierefreiheit (`AccessibilityChecker::images()`), also auch Bilder in Bild-, Galerie- und Karussellblöcken; bis dahin zählten nur Bilder in HTML.
+
+Gespeichert in `cms_seo_meta`:
 
 `content_type` (`page`/`post`), `content_id`, `canonical_url`, `robots_index`, `robots_follow`, `og_title`, `og_description`, `og_image`, `og_type`, `twitter_card`, `twitter_title`, `twitter_description`, `twitter_image`, `focus_keyphrase`, `keywords`, `schema_type`, `sitemap_priority`, `sitemap_changefreq`, `hreflang_group`.
 

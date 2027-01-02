@@ -130,32 +130,32 @@ class CacheManager implements CacheInterface
         $payload    = base64_decode(substr($raw, $sep + 1), true);
 
         if ($payload === false) {
-            if (file_exists($file)) { unlink($file); }
+            $this->discard($file);
             return $default;
         }
 
         // HMAC-Integritätsprüfung (verhindert PHP Object Injection)
         $expectedHmac = hash_hmac('sha256', $payload, $this->getHmacKey());
         if (!hash_equals($expectedHmac, $storedHmac)) {
-            if (file_exists($file)) { unlink($file); }
+            $this->discard($file);
             error_log('CacheManager: HMAC-Fehlschlag für Cache-Schlüssel ' . $this->sanitizeDiagnosticText($key, 120) . ' – mögliche Manipulation!');
             return $default;
         }
 
         $data = Json::decodeArray($payload, []);
         if (!is_array($data) || !array_key_exists('v', $data) || !isset($data['e'])) {
-            if (file_exists($file)) { unlink($file); }
+            $this->discard($file);
             return $default;
         }
 
         // Ablaufzeit prüfen
         if ($data['e'] < time()) {
-            if (file_exists($file)) { unlink($file); }
+            $this->discard($file);
             return $default;
         }
 
         // M-05: Read-Through – L2-Treffer in L1 zurückschreiben (restliche TTL)
-        if ($this->useApcu) {
+        if ($this->useApcu && !self::readOnly()) {
             $remainingTtl = $data['e'] - time();
             if ($remainingTtl > 0) {
                 apcu_store($this->apcuKey($key), $data['v'], $remainingTtl);
@@ -163,6 +163,20 @@ class CacheManager implements CacheInterface
         }
 
         return $data['v'];
+    }
+
+    /** Darf diese Anfrage nur lesen? config.php braucht diese Klasse vor dem Autoloader; bis dahin ist die Sperre nie an. */
+    private static function readOnly(): bool
+    {
+        return class_exists(Http\ReadOnlyMode::class, false) && Http\ReadOnlyMode::active();
+    }
+
+    /** Unbrauchbare oder abgelaufene Datei löschen; in einer Anfrage, die nur lesen darf, bleibt sie liegen. */
+    private function discard(string $file): void
+    {
+        if (!self::readOnly() && file_exists($file)) {
+            unlink($file);
+        }
     }
 
     /**
@@ -176,6 +190,10 @@ class CacheManager implements CacheInterface
      */
     public function set(string $key, mixed $value, ?int $ttl = null): bool
     {
+        // 4.5.4 („Als Benutzer ansehen“): nichts ablegen, nichts löschen.
+        if (self::readOnly()) {
+            return false;
+        }
         $ttl  = $ttl ?? 3600;
         if ($ttl <= 0) {
             $this->delete($key);
@@ -213,6 +231,9 @@ class CacheManager implements CacheInterface
      */
     public function delete(string $key): bool
     {
+        if (self::readOnly()) {
+            return false;
+        }
         // L1: APCu
         if ($this->useApcu) {
             apcu_delete($this->apcuKey($key));
@@ -248,6 +269,9 @@ class CacheManager implements CacheInterface
      */
     public function clear(): bool
     {
+        if (self::readOnly()) {
+            return false;
+        }
         // L1: APCu löschen
         // Release-Prüfung 4.1.0 (PERF, cache:0): nur der eigene Namensraum 365cms:, nicht der ganze APCu-Pool.
         if ($this->useApcu) {
@@ -338,6 +362,9 @@ class CacheManager implements CacheInterface
             'litespeed' => false,
             'details' => []
         ];
+        if (self::readOnly()) {
+            return $report;
+        }
         
         // 1. File-based Cache
         try {
@@ -494,6 +521,9 @@ class CacheManager implements CacheInterface
      */
     private function buildResponseHeaders(string $profile = 'public', int $ttl = 300): array
     {
+        if (self::readOnly()) {
+            $profile = 'private';
+        }
         if ($profile === 'private') {
             return [
                 'Cache-Control' => 'private, no-store, no-cache, must-revalidate, max-age=0',
@@ -635,7 +665,7 @@ class CacheManager implements CacheInterface
      */
     public function sendConditionalHeaders(string $resourceKey, int|string|null $lastModified): bool
     {
-        if (headers_sent()) {
+        if (headers_sent() || self::readOnly()) {
             return true;
         }
 
@@ -738,6 +768,9 @@ class CacheManager implements CacheInterface
      */
     public static function bumpSiteContentVersion(): void
     {
+        if (self::readOnly()) {
+            return;
+        }
         $now = time();
         if (self::$siteContentVersionBumpedAt === $now) {
             return;
@@ -856,6 +889,9 @@ class CacheManager implements CacheInterface
      */
     public function pruneExpired(int $graceSeconds = 0, bool $dryRun = false): int
     {
+        if (self::readOnly()) {
+            return 0;
+        }
         $limit = time() - max(0, $graceSeconds);
         $count = 0;
         foreach ($this->ownCacheFiles() as $file) {

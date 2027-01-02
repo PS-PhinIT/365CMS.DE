@@ -47,6 +47,11 @@ final class DelegatedAdminAccess
     public const UPLOAD_PAGE_CAPABILITIES = ['uploads.settings', 'uploads.invite'];
     /** 4.5.1: Notizen im Editor eigener Inhaltstypen und auf der Arbeitsseite; das Recht am Inhalt prüft der Endpunkt. */
     public const NOTES_API_PAGE = 'content-notes-api';
+    /** 4.5.4: Ansichten der Listen, die auch delegierte Rollen öffnen; das Recht an der Liste prüft der Endpunkt. */
+    public const LIST_VIEWS_PAGE = 'list-views';
+    /** 4.5.4: Prüfhilfe für Barrierefreiheit, Karte im Editor und Bericht; das Recht am Inhalt prüfen beide selbst. */
+    public const ACCESSIBILITY_CHECK_PAGE = 'accessibility-check';
+    public const ACCESSIBILITY_REPORT_PAGE = 'accessibility-report';
     /** Lesende Aktionen der Befehlspalette (4.5.0); sie liefern nur, was das Konto selbst öffnen darf. */
     public const COMMAND_ACTIONS = ['commands', 'command_search'];
 
@@ -95,6 +100,18 @@ final class DelegatedAdminAccess
 
         if ($page === self::NOTES_API_PAGE) {
             return self::routerAllows('content-reviews') || self::routerAllows(self::CONTENT_ENTRIES_PAGE);
+        }
+
+        if ($page === self::LIST_VIEWS_PAGE) {
+            return self::routerAllows('invoices') || self::routerAllows(self::CONTENT_ENTRIES_PAGE);
+        }
+
+        if ($page === self::ACCESSIBILITY_CHECK_PAGE) {
+            return self::routerAllows(self::CONTENT_ENTRIES_PAGE);
+        }
+
+        if ($page === self::ACCESSIBILITY_REPORT_PAGE) {
+            return self::routerAllows('reusable-blocks') || self::routerAllows(self::CONTENT_ENTRIES_PAGE);
         }
 
         // 4.4.6: Auch Seiten delegierter Rollen verlängern ihre Formular-Tokens, seit 4.5.0 laden sie die Befehlspalette; alles andere an

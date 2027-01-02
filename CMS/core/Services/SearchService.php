@@ -165,6 +165,9 @@ final class SearchService
         if (is_dir($directory)) {
             return is_writable($directory);
         }
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return false;
+        }
 
         $parentDir = dirname(rtrim($directory, '/\\'));
         if ($parentDir === '' || $parentDir === $directory) {

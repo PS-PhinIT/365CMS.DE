@@ -1,7 +1,7 @@
 # Symfony Mailer
 
 > **English summary:** Symfony Mailer is the transport layer of the mail system (SMTP, queue integration). Details in German below.
-> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Bibliothek:** Symfony Mailer 8.2.2 | **Status:** Aktiv
+> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Bibliothek:** Symfony Mailer 8.2.2 | **Status:** Aktiv
 
 `Symfony Mailer` bildet in 365CMS die lokale Versandschicht für SMTP, Queue-Worker und OAuth-/XOAUTH2-nahe Mail-Flows.
 

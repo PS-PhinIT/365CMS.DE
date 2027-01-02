@@ -47,6 +47,10 @@ foreach ($posts as $postAuthorRow) {
     }
 }
 $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
+/** @var \CMS\Services\AdminLists\ListState $listState */
+$listState = $data['listState'];
+$showAuthor = $listState->shows('author', $postsHasMultipleAuthors);
+$extraColumns = $listState->extraColumns(array_column($posts, 'id'));
 ?>
 
 <div class="page-header d-print-none">
@@ -78,6 +82,8 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
         <?php echo \CMS\Services\AdminListIcons::sprite(['edit', 'trash', 'trash-x', 'restore']); ?>
         <?php /* Audit 4.3.6 (PERF-03): ein Formular für die Zeilenaktionen; die Schaltflächen tragen Aktion und ID als data-Attribute. */ ?>
         <form method="post" action="/admin/posts" id="postsRowActionForm" class="d-none">
+            <?= $listState->returnField() ?>
+
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
             <input type="hidden" name="action" value="">
             <input type="hidden" name="id" value="">
@@ -106,6 +112,8 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
             <div class="card-header content-listing-toolbar">
                 <div class="content-listing-toolbar__label">Filter &amp; Suche</div>
                 <form method="get" action="/admin/posts" id="postsFilterForm" class="content-listing-filters">
+                    <?= $listState->hiddenFields(['status', 'category', 'sponsored', 'q']) ?>
+
                     <div class="content-listing-filters__group">
                         <label for="statusFilter" class="form-label mb-0 small text-secondary">Status</label>
                         <select class="form-select form-select-sm" id="statusFilter" name="status" data-cms-call="applyFilters" data-cms-call-on="change">
@@ -145,12 +153,12 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                             <input type="text" class="form-control form-control-sm" id="searchInput" name="q" placeholder="Titel oder Slug suchen"
                                    value="<?php echo htmlspecialchars($search, ENT_QUOTES, 'UTF-8'); ?>"
                                    data-cms-enter-call="applyFilters">
-                            <button type="button" class="btn btn-outline-secondary" data-cms-call="applyFilters">Suchen</button>
+                            <button type="submit" class="btn btn-outline-secondary">Suchen</button>
                         </div>
                     </div>
                     <div class="content-listing-filters__actions">
                         <?php if ($postsHasActiveFilters): ?>
-                            <a href="/admin/posts" class="btn btn-sm btn-outline-secondary">Filter zurücksetzen</a>
+                            <a href="<?= htmlspecialchars($listState->url(['view' => 0]), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-sm btn-outline-secondary">Filter zurücksetzen</a>
                         <?php endif; ?>
                     </div>
                 </form>
@@ -172,6 +180,8 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
 
             <div class="card-body py-2 d-none content-listing-bulkbar" id="bulkBarPosts">
                 <form method="post" action="/admin/posts" id="bulkFormPosts" class="d-flex flex-wrap align-items-center gap-2">
+                    <?= $listState->returnField() ?>
+
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
                     <input type="hidden" name="action" value="bulk">
                     <input type="hidden" name="list_status" value="<?php echo htmlspecialchars($listStatusValue, ENT_QUOTES, 'UTF-8'); ?>">
@@ -218,6 +228,13 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                 </form>
             </div>
 
+            <?php
+            $listColumnLabels = ['slug' => 'Slug', 'category' => 'Kategorie', 'status' => 'Status', 'author' => 'Autor', 'updated' => 'Aktualisiert'];
+            $listSortLabels = ['created' => 'Angelegt', 'updated' => 'Aktualisiert', 'title' => 'Titel', 'status' => 'Status'];
+            $listDefaultColumns = $postsHasMultipleAuthors ? $listState->list->columns : ['slug', 'category', 'status', 'updated'];
+            require __DIR__ . '/../partials/list-views.php';
+            ?>
+
             <div class="table-responsive">
                 <table class="table table-vcenter card-table content-listing-table js-content-listing-table" id="postsListingTable">
                     <thead>
@@ -225,33 +242,30 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                             <th class="w-1">
                                 <input class="form-check-input" type="checkbox" id="postsSelectAll" aria-label="Alle Beiträge auswählen">
                             </th>
-                            <th class="content-listing-table__title-col">
-                                <button type="button" class="content-listing-sort js-content-sort" data-sort-key="title">
-                                    Titel <i class="ti ti-arrows-sort" aria-hidden="true"></i>
-                                </button>
-                            </th>
+                            <?= $listState->header('title', 'Titel', 'content-listing-table__title-col') ?>
+
+                            <?php if ($listState->shows('slug')): ?>
                             <th>Slug</th>
+                            <?php endif; ?>
+                            <?php if ($listState->shows('category')): ?>
                             <th class="text-nowrap">Kategorie</th>
-                            <th class="text-nowrap">
-                                <button type="button" class="content-listing-sort js-content-sort" data-sort-key="status">
-                                    Status <i class="ti ti-arrows-sort" aria-hidden="true"></i>
-                                </button>
-                            </th>
-                            <?php if ($postsHasMultipleAuthors): ?>
+                            <?php endif; ?>
+                            <?= $listState->shows('status') ? $listState->header('status', 'Status', 'text-nowrap') : '' ?>
+
+                            <?php if ($showAuthor): ?>
                                 <th class="text-nowrap">Autor</th>
                             <?php endif; ?>
-                            <th class="text-nowrap">
-                                <button type="button" class="content-listing-sort js-content-sort" data-sort-key="updated">
-                                    <?php echo $isTrashView ? $tt('trash.list.column_trashed') : 'Aktualisiert'; ?> <i class="ti ti-arrows-sort" aria-hidden="true"></i>
-                                </button>
-                            </th>
+                            <?= $listState->shows('updated') ? $listState->header('updated', $isTrashView ? \CMS\Services\Trash\TrashSupport::t('trash.list.column_trashed') : 'Aktualisiert', 'text-nowrap') : '' ?>
+
+                            <?= $listState::extraHeaders($extraColumns) ?>
+
                             <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>
                     <?php if (empty($posts)): ?>
                         <?php
-                        $emptyStateColspan = $postsHasMultipleAuthors ? 8 : 7;
+                        $emptyStateColspan = 3 + count(array_filter(['slug', 'category', 'status', 'updated'], $listState->shows(...))) + (int) $showAuthor + count($extraColumns);
                         $emptyStateMessage = $isTrashView && $search === '' ? \CMS\Services\Trash\TrashSupport::t('trash.list.empty') : 'Keine Beiträge gefunden.';
                         $emptyStateSubtitle = $isTrashView && $search === '' ? \CMS\Services\Trash\TrashSupport::t('trash.list.empty_hint') : 'Prüfen Sie Filter oder Suche – die serverseitige Liste liefert aktuell keine Einträge.';
                         $emptyStateIcon = 'file-text';
@@ -283,14 +297,12 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                                     $postUpdatedAtLabel = date('d.m.Y · H:i', $postUpdatedTimestamp);
                                 }
                             }
-                            $postUpdatedSort = $postUpdatedTimestamp ?? strtotime((string)($post['created_at'] ?? '')) ?? 0;
                             $postPreviousStatus = (string)($post['previous_status'] ?? '');
                             $postTrashedBy = trim((string)($post['trashed_by_name'] ?? ''));
                             if ($isTrashView) {
                                 $postTrashedAt = trim((string)($post['trashed_at'] ?? ''));
                                 $postTrashedTimestamp = $postTrashedAt !== '' ? strtotime($postTrashedAt) : false;
                                 $postUpdatedAtLabel = $postTrashedTimestamp !== false ? date('d.m.Y · H:i', $postTrashedTimestamp) : '';
-                                $postUpdatedSort = $postTrashedTimestamp !== false ? $postTrashedTimestamp : 0;
                             }
                             $postHasEnglishVariant = $postSlugEn !== '' && $postSlugEn !== $postSlug;
                             $postAuthorEmail = filter_var($postAuthor, FILTER_VALIDATE_EMAIL) ? $postAuthor : '';
@@ -313,10 +325,7 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                             $postAuthorHue = abs((int)crc32($postAuthorSeed !== '' ? $postAuthorSeed : 'na')) % 360;
                             ?>
                             <tr class="content-listing-table__row"
-                                <?php if (!$isTrashView): ?>data-edit-url="/admin/posts?action=edit&id=<?php echo $postId; ?>"<?php endif; ?>
-                                data-sort-title="<?php echo htmlspecialchars(strtolower((string)($postTitle !== '' ? $postTitle : 'Ohne Titel')), ENT_QUOTES, 'UTF-8'); ?>"
-                                data-sort-status="<?php echo htmlspecialchars(strtolower((string)$postStatusLabel), ENT_QUOTES, 'UTF-8'); ?>"
-                                data-sort-updated="<?php echo (int)$postUpdatedSort; ?>">
+                                <?php if (!$isTrashView): ?>data-edit-url="/admin/posts?action=edit&id=<?php echo $postId; ?>"<?php endif; ?>>
                                 <td>
                                     <input class="form-check-input" type="checkbox" name="ids[]" value="<?php echo $postId; ?>" form="bulkFormPosts" aria-label="Beitrag #<?php echo $postId; ?> auswählen">
                                 </td>
@@ -339,12 +348,15 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                                         <span class="badge bg-yellow-lt ms-2"><?php echo htmlspecialchars((string) $data['editors'][$postId], ENT_QUOTES, 'UTF-8'); ?> bearbeitet gerade</span>
                                     <?php endif; ?>
                                 </td>
+                                <?php if ($listState->shows('slug')): ?>
                                 <td class="text-secondary content-listing-table__slug-cell">
                                     /blog/<?php echo htmlspecialchars($postSlug, ENT_QUOTES, 'UTF-8'); ?>
                                     <?php if ($postHasEnglishVariant): ?>
                                         <div class="small mt-1">/en/blog/<?php echo htmlspecialchars($postSlugEn, ENT_QUOTES, 'UTF-8'); ?></div>
                                     <?php endif; ?>
                                 </td>
+                                <?php endif; ?>
+                                <?php if ($listState->shows('category')): ?>
                                 <td>
                                     <?php if ($postCategory !== ''): ?>
                                         <span class="badge bg-azure-lt"><?php echo htmlspecialchars($postCategory, ENT_QUOTES, 'UTF-8'); ?></span>
@@ -352,6 +364,8 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                                         <span class="text-secondary">–</span>
                                     <?php endif; ?>
                                 </td>
+                                <?php endif; ?>
+                                <?php if ($listState->shows('status')): ?>
                                 <td>
                                     <span class="badge <?php echo htmlspecialchars($postStatusClass, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($postStatusLabel, ENT_QUOTES, 'UTF-8'); ?></span>
                                     <?php if (isset($data['drafts'][$postId]) || !empty($post['in_review'])): ?>
@@ -361,7 +375,8 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                                         <div class="small text-secondary mt-1"><?php echo $tt('trash.list.previous_status', $statusLabels[$postPreviousStatus][0]); ?></div>
                                     <?php endif; ?>
                                 </td>
-                                <?php if ($postsHasMultipleAuthors): ?>
+                                <?php endif; ?>
+                                <?php if ($showAuthor): ?>
                                     <td>
                                         <div class="content-listing-author">
                                             <span class="content-listing-author__avatar"
@@ -373,12 +388,16 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                                         </div>
                                     </td>
                                 <?php endif; ?>
+                                <?php if ($listState->shows('updated')): ?>
                                 <td class="text-secondary">
                                     <?php echo htmlspecialchars($postUpdatedAtLabel !== '' ? $postUpdatedAtLabel : '–', ENT_QUOTES, 'UTF-8'); ?>
                                     <?php if ($isTrashView && $postTrashedBy !== ''): ?>
                                         <div class="small"><?php echo $tt('trash.list.trashed_by', $postTrashedBy); ?></div>
                                     <?php endif; ?>
                                 </td>
+                                <?php endif; ?>
+                                <?= $listState::extraCells($extraColumns, $postId) ?>
+
                                 <td class="table-actions content-listing-table__actions-cell">
                                     <div class="table-row-actions table-row-actions--icons">
                                         <?php if ($isTrashView): ?>
@@ -399,7 +418,8 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
             <?php
             $listPagination = $pagination;
             $listPaginationUrl = '/admin/posts';
-            $listPaginationQuery = ['status' => $filter, 'category' => $catFilter, 'sponsored' => $sponsoredFilter ? '1' : '', 'q' => $search];
+            $listPaginationQuery = $listState->paginationQuery();
+            $listPaginationDefaultSize = $listState->defaultPerPage();
             $listPaginationSizes = \CMS\Http\ListPagination::PAGE_SIZES;
             $listPaginationLabel = 'Beiträgen';
             require __DIR__ . '/../partials/list-pagination.php';
@@ -412,21 +432,19 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
 <script <?= \CMS\Security::instance()->nonceAttr() ?>>
 
 function applyFilters() {
-    var s = document.getElementById('statusFilter').value;
-    var c = document.getElementById('categoryFilter').value;
-    var q = document.getElementById('searchInput').value.trim();
-    var sponsored = document.getElementById('sponsoredFilter');
-    var url = '/admin/posts?';
-    var params = [];
-    if (s) params.push('status=' + encodeURIComponent(s));
-    if (c && c !== '0') params.push('category=' + encodeURIComponent(c));
-    if (sponsored && sponsored.value === '1') params.push('sponsored=1');
-    if (q) params.push('q=' + encodeURIComponent(q));
-    // Audit 4.3.6 (PERF-03): gewählte Seitengröße beim Filtern behalten (Seite 1 der neuen Auswahl).
-    var perPage = <?php echo (int) ($pagination['per_page'] ?? 0); ?>;
-    if (perPage && perPage !== <?php echo (int) \CMS\Http\ListPagination::PAGE_SIZES[0]; ?>) params.push('per_page=' + perPage);
-    window.location.href = url + params.join('&');
+    cmsSubmitFormSafely(document.getElementById('postsFilterForm'));
 }
+
+// Ohne Ansicht stehen nur gesetzte Filter in der Adresse; mit Ansicht heißt ein leerer Wert „ohne diesen Filter“.
+document.getElementById('postsFilterForm').addEventListener('formdata', function (event) {
+    if (!event.formData.has('view')) {
+        Array.from(event.formData.entries()).forEach(function (entry) {
+            if (entry[1] === '' || (entry[0] === 'category' && entry[1] === '0')) {
+                event.formData.delete(entry[0]);
+            }
+        });
+    }
+});
 
 (function() {
     var trashTexts = <?php echo json_encode([
@@ -449,10 +467,7 @@ function applyFilters() {
     var bulkCancel = document.getElementById('bulkCancelPosts');
     var selectAll = document.getElementById('postsSelectAll');
     var table = document.getElementById('postsListingTable');
-    var sortButtons = Array.prototype.slice.call(document.querySelectorAll('#postsListingTable .js-content-sort'));
     var rowActionForm = document.getElementById('postsRowActionForm');
-    var currentSortKey = '';
-    var currentSortDirection = 'asc';
 
     if (!bulkForm || !bulkBar || !countEl) {
         return;
@@ -511,43 +526,6 @@ function applyFilters() {
             cmsSubmitFormSafely(rowActionForm);
         }
     }, true);
-
-    function applySort() {
-        if (!table || !table.tBodies.length || !currentSortKey) {
-            return;
-        }
-        var tbody = table.tBodies[0];
-        var rows = getRows();
-        rows.sort(function(rowA, rowB) {
-            var key = 'sort' + currentSortKey.charAt(0).toUpperCase() + currentSortKey.slice(1);
-            var valA = rowA.dataset[key] || '';
-            var valB = rowB.dataset[key] || '';
-            if (currentSortKey === 'updated') {
-                var numA = parseInt(valA, 10) || 0;
-                var numB = parseInt(valB, 10) || 0;
-                return currentSortDirection === 'asc' ? numA - numB : numB - numA;
-            }
-            var cmp = String(valA).localeCompare(String(valB), 'de', { sensitivity: 'base', numeric: true });
-            return currentSortDirection === 'asc' ? cmp : -cmp;
-        });
-        rows.forEach(function(row) {
-            tbody.appendChild(row);
-        });
-    }
-
-    function syncSortIndicators() {
-        sortButtons.forEach(function(button) {
-            var icon = button.querySelector('i');
-            var isActive = button.dataset.sortKey === currentSortKey;
-            button.classList.toggle('is-active', isActive);
-            if (!icon) {
-                return;
-            }
-            icon.className = 'ti ' + (isActive
-                ? (currentSortDirection === 'asc' ? 'ti-arrow-up' : 'ti-arrow-down')
-                : 'ti-arrows-sort');
-        });
-    }
 
     function updateBulkActionUi() {
         if (!bulkActionSelect || !bulkAuthorDisplayName || !bulkCategorySelect) {
@@ -730,26 +708,7 @@ function applyFilters() {
         });
     }
 
-    sortButtons.forEach(function(button) {
-        button.addEventListener('click', function() {
-            var key = button.dataset.sortKey || '';
-            if (key === '') {
-                return;
-            }
-            if (currentSortKey === key) {
-                currentSortDirection = currentSortDirection === 'asc' ? 'desc' : 'asc';
-            } else {
-                currentSortKey = key;
-                currentSortDirection = 'asc';
-            }
-            syncSortIndicators();
-            applySort();
-        });
-    });
-
     updateBulkActionUi();
     updateBulkState();
-    syncSortIndicators();
-    applySort();
 })();
 </script>

@@ -219,7 +219,7 @@ final class EditorJsContentNormalizer
                 'alignment' => self::normalizeTextAlignment((string) ($data['alignment'] ?? 'left')),
                 'spacing' => self::normalizeTextSpacing((string) ($data['spacing'] ?? 'normal')),
             ],
-            'image' => self::normalizeImageData($data),
+            'image' => self::normalizeImageData($data, true),
             'imageGallery' => self::normalizeGalleryData($data),
             'mediaText' => self::normalizeMediaTextData($data),
             'list' => self::normalizeListData($data),
@@ -297,8 +297,11 @@ final class EditorJsContentNormalizer
         ];
     }
 
-    /** @return array<string,mixed> */
-    private static function normalizeImageData(array $data): array
+    /**
+     * @param bool $ownAlt `alt` ist ein eigenes Feld des Blocks (4.5.4). Bei HTML und übernommenen Blöcken ist es die Bildunterschrift.
+     * @return array<string,mixed>
+     */
+    private static function normalizeImageData(array $data, bool $ownAlt = false): array
     {
         $file = is_array($data['file'] ?? null) ? $data['file'] : [];
         $url = (string) ($file['url'] ?? $data['url'] ?? $data['src'] ?? '');
@@ -343,6 +346,11 @@ final class EditorJsContentNormalizer
 
         if (array_key_exists('rounded', $data)) {
             $normalized['rounded'] = !empty($data['rounded']);
+        }
+        // Ohne das Feld `caption` steht der Alternativtext wie bisher als Bildunterschrift.
+        $alt = $ownAlt && isset($data['caption']) && is_scalar($data['alt'] ?? null) ? trim((string) $data['alt']) : '';
+        if ($alt !== '') {
+            $normalized['alt'] = $alt;
         }
 
         return $normalized;
@@ -511,7 +519,7 @@ final class EditorJsContentNormalizer
         foreach ($matches as $match) {
             $start = (int) $match[0][1];
             if ($start > $offset) {
-                $blocks = array_merge($blocks, self::wordpressSelfClosingHtmlToBlocks(substr($html, $offset, $start - $offset)));
+                array_push($blocks, ...self::wordpressSelfClosingHtmlToBlocks(substr($html, $offset, $start - $offset)));
             }
 
             $name = self::normalizeType((string) $match[1][0]);
@@ -519,12 +527,12 @@ final class EditorJsContentNormalizer
                 ? Json::decodeArray((string) $match[3][0], [])
                 : [];
             $innerHtml = (string) ($match[4][0] ?? '');
-            $blocks = array_merge($blocks, self::wordpressBlockToBlocks($name, is_array($attrs) ? $attrs : [], $innerHtml));
+            array_push($blocks, ...self::wordpressBlockToBlocks($name, is_array($attrs) ? $attrs : [], $innerHtml));
             $offset = $start + strlen((string) $match[0][0]);
         }
 
         if ($offset < strlen($html)) {
-            $blocks = array_merge($blocks, self::wordpressSelfClosingHtmlToBlocks(substr($html, $offset)));
+            array_push($blocks, ...self::wordpressSelfClosingHtmlToBlocks(substr($html, $offset)));
         }
 
         return $blocks;
@@ -544,19 +552,19 @@ final class EditorJsContentNormalizer
         foreach ($matches as $match) {
             $start = (int) $match[0][1];
             if ($start > $offset) {
-                $blocks = array_merge($blocks, self::htmlToBlocks(substr($html, $offset, $start - $offset)));
+                array_push($blocks, ...self::htmlToBlocks(substr($html, $offset, $start - $offset)));
             }
 
             $name = self::normalizeType((string) $match[1][0]);
             $attrs = isset($match[3][0]) && trim((string) $match[3][0]) !== ''
                 ? Json::decodeArray((string) $match[3][0], [])
                 : [];
-            $blocks = array_merge($blocks, self::wordpressSelfClosingBlockToBlocks($name, is_array($attrs) ? $attrs : []));
+            array_push($blocks, ...self::wordpressSelfClosingBlockToBlocks($name, is_array($attrs) ? $attrs : []));
             $offset = $start + strlen((string) $match[0][0]);
         }
 
         if ($offset < strlen($html)) {
-            $blocks = array_merge($blocks, self::htmlToBlocks(substr($html, $offset)));
+            array_push($blocks, ...self::htmlToBlocks(substr($html, $offset)));
         }
 
         return $blocks;
@@ -635,7 +643,7 @@ final class EditorJsContentNormalizer
 
         $blocks = [];
         foreach ($root->childNodes as $child) {
-            $blocks = array_merge($blocks, self::domNodeToBlocks($child));
+            array_push($blocks, ...self::domNodeToBlocks($child));
         }
 
         return $blocks;
@@ -665,6 +673,13 @@ final class EditorJsContentNormalizer
             return [['type' => 'header', 'data' => ['text' => self::sanitizeInline($node->textContent ?? ''), 'level' => (int) $levelMatch[1]]]];
         }
         if ($tag === 'p') {
+            if (self::firstElementByTag($node, 'img') !== null) {
+                // Fließtext kennt keine Bilder: Der Absatz bleibt als HTML stehen, mit Bild, Text und Link in ihrer Reihenfolge (4.5.4).
+                $raw = EditorJsHtmlSanitizer::sanitizeRawBlock(self::outerHtml($node));
+                if (str_contains($raw, '<img ')) {
+                    return [['type' => 'raw', 'data' => ['html' => $raw]]];
+                }
+            }
             $html = self::innerHtml($node);
             $text = self::sanitizeInline($html !== '' ? $html : ($node->textContent ?? ''));
             return $text !== '' ? [['type' => 'paragraph', 'data' => ['text' => $text]]] : [];
@@ -698,7 +713,7 @@ final class EditorJsContentNormalizer
         if (in_array($tag, ['div', 'section', 'article', 'main'], true)) {
             $blocks = [];
             foreach ($node->childNodes as $child) {
-                $blocks = array_merge($blocks, self::domNodeToBlocks($child));
+                array_push($blocks, ...self::domNodeToBlocks($child));
             }
             if ($blocks !== []) {
                 return $blocks;

@@ -360,8 +360,23 @@ $requiresImmediateSession = static function (): bool {
     ) === 1;
 };
 
+// Anfragen neben einer Seite (Bilder, Skripte, Abfragen aus Verwaltung und Mitgliederbereich) mit unbekannter Sitzungsnummer
+// bekommen kein neues Cookie (4.5.4). War so eine Anfrage beim Wechsel der Nummer noch unterwegs, etwa beim Ende von „Als Benutzer
+// ansehen“, ersetzte ihre leere Sitzung sonst die neue und meldete ab. Seiten bekommen wie bisher ein Cookie.
+$isSideRequest = static function (): bool {
+    $path = '/' . ltrim((string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?? '/'), '/');
+    $target = strtolower((string) ($_SERVER['HTTP_SEC_FETCH_DEST'] ?? ''));
+
+    return in_array($target, ['image', 'style', 'script', 'font', 'audio', 'video', 'track', 'manifest'], true) || $path === '/media-file'
+        || (preg_match('#^/(?:admin|member)(?:/|$)#i', $path) === 1
+            && ($target === 'empty' || strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest'));
+};
+
 if ($requiresImmediateSession()) {
     session_start();
+    if (($_COOKIE[session_name()] ?? '') !== '' && $_COOKIE[session_name()] !== session_id() && $isSideRequest()) {
+        header_remove('Set-Cookie');
+    }
 } else {
     define('CMS_SESSION_DEFERRED', true);
     $_SESSION = [];

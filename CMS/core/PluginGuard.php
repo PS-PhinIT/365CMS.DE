@@ -91,7 +91,7 @@ final class PluginGuard
     public static function booted(): void
     {
         self::$booted = true;
-        if (self::$fault !== null) {
+        if (self::$fault !== null || Http\ReadOnlyMode::active()) {
             // Ein abgefangener Ladefehler dieser Anfrage bleibt gezählt; das Plugin fehlt hier nur.
             return;
         }
@@ -105,6 +105,10 @@ final class PluginGuard
      */
     public static function reportThrowable(\Throwable $e): ?array
     {
+        // „Als Benutzer ansehen“ (4.5.4): Scheitert ein Plugin dort an der Schreibsperre, ist es nicht kaputt.
+        if (Http\ReadOnlyMode::active()) {
+            return null;
+        }
         if (Database::isConnectionFailure($e)) {
             return null; // 4.4.6: Ausfall der Datenbank, kein defektes Plugin
         }
@@ -129,7 +133,7 @@ final class PluginGuard
      */
     public static function reportFatal(?array $error): ?array
     {
-        if (self::$fault !== null || $error === null || ($error['type'] & self::FATAL_TYPES) === 0) {
+        if (Http\ReadOnlyMode::active() || self::$fault !== null || $error === null || ($error['type'] & self::FATAL_TYPES) === 0) {
             return self::$fault;
         }
         self::makeRoom();
@@ -149,7 +153,7 @@ final class PluginGuard
 
     private static function finish(): void
     {
-        if (self::$fault !== null) {
+        if (self::$fault !== null || Http\ReadOnlyMode::active()) {
             return;
         }
         $error = error_get_last();

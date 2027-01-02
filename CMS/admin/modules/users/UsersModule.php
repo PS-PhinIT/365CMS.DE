@@ -38,21 +38,21 @@ class UsersModule
      */
     public function getListData(): array
     {
-        $roleFilter   = \CMS\Http\Request::stringFromGet('role');
-        $statusFilter = \CMS\Http\Request::stringFromGet('status');
-        $search       = trim(\CMS\Http\Request::stringFromGet('q'));
+        $listState    = \CMS\Services\AdminLists\ListStateResolver::fromRequest('users');
+        $roleFilter   = $listState->filter('role');
+        $statusFilter = $listState->filter('status');
+        $search       = $listState->filter('q');
         // Audit 4.3.6 (CORE-13): Seitenzahl begrenzen, bevor der Offset entsteht. Vorher lief `?page=99999999999999999999`
         // als PHP_INT_MAX in ($page - 1) * 25 über (Gleitkommazahl, Warnung beim int-Cast unter PHP 8.5).
         $page         = \CMS\Http\ListPagination::page($_GET['page'] ?? 1);
-        $perPage      = 25;
+        $perPage      = $listState->perPage;
         $query = [
             'role'    => $roleFilter,
             'status'  => $statusFilter,
             'search'  => $search,
             'limit'   => $perPage,
             'offset'  => ($page - 1) * $perPage,
-            'orderby' => 'created_at',
-            'order'   => 'DESC',
+            'sort'    => $listState->sort,
         ];
 
         $result = $this->userService->getUsers($query);
@@ -76,6 +76,7 @@ class UsersModule
             'filter'         => ['role' => $roleFilter, 'status' => $statusFilter, 'search' => $search],
             'page'           => $page,
             'perPage'        => $perPage,
+            'listState'      => $listState,
             'pages'          => $paging['pages'],
         ];
     }

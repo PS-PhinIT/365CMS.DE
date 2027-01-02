@@ -773,12 +773,16 @@ final class EditorJsRenderer
             . ' data-shadow="' . (!empty($data['shadow']) ? '1' : '0') . '"';
 
         $isGeneratedCaption = $caption !== '' && self::isGeneratedFilenameCaption($caption, $imageUrl);
-        $altText = $isGeneratedCaption ? '' : $caption;
+        // Eigenes Feld für den Alternativtext (4.5.4); ohne Angabe gilt wie bisher die Bildunterschrift.
+        $altText = self::ownAltText($data);
+        if ($altText === '') {
+            $altText = $isGeneratedCaption ? '' : strip_tags($caption);
+        }
 
         $html = '<figure class="' . implode(' ', $classes) . '"' . $dataAttributes . '>';
         // Release-Prüfung 4.1.0 (PERF, cwv:7): width/height gegen Layout-Verschiebung (gespeicherte Blockdaten nur ohne Zuschnitt).
         $storedDimensions = $imageUrl === $this->normalizeRenderableAssetUrl((string)($file['url'] ?? $data['url'] ?? ''), true) ? $file : [];
-        $html .= $this->wrapPicture($imageUrl, '<img src="' . htmlspecialchars($imageUrl, ENT_QUOTES, 'UTF-8') . '" alt="' . htmlspecialchars(strip_tags($altText), ENT_QUOTES, 'UTF-8') . '"' . $this->getImageDimensionAttributes($imageUrl, $storedDimensions) . $this->getLazyLoadingAttribute() . '>');
+        $html .= $this->wrapPicture($imageUrl, '<img src="' . htmlspecialchars($imageUrl, ENT_QUOTES, 'UTF-8') . '" alt="' . htmlspecialchars($altText, ENT_QUOTES, 'UTF-8') . '"' . $this->getImageDimensionAttributes($imageUrl, $storedDimensions) . $this->getLazyLoadingAttribute() . '>');
         $html .= $this->renderImageFigcaption(
             !$isGeneratedCaption ? $caption : '',
             $imageUrl,
@@ -794,6 +798,16 @@ final class EditorJsRenderer
         $html .= '</figure>';
 
         return $html;
+    }
+
+    /**
+     * Alternativtext aus dem eigenen Feld `alt` eines Bildes, sonst leer (4.5.4).
+     *
+     * @param array<string,mixed> $data
+     */
+    private static function ownAltText(array $data): string
+    {
+        return is_scalar($data['alt'] ?? null) ? trim((string) $data['alt']) : '';
     }
 
     /**
@@ -824,7 +838,12 @@ final class EditorJsRenderer
             return '';
         }
 
-        $name = htmlspecialchars((string)($data['title'] ?? $file['name'] ?? 'Download'), ENT_QUOTES, 'UTF-8');
+        $title = (string) ($data['title'] ?? '');
+        if (trim($title) === '') {
+            // Ohne Titel bekam der Link keinen Text (4.5.4).
+            $title = trim((string) ($file['name'] ?? '')) !== '' ? (string) $file['name'] : 'Download';
+        }
+        $name = htmlspecialchars($title, ENT_QUOTES, 'UTF-8');
         $size = max(0, (int)($file['size'] ?? 0));
         $sizeLabel = $size > 0 ? ' <span>(' . $this->formatFileSize($size) . ')</span>' : '';
 
@@ -1518,7 +1537,7 @@ final class EditorJsRenderer
             $caption = $this->sanitizeInline((string)($item['caption'] ?? ''));
             $html .= '<figure class="editorjs-carousel__item">';
             // Release-Prüfung 4.1.0 (PERF, cwv:7): width/height für lokale Uploads gegen Layout-Verschiebung.
-            $html .= '<img src="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '" alt=""' . $this->getImageDimensionAttributes($url, $item) . $this->getLazyLoadingAttribute() . '>';
+            $html .= '<img src="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '" alt="' . htmlspecialchars(self::ownAltText($item), ENT_QUOTES, 'UTF-8') . '"' . $this->getImageDimensionAttributes($url, $item) . $this->getLazyLoadingAttribute() . '>';
             $html .= $this->renderImageFigcaption(
                 $caption !== '' && !self::isGeneratedFilenameCaption($caption, $url) ? $caption : '',
                 $url,

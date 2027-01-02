@@ -620,6 +620,10 @@ class PurifierService
 
     private function ensureDirectory(string $dir): bool
     {
+        // Ohne Ordner rechnet der Reiniger ohne Ablage.
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return false;
+        }
         if (is_link($dir)) {
             return false;
         }

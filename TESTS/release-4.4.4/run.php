@@ -99,7 +99,9 @@ $insert = static function (string $table, array $row) use ($pdo): int {
 };
 /** Formular einer Adminseite absenden; liefert [Antwort, Folgeseite]. */
 $act = static function (string $path, array $post, string $from = '') use ($site, $jar): array {
-    preg_match_all('/<input[^>]*name="csrf_token"[^>]*value="([^"]+)"/', $site->request($from !== '' ? $from : $path, $jar)['body'], $tokens);
+    // Ohne die Leiste „Ansichten“ über einer Liste (4.5.4): Sie hat ein eigenes Token.
+    $html = (string) preg_replace('~<form method="post" action="/admin/list-views".*?</form>~s', '', $site->request($from !== '' ? $from : $path, $jar)['body']);
+    preg_match_all('/<input[^>]*name="csrf_token"[^>]*value="([^"]+)"/', $html, $tokens);
     $answer = $site->request($path, $jar, $post + ['csrf_token' => (string) end($tokens[1])]);
     $next = $answer['location'] !== '' ? $site->request((string) preg_replace('~^https?://[^/]+~', '', $answer['location']), $jar) : $answer;
 

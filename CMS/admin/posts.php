@@ -456,6 +456,7 @@ function cms_admin_posts_view_config(object $module, string $view, ?array $overr
         $pageAssets['css'][] = cms_asset_url('css/admin-editor-tools.css');
         $pageAssets['css'][] = cms_asset_url('css/admin-content-notes.css');
         $pageAssets['js'][] = cms_asset_url('js/admin-content-notes.js');
+        $pageAssets['js'][] = cms_asset_url('js/admin-accessibility.js');
         $pageAssets['modules'][] = cms_asset_url('js/post-editor/editor.js');
 
         // Erst jetzt belegen: Fehlt der Inhalt oder das Recht daran, ist oben schon umgeleitet worden.

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Sicherheitsmodell
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
 
 ## English (summary)
 
@@ -56,6 +56,7 @@ trusted-types cms365 default sanitize-html dompurify; require-trusted-types-for 
 - Laufzeiten je Rolle: Admin 8 h (`perf_session_timeout_admin`), Mitglied 30 Tage (`perf_session_timeout_member`); abgelaufene Sessions werden beim Laden verworfen.
 - Geräte-Cookie `cms_device` (HMAC-signiert, 2 h, enthält Benutzer-ID, Zeitstempel und Hash der Session-ID): ein Hilfscookie für verzögerte Sitzungen (siehe nächster Punkt), damit angemeldete Besucher auch auf öffentlichen GET-Seiten sofort ihre Session bekommen. Es ist **keine** Sitzungsbindung und kein Schutz gegen gestohlene Session-Cookies: Fehlt es oder passt es nicht, stellt `Auth::checkSession()` es neu aus und die Sitzung läuft weiter. Gegen gestohlene Sitzungen wirken der Passwort-Fingerabdruck der Sitzung, die Laufzeit je Rolle, die ID-Erneuerung bei der Anmeldung und „Alle Sitzungen beenden“ (`Auth::revokeAllSessions()`).
 - Cookie-Domain wird bei Alias-/Hub-Domains bewusst host-only gesetzt (`CMS/index.php`).
+- Seit 4.5.4 setzt eine Anfrage mit unbekannter Sitzungsnummer kein neues Cookie, wenn sie nur neben einer Seite läuft: Bilder, Skripte und andere Dateien (`Sec-Fetch-Dest`), `/media-file` sowie Abfragen per JavaScript unter `/admin` und `/member`. Sonst meldete ein Nachzügler mit der alten Nummer nach einem Wechsel der Sitzung ab. Die alte Nummer gibt keine Rechte; Seitenaufrufe bekommen wie bisher eine neue Sitzung.
 - Seit 3.5.0 startet die Session für anonyme GET-/HEAD-Seiten erst, wenn sie gebraucht wird (Formular-Token, Login, Warenkorb): kein `Set-Cookie`, Antwort bleibt `public` und damit CDN-cachebar. Wird `$_SESSION` im Request beschrieben, startet `index.php` die Session am Ende des Requests und schaltet die Antwort auf `private`. Sofort gestartet wird bei vorhandenem Session- oder `cms_device`-Cookie, allen Nicht-GET-Anfragen, CLI sowie unter `/admin`, `/member`, `/api`, `/install`, Login/Registrierung/Passwort-Reset/MFA, `/order`, `/checkout`. Abschalten: `define('CMS_LAZY_SESSIONS', false);`.
 - Der direkt ausgelieferte Checkout `orders.php` läuft nicht über `index.php`. Seit 4.3.6 startet er den Bootstrap selbst (Sitzung über `Security::init()` mit denselben Cookie-Optionen, Sicherheits-Header, CSP mit Style-Rewriter, Hilfsfunktionen); vorher hatte er keine Sitzung und keine Header ([../admin/subscription/ORDERS.md](../admin/subscription/ORDERS.md)). Die Sitzungsbereinigung (GC) startet er nicht, weil nur `index.php` die eingestellte Sitzungsdauer kennt.
 
@@ -86,6 +87,20 @@ trusted-types cms365 default sanitize-html dompurify; require-trusted-types-for 
 | Verwaltete API (4.4.0) | ab Werk aus; Integrationen sind keine Konten, Browser-Sitzungen zählen dort nicht. Geheimnisse mit 256 Bit nur als bcrypt-Hash, Tokens 15 Minuten mit eigenem, abgeleitetem Schlüssel (`iss`, `aud`, `exp`, `jti` und Geheimnis-Fassung geprüft), Widerruf ab der nächsten Anfrage. Gleiche Antwort und gleicher Rechenaufwand für unbekannte, falsche und gesperrte Zugänge; Limits je Integration und IP-Adresse. Zugangsdaten in der Adresse werden abgelehnt ([API-INTEGRATIONS.md](../admin/system-settings/API-INTEGRATIONS.md)) |
 
 Rollen- und Rechtemodell: [../admin/users-groups/RBAC.md](../admin/users-groups/RBAC.md).
+
+### 5a. Als Benutzer ansehen (seit 4.5.4)
+
+Ein Admin sieht die Website 15 Minuten lang wie ein Mitglied (`Services\ViewAs\ViewAsService`, Einstellung `view_as_enabled`, ab Werk aus). Er braucht die Rolle `admin`, `users.view_as`, einen Grund und sein Passwort oder eine frische Anmeldung über Microsoft.
+
+- **Konto nur je Anfrage:** In der Sitzung des Admins steht ein Vermerk, sonst nichts. Jede Anfrage prüft ihn neu, schließt die Sitzung und tauscht das Konto im Speicher (`Http\MemorySessionHandler`, `Auth::assumeForViewing()`). Das Mitglied bekommt keine Sitzung und kein Cookie. Nach dem Ende hat der Admin eine neue Sitzungsnummer.
+- **Wen:** nur aktive Konten, deren Rechte alle in `ViewAsPolicy::CAPABILITIES` stehen. Ein unbekanntes oder später vergebenes Recht schließt das Konto aus und beendet eine laufende Ansicht. Wer ein Forum moderiert, lässt sich nicht ansehen.
+- **Welche Wege:** nur GET und HEAD auf einer Positivliste (`ViewAsPolicy`). Alles andere ist gesperrt, auch neue Routen. Private Dateien unter `member/` und `import/` bleiben zu, auch die des angesehenen Kontos.
+- **Schreibsperre in vier Schichten:** die Anfrage selbst, Fachcode über `Http\ReadOnlyMode`, die Datenbankklasse samt Verbindung (`Db\ReadOnlyException`) und der Datenbankserver (`SET SESSION TRANSACTION READ ONLY`). Jede hält allein. Zähler, Caches, Protokolldateien, Mails und Abrufe nach außen ruhen; nur Fehler stehen weiter in der Protokolldatei.
+- **Protokoll vor der Ausgabe:** `view_as_sessions` und `view_as_requests` nennen Admin, Konto, Grund und jeden Aufruf, auch gesperrte, ohne Abfragezeichenkette und ohne Token. Lässt sich der Aufruf nicht eintragen, antwortet die Website mit 503. Löschfrist 180 Tage, mindestens 90; das Mitglied findet die Ansichten in seiner Selbstauskunft.
+- **Balken:** `ViewAsBar` setzt ihn über die Ausgabe direkt hinter `<body>`, auch in fremden Themes, und hält die Seite aus jedem Zwischenspeicher heraus. Bedienung und Datenschutz: [VIEW-AS.md](../admin/users-groups/VIEW-AS.md).
+- **Nach dem Ablauf** geht ein GET mit dem eigenen Konto weiter; ein altes Formular bekommt 403 und löst nichts aus.
+
+Die Sperre schützt vor Versehen und vor Code, der beim Anzeigen nebenbei schreibt. Plugins laufen mit allen Rechten von PHP: Eine eigene Datenbankverbindung oder eigene Dateien eines Plugins hält sie nicht auf.
 
 ### 6. CSRF
 

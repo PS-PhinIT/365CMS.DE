@@ -360,6 +360,10 @@ class MessageService
      */
     public function getUnreadCount(int $userId): int
     {
+        // „Als Benutzer ansehen“ (4.5.4): Wie viele Nachrichten warten, geht den Admin nichts an.
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return 0;
+        }
         return (int) $this->db->get_var(
             "SELECT COUNT(*) FROM {$this->prefix}messages WHERE recipient_id = ? AND is_read = 0 AND deleted_by_recipient = 0",
             [$userId]

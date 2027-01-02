@@ -25,6 +25,7 @@ use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\AdminLists\ListStateResolver;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftFields;
@@ -107,10 +108,6 @@ class PagesModule
         'microsoft-loop' => 'Microsoft Loop',
         'windows-365' => 'Windows 365',
     ];
-
-    /** Feste Reihenfolge der Liste, die Nummer hält Seiten bei gleichen Werten stabil (4.5.0). */
-    private const LIST_ORDER = 'p.created_at DESC, p.id DESC';
-    private const TRASH_ORDER = 'p.trashed_at DESC, p.id DESC';
 
     /** @var string[] */
     private const ALLOWED_LIST_STATUSES = ['published', 'pending', 'draft', 'private', 'trash'];
@@ -324,6 +321,7 @@ class PagesModule
      */
     public function getListData(): array
     {
+        $listState = ListStateResolver::fromRequest('pages');
         // „Zur Prüfung“ zählt auch veröffentlichte Seiten, deren Änderung auf eine Freigabe wartet (4.5.0).
         $inReview = ContentDraftService::getInstance()->pendingCondition('page', 'p.id');
         $isPending = "p.status = 'pending' OR (p.status <> 'trash' AND {$inReview})";
@@ -344,9 +342,9 @@ class PagesModule
         }
 
         // Filter
-        $statusFilter = $this->normalizeListStatus((string)($_GET['status'] ?? ''));
-        $categoryFilter = $this->normalizeExistingCategoryId((int)($_GET['category'] ?? 0));
-        $search       = $this->sanitizeSearchTerm((string)($_GET['q'] ?? ''));
+        $statusFilter = $this->normalizeListStatus($listState->filter('status'));
+        $categoryFilter = $this->normalizeExistingCategoryId((int) $listState->filter('category'));
+        $search       = $this->sanitizeSearchTerm($listState->filter('q'));
 
         // Query bauen
         $isTrashView = $statusFilter === 'trash';
@@ -383,7 +381,7 @@ class PagesModule
             : 'p.slug, p.slug_en';
 
         // Audit 4.3.6 (PERF-03): seitenweise statt fest der neuesten 200 Einträge.
-        $perPage = \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null);
+        $perPage = $listState->perPage;
         $requestedPage = \CMS\Http\ListPagination::page($_GET['page'] ?? 1);
         $countKeyByStatus = ['' => 'total', 'published' => 'published', 'draft' => 'drafts', 'pending' => 'pending', 'private' => 'private', 'trash' => 'trash'];
         if ($categoryFilter === 0 && $search === '' && isset($countKeyByStatus[$statusFilter])) {
@@ -406,7 +404,7 @@ class PagesModule
              LEFT JOIN {$this->prefix}post_categories c ON c.id = p.category_id
              LEFT JOIN {$this->prefix}users tu ON p.trashed_by = tu.id
              {$whereClause}
-             ORDER BY " . ($isTrashView ? self::TRASH_ORDER : self::LIST_ORDER) . "
+             ORDER BY " . $listState->orderSql() . "
              LIMIT " . $paging['per_page'] . ' OFFSET ' . $paging['offset'],
             $params
         ) ?: [];
@@ -441,6 +439,7 @@ class PagesModule
             'editors'   => $isTrashView ? [] : EditLockService::getInstance()->activeEditors(EditLockService::TYPE_PAGE, array_column($pages, 'id'), ContentEditPermission::currentUserId()),
             'counts'    => $counts,
             'pagination' => $paging,
+            'listState' => $listState,
             'filter'    => $statusFilter,
             'catFilter' => $categoryFilter,
             'search'    => $search,

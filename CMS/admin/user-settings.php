@@ -35,6 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $result = match ($action) {
         'save' => $module->saveSettings($_POST),
         'sync_ldap' => $module->syncLdapUsers(),
+        'save_view_as' => $module->saveViewAs(!empty($_POST['view_as_enabled'])),
         default => ['success' => false, 'error' => 'Unbekannte Aktion.'],
     };
 

@@ -319,9 +319,11 @@ class CommentService
 
     /**
      * @param array<string, mixed> $filters
+     * @param string $sort Sortierschlüssel aus ListRegistry (4.5.4); '' = neueste zuerst
      */
-    public function getComments(string $status = 'all', int $limit = 50, int $offset = 0, array $filters = []): array
+    public function getComments(string $status = 'all', int $limit = 50, int $offset = 0, array $filters = [], string $sort = ''): array
     {
+        $order = $sort === '' ? self::LIST_ORDER : AdminLists\ListRegistry::orderSql('comments', $sort);
         $limit = max(1, min(self::MAX_LIST_LIMIT, $limit));
         $offset = max(0, $offset);
         [$whereSql, $params] = $this->buildListConditions($status, $filters);
@@ -337,7 +339,7 @@ class CommentService
              FROM {$this->prefix}comments c
              LEFT JOIN {$this->prefix}posts p ON p.id = c.post_id
              {$whereSql}
-             ORDER BY " . self::LIST_ORDER . "
+             ORDER BY {$order}
              LIMIT ? OFFSET ?",
             $params
         ) ?: [];

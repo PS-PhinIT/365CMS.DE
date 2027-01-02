@@ -400,6 +400,9 @@ final class TranslationService
      */
     private function writePhpCatalog(string $phpFile, string $source, array $catalog): void
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return;
+        }
         $dir = dirname($phpFile);
         if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
             return;

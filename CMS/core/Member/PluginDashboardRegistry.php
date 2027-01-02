@@ -25,6 +25,7 @@
  *             // Optional statt der Zählerkachel eigenes Markup (bereits escaped):
  *             // 'render_callback' => fn(object $user, array $context): string => '…',
  *             // 'anchor'          => 'jobads',   // id des Widgets für Rücksprünge (#jobads)
+ *             // 'view_as_safe'    => true,       // Kachel zeigt nichts Privates: auch in „Als Benutzer ansehen“ sichtbar (4.5.4)
  *         ],
  *         'render_callback' => function(object $user, array $params) {
  *             include JOBADS_DIR . 'member/views/my-jobs-view.php';
@@ -211,6 +212,11 @@ class PluginDashboardRegistry
             if (isset($widget['anchor'])) {
                 $widget['anchor'] = self::sanitizeAnchor((string) $widget['anchor']);
             }
+        }
+
+        // „Als Benutzer ansehen“ (4.5.4): Kacheln nur, wenn das Plugin sie mit `view_as_safe` als frei von privaten Daten meldet.
+        if (\CMS\Http\ReadOnlyMode::active() && (!is_array($widget) || ($widget['view_as_safe'] ?? false) !== true)) {
+            $widget = false;
         }
 
         $this->sections[$slug] = [

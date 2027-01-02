@@ -1,6 +1,6 @@
 # Editor.js
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
 > **English summary:** Editor.js is the block editor for content editing in 365CMS, including the custom block tools. Details in German below.
 
 ## Kurzbeschreibung
@@ -85,6 +85,7 @@ Damit entsteht ein WordPress-ähnliches Blockgefühl, während Sanitizer, Render
 - Die lokalen 365CMS-Tools definieren ergänzende Editor.js-Client-Sanitizer, Paste-Substitutionen für Bilder/Bild-URLs sowie Read-only-Support; serverseitige Validierung bleibt verbindlich.
 - Die lokale Galerie unterstützt Mehrfachupload, Mediathek-Auswahl, Caption-Pflege, stabile Bilddaten-Normalisierung und Sortierung per `Hoch`/`Runter`, ohne zusätzliche SortableJS-Abhängigkeit. Beim Admin-Reload dedupliziert der Client parallel vorhandene `images`-/`urls`-Legacy-Felder nach URL, damit Galeriebilder nach erneutem Speichern nicht anwachsen.
 - Medienblock-Eigenschaften für `image`, `imageGallery` und `mediaText` werden im Admin als dezente linke Properties-Leiste gerendert. Sie liegen dadurch nicht mehr als Overlay über Bildvorschau oder Textfläche und bleiben auf mobilen Viewports gestapelt bedienbar.
+- **Alternativtext (4.5.4):** `image` und `carousel` haben ein eigenes Feld `alt` (reiner Text, höchstens 500 Zeichen, gleiche Grenze in `EditorJsSanitizer::ALT_MAX_LENGTH` und `IMAGE_ALT_MAX_LENGTH`). Gespeichert wird es nur mit Inhalt. Ohne Angabe gilt beim Bild wie bisher die Bildunterschrift, beim Karussell `alt=""`. Wählst du ein anderes Bild, leert sich das Feld. Bei Bildern aus HTML oder WordPress-Blöcken bleibt `alt` die Bildunterschrift. Ein Absatz mit Bildern aus solchem HTML wird als HTML-Block ausgegeben (`EditorJsContentNormalizer`), mit Text und Links in ihrer Reihenfolge und dem Filter für HTML-Blöcke; gespeicherte Inhalte ändern sich dadurch nicht. Das Karussell zeigt der Editor seitdem mit seinen Bildern (`CmsCarouselTool`, nicht in der Blockauswahl); bearbeitbar sind nur die Alternativtexte.
 - `mediaText`/Text+Bild-Blöcke bieten eine Option „Dezenter Rahmen“. Aktivierte Rahmen werden mit 1px Kontur, maximal 2px Rundung und konsistentem 10px Abstand oben/unten im Admin und Public-Renderer ausgegeben.
 - `mediaText`/Text+Bild-Blöcke unterstützen zusätzlich eine optionale Überschrift sowie getrennte Abstände oberhalb und unterhalb des Blocks. Die optionale Überschrift wird semantisch als H4 gerendert und nutzt in Admin-Vorschau sowie Public-Ausgabe den H4-Maßstab. Ist „Dezenter Rahmen“ aktiv, wird sie als angedocktes Band am oberen Rahmen gerendert.
 - Bildskalierungs-Nachtrag 25.05.2026: Normale Bildblöcke speichern `imageFit` und `maxHeight` über kontrollierte Auswahlwerte; Text+Bild-Blöcke speichern `imageFit`. Erlaubt sind `contain`, `cover`, `fill`, `scale-down` und `none`, Maxhöhen sind auf sichere Presets bis `1000px` begrenzt und werden im Public-Renderer sowie in Admin-/Public-CSS konsistent angewendet.

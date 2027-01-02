@@ -50,6 +50,9 @@ class MailLogService
         array $meta = [],
         string $source = 'system'
     ): void {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return;
+        }
         try {
             $this->db->execute(
                 "INSERT INTO {$this->prefix}mail_log
