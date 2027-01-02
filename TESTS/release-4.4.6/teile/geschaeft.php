@@ -31,7 +31,8 @@ $option = static function (string $name, string $text) use ($pdo): void {
 };
 /** Formular absenden; Antwort des POST und die Meldung der Folgeseite. */
 $act = static function (string $path, array $post, string $after = '') use ($site, $jar): array {
-    $token = LiveSite::csrfToken($site->request($path, $jar)['body'], $after);
+    $form = $site->request($path, $jar)['body'];
+    $token = $after === '' ? LiveSite::pageToken($form) : LiveSite::csrfToken($form, $after);
     $response = $site->request($path, $jar, ['csrf_token' => $token] + $post);
     $page = $response['location'] !== '' ? $site->request((string) (preg_replace('~^https?://[^/]+~', '', $response['location'])), $jar)['body'] : $response['body'];
     preg_match_all('~<div class="alert[^>]*>.*?</div>~s', $page, $alerts);

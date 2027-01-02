@@ -105,6 +105,11 @@ T::run('Audit 4.3.6 UPD-09 (ohne Git): build-release.php --check an einem erzeug
     };
     $build = $tool(['--ref=v' . $v, '--out=' . $out]);
     T::check($build['code'] === 0 && is_file($out . '/365CMS-' . $v . '-update.zip') && is_file($out . '/365CMS-' . $v . '-full.zip'), 'Release aus dem erzeugten Stand gebaut', $build['output']);
+    // Zeit aus Datum und Version, kurz nach Mitternacht: Dateien aus der Zukunft übergeht OPcache.
+    $zip = new ZipArchive();
+    $zip->open($out . '/365CMS-' . $v . '-update.zip');
+    T::same('2026-12-28 00:16:14', date('Y-m-d H:i:s', (int) ($zip->statName('CMS/index.php')['mtime'] ?? 0)), 'Zeit der Einträge kurz nach Mitternacht');
+    $zip->close();
     // 4.4.3 (V50-54): Prüfsummenliste in beiden Paketen, vollständig, ohne sich selbst.
     $lists = [];
     foreach (['update' => 'CMS/', 'full' => '365CMS-' . $v . '/CMS/'] as $kind => $prefix) {

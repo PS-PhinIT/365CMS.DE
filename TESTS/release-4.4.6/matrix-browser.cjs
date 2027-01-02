@@ -12,12 +12,14 @@ const [, , base, user, password] = process.argv;
     await Promise.all([page.waitForNavigation(), page.click('button[type="submit"]')]);
     await page.goto(base + '/admin/roles');
     await page.locator('[data-matrix-row="editor"][data-matrix-column="posts.view"]').evaluate((cell) => { cell.checked = false; });
-    const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().includes('/admin/roles'));
+    // Auf die Antwort warten: Wer vorher schließt, bricht das Speichern ab.
+    const answered = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes('/admin/roles'));
     await page.evaluate(() => {
         const form = document.querySelector('form[data-cms-matrix]');
         form.requestSubmit(form.querySelector('button[type="submit"]:not([name])'));
     });
-    const body = new URLSearchParams((await sent).postData());
+    const response = await answered;
+    const body = new URLSearchParams(response.request().postData());
     await page.waitForLoadState();
     await browser.close();
     console.log(JSON.stringify({ changes: body.get('matrix_changes'), cells: Array.from(body.keys()).filter((key) => key.startsWith('permissions[')).length }));

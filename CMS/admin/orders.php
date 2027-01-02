@@ -180,6 +180,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['users'])) {
     exit;
 }
 
+$ordersListState = null;
 $sectionPageConfig = [
     'route_path' => '/admin/orders',
     'view_file' => __DIR__ . '/views/subscriptions/orders.php',
@@ -192,12 +193,12 @@ $sectionPageConfig = [
     'access_checker' => static fn (): bool => Auth::instance()->isAdmin()
         && Auth::instance()->hasCapability(CMS_ADMIN_ORDERS_CAPABILITY)
         && CoreModuleService::getInstance()->isAdminPageEnabled('orders'),
-    'request_context_resolver' => static function (OrdersModule $module): array {
+    'request_context_resolver' => static function (OrdersModule $module) use (&$ordersListState): array {
         // Ältere Bezeichnungen in der Adresse (confirmed, completed) gelten als „bezahlt“.
         if (is_string($_GET['status'] ?? null)) {
             $_GET['status'] = cms_admin_orders_normalize_status_filter($_GET['status']);
         }
-        $listState = \CMS\Services\AdminLists\ListStateResolver::fromRequest('orders');
+        $listState = $ordersListState = \CMS\Services\AdminLists\ListStateResolver::fromRequest('orders');
         $statusFilter = $listState->filter('status');
 
         return [
@@ -212,10 +213,9 @@ $sectionPageConfig = [
             )->toArray() + ['list_state' => $listState],
         ];
     },
-    'redirect_path_resolver' => static function (OrdersModule $module, string $section): string {
-        $statusFilter = cms_admin_orders_normalize_status_filter($section);
-
-        return cms_admin_orders_build_redirect_path($statusFilter);
+    // Stand der Liste aus der Adresse; ohne Angaben öffnet der Rücksprung wieder die Startansicht (4.5.4).
+    'redirect_path_resolver' => static function () use (&$ordersListState): string {
+        return $_GET === [] ? '/admin/orders' : $ordersListState->url();
     },
     'post_handler' => static function (OrdersModule $module, string $section, array $post): array {
         $action = cms_admin_orders_normalize_action($post['action'] ?? '');

@@ -177,6 +177,12 @@ final class LiveSite
         return preg_match('/name="csrf_token" value="([^"]+)"/', $html, $m) === 1 ? html_entity_decode($m[1]) : '';
     }
 
+    /** Token der Aktionen einer Verwaltungsseite; die Leiste „Ansichten“ über einer Liste (4.5.4) hat ein eigenes und steht davor. */
+    public static function pageToken(string $html): string
+    {
+        return self::csrfToken((string) preg_replace('~<form method="post" action="/admin/list-views".*?</form>~s', '', $html));
+    }
+
     /** Anmeldung über `/cms-login`; Cookie-Datei oder null. */
     public function login(string $user, string $password): ?string
     {

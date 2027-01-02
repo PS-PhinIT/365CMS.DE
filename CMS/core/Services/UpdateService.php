@@ -1520,6 +1520,7 @@ class UpdateService
             } finally {
                 $zip->close();
             }
+            $this->clampFutureTimes($extractRoot);
 
             $installSource = $this->resolveSafeStagedDirectory($stagingRoot, $this->detectExtractedInstallRoot($extractRoot));
             if ($installSource === '') {
@@ -2242,6 +2243,20 @@ class UpdateService
         }
 
         return $hasEntries;
+    }
+
+    /**
+     * Zeiten aus dem Archiv, die in der Zukunft liegen, auf jetzt setzen (4.5.4): Das Archiv nennt Ortszeit ohne Zone. OPcache übergeht
+     * Dateien aus der Zukunft, und jeder Aufruf übersetzte den ganzen Core neu, bis ihre Zeit erreicht ist.
+     */
+    private function clampFutureTimes(string $root): void
+    {
+        $now = time();
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->isFile() && !$file->isLink() && $file->getMTime() > $now) {
+                @touch($file->getPathname(), $now);
+            }
+        }
     }
 
     /**

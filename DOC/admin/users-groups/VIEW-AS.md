@@ -44,12 +44,12 @@ Oben auf jeder Seite steht ein Balken mit dem Namen, der Restzeit, der Uhrzeit d
 
 | Offen | Gesperrt |
 |---|---|
-| Startseite, Seiten, Beiträge, Archive, Suche, Downloads-Übersicht, Glossar, Community | Verwaltung, `update.php`, Schnittstellen, Vorschaulinks |
+| Startseite, Seiten, Beiträge, Archive, Suche, Übersicht und Einzelseiten der Downloads, Glossar, Community | Verwaltung, `update.php`, Schnittstellen, Vorschaulinks |
 | Im Mitgliederbereich: Dashboard, Favoriten, Abo | Nachrichten, Profil, Sicherheit, Benachrichtigungen, Datenschutz, Rechnungen, Dateien |
 | Kacheln und Seiten von Plugins, die sich als sicher gemeldet haben | alle übrigen Seiten und Kacheln von Plugins |
 | | alle Formulare, das Herunterladen von Dateien, die Upload-Seite |
 
-Gesperrte Seiten sagen das und führen zur Startseite oder in den Mitgliederbereich. Der Aufruf zählt weder in der Statistik noch in Zählern von Beiträgen und Downloads.
+Gesperrte Seiten sagen das und führen zur Startseite oder in den Mitgliederbereich. Der Aufruf zählt weder in der Statistik noch in Zählern von Beiträgen und Downloads. Matomo, Google und Meta laden in der Ansicht nicht.
 
 Die Ansicht endet mit dem Knopf, nach 15 Minuten, beim Abmelden oder wenn du eine andere Ansicht startest. Danach bist du wieder mit deinem Konto unterwegs und siehst einmal eine Meldung dazu.
 

@@ -162,6 +162,8 @@ if (!LiveSite::configured()) {
 }
 
 $site = LiveSite::start('a450en');
+// Tage zählen in der Zeitzone der Website; in UTC gerechnet scheiterte der Tageswechsel zwischen 23 und 24 Uhr.
+date_default_timezone_set(trim($site->runPhp('CMS\Bootstrap::instance(); echo date_default_timezone_get();')));
 $pdo = $site->pdo();
 
 /** Plugins und Themes als eigene Kopien, damit ihre Dateien unter dem Ordner der Installation liegen. */

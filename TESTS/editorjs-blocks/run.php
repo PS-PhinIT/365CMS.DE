@@ -715,4 +715,36 @@ T::run('Aufbereitete Texte werden gemerkt (A45-0-Z5-02)', static function (): vo
     T::same(['blocks' => []], $normalize(''), 'leerer Text');
 });
 
+T::run('HTML-Altinhalt: Bilder in Absätzen bleiben sichtbar', static function (): void {
+    $render = static fn (string $html): string => \CMS\Services\EditorJsRenderer::getInstance()->render(\CMS\Services\EditorJs\EditorJsContentNormalizer::normalize($html));
+    $img = static fn (string $name): string => '<img src="/uploads/' . $name . '.jpg" loading="lazy" decoding="async">';
+    foreach ([
+        'allein' => ['<p><img src="/uploads/a.jpg"></p>', "<p>{$img('a')}</p>"],
+        'mit Text' => ['<p class="x">Vor <img src="/uploads/a.jpg"> und <em>danach</em></p>', "<p>Vor {$img('a')} und <em>danach</em></p>"],
+        'im Link' => ['<p><a href="/ziel"><img src="/uploads/a.jpg"></a> Text</p>', "<p><a href=\"/ziel\">{$img('a')}</a> Text</p>"],
+        'mehrere' => ['<p><img src="/uploads/a.jpg"><br>Mitte <img src="/uploads/b.jpg"></p>', "<p>{$img('a')}<br>Mitte {$img('b')}</p>"],
+        'gefiltert' => ['<p><script>x()</script><img src="/uploads/a.jpg" onerror="x()" style="color:red"></p>', "<p>{$img('a')}</p>"],
+        'WordPress' => ['<!-- wp:paragraph --><p>Vor <img src="/uploads/a.jpg"></p><!-- /wp:paragraph -->', "<p>Vor {$img('a')}</p>"],
+    ] as $name => [$html, $expected]) {
+        $output = $render('<h2>Davor</h2>' . $html . '<p>Zuletzt</p>');
+        T::check(preg_match('~Davor.*' . preg_quote($expected, '~') . '.*Zuletzt~s', $output) === 1, $name, $output);
+    }
+    T::same($render('<p>Nur Text</p>'), $render('<p>Nur Text<img src="javascript:x()"></p>'), 'unzulässige Adresse: Absatz wie ohne Bild');
+});
+
+T::run('Große HTML-Altinhalte: Die Zeit wächst mit der Länge', static function (): void {
+    $seconds = static function (int $times): float {
+        $html = str_repeat('<h2>A</h2><p>B</p><ul><li>c</li></ul>', $times);
+        $before = getrusage();
+        \CMS\Services\EditorJs\EditorJsContentNormalizer::normalize($html);
+        $after = getrusage();
+
+        return $after['ru_utime.tv_sec'] - $before['ru_utime.tv_sec'] + ($after['ru_utime.tv_usec'] - $before['ru_utime.tv_usec']) / 1e6;
+    };
+    $seconds(100);
+    $small = $seconds(2500);
+    $large = $seconds(10000);
+    T::check($large < 8 * max($small, 0.05), 'vierfache Länge, höchstens achtfache Rechenzeit', sprintf('%.2f s und %.2f s', $small, $large));
+});
+
 T::finish();

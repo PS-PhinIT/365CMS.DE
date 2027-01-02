@@ -89,6 +89,13 @@ T::run('T454-10: Ohne Ansicht Spalten und Reihenfolge wie 4.5.3', static functio
     T::check(in_array('Autor', $koepfe($lade('admin', '/admin/pages?cols=author')), true), 'Seiten: gewählt erscheint sie trotzdem');
 });
 
+T::run('Hinter der letzten Seite steht die letzte', static function () use ($lade, $nummern): void {
+    foreach (LISTEN as $liste => [$adresse]) {
+        $seiten = array_map(static fn (string $seite): array => $nummern($lade('admin', $adresse . (str_contains($adresse, '?') ? '&' : '?') . 'page=' . $seite)), [$liste === 'users' ? '5' : '3', '99999', '99999999999999999999']);
+        T::check($seiten[0] !== [] && $seiten[0] === $seiten[1] && $seiten[0] === $seiten[2], "{$liste}: gleiche Zeilen", json_encode($seiten));
+    }
+});
+
 T::run('Sortieren über Kopf und Auswahl', static function () use ($lade, $nummern, $tabelle, $druecke, $text, $pdo): void {
     $seite = $lade('admin', '/admin/posts?status=draft');
     $link = $tabelle($seite)->querySelector('th a');
@@ -281,6 +288,28 @@ T::run('T454-15: Neben einer Startansicht bleibt die Liste ohne Ansicht erreichb
     $seite = $lade('admin', '/admin/posts');
     $felder = ['csrf_token' => (string) $seite->querySelector('#bulkFormPosts input[name="csrf_token"]')?->getAttribute('value'), 'action' => 'bulk', 'bulk_action' => 'draft', 'list_status' => 'draft', 'ids' => [$nummern($seite)[0]], 'list_query' => (string) $seite->querySelector('#bulkFormPosts input[name="list_query"]')?->getAttribute('value')];
     T::same('Start', $ansicht($pfad($site->request('/admin/posts', $jar('admin'), $felder)))[1], 'nach einer Aktion steht sie wieder da');
+
+    // Bestellungen: Ansicht und Filter bleiben nach einer Aktion, auch wenn die Startansicht einen anderen Status zeigt.
+    $druecke('admin', $lade('admin', '/admin/orders?status=paid&sort=amount'), $knopf('save'), ['name' => 'Bezahlt']);
+    $start = $neueste();
+    $druecke('admin', $lade('admin', '/admin/orders?views=manage'), $knopf('default', $start));
+    $stand = static fn (\Dom\HTMLDocument $seite): array => [trim((string) $seite->querySelector('.card .d-flex > a.btn-sm.btn-primary')?->textContent), $seite->querySelector('.list-views__list a[aria-current]')?->textContent];
+    T::same(['Bezahlt', 'Bezahlt'], $stand($lade('admin', '/admin/orders')), 'Bestellungen: Startansicht mit Filter');
+    foreach (['Statuswechsel' => 'input[value="update_status"]', 'Mehrfachauswahl' => '[data-bulk] input[name="action"]'] as $was => $auswahl) {
+        foreach (['', "?view={$start}&status=pending", '?view=0&status=pending'] as $abfrage) {
+            $seite = $lade('admin', "/admin/orders{$abfrage}");
+            $form = $seite->querySelector($auswahl)?->closest('form');
+            if ($form === null && $abfrage === '') {
+                continue; // Bezahlte Bestellungen lassen sich nicht gesammelt ändern.
+            }
+            $felder = ['ids' => ['0']];
+            foreach ($form?->querySelectorAll('input[type="hidden"]') ?? [] as $feld) {
+                $felder[$feld->getAttribute('name')] = (string) $feld->getAttribute('value');
+            }
+            $ziel = $pfad($site->request($form?->getAttribute('action') ?: "/admin/orders{$abfrage}", $jar('admin'), $felder));
+            T::same($stand($seite), $stand($lade('admin', $ziel)), "Bestellungen, {$was} bei „{$abfrage}“: gleicher Filter und gleiche Ansicht ({$ziel})");
+        }
+    }
     $pdo->exec('DELETE FROM cms_admin_list_views');
     $pdo->exec("DELETE FROM cms_user_meta WHERE meta_key = 'admin_list_prefs'");
 });
@@ -314,6 +343,16 @@ T::run('T454-16 und T454-17: Papierkorb und Mehrfachauswahl mit Ansicht', static
     $pdo->exec('UPDATE cms_content_entries SET trashed_at = ' . $pdo->quote('2026-02-05 08:00:00') . " WHERE id = {$eintraege[0]}");
     T::same([$eintraege[1], $eintraege[0]], $nummern($lade('admin', '/admin/content-entries?type=notiz&status=trash&sort=title')), 'Einträge: Papierkorb nach dem Löschen');
     $pdo->exec('DELETE FROM cms_admin_list_views');
+});
+
+T::run('Eigene Vorgaben in Selbstauskunft und Löschung', static function () use ($site, $jar, $lade, $druecke, $knopf, $php, $pdo): void {
+    $konto = $site->createUser('vorgaben', KENNWORT, 'admin');
+    $site->request('/admin/data-requests', $jar('admin')); // legt die Tabelle der Anträge an
+    $druecke('vorgaben', $lade('vorgaben', '/admin/posts'), $knopf('columns'), ['cols' => ['status'], 'remember' => '1']);
+    $auskunft = $php('admin', "return CMS\\Services\\MemberService::getInstance()->exportCoreUserData({$konto})['meta']['admin_list_prefs'] ?? null;");
+    T::same(['posts' => ['columns' => ['status']]], json_decode((string) $auskunft, true), 'Auskunft nennt die gemerkten Spalten');
+    $php('admin', "return CMS\\Services\\UserService::getInstance()->deleteUser({$konto}, true) === true;");
+    T::same([0, 0], [(int) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE id = {$konto}")->fetchColumn(), (int) $pdo->query("SELECT COUNT(*) FROM cms_user_meta WHERE user_id = {$konto}")->fetchColumn()], 'mit dem Konto gelöscht');
 });
 
 T::run('T454-18: Vor dem Datenbank-Update', static function () use ($site, $jar, $lade, $pdo, $koepfe): void {

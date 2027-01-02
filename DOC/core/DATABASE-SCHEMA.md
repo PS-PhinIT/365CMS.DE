@@ -342,7 +342,7 @@ Eigenschaften aller Community-Tabellen: InnoDB, `utf8mb4_unicode_ci`, keine Frem
 
 Mit dem Präfix `cms_` tragen elf ältere Fremdschlüssel feste Namen (`fk_…`), alle übrigen vergibt der Server. Seit 4.5.3 gilt das bei einem anderen Präfix für alle, damit sich zwei neue Installationen eine Datenbank teilen können. Vorhandene Tabellen behalten ihre Namen.
 
-Nur die folgenden 22 Beziehungen sind als Fremdschlüssel angelegt. Alle anderen Bezüge, darunter sämtliche Tabellen aus v26 und v27, sichern die Dienste. Wer Zeilen aus solchen Tabellen löscht, entfernt abhängige Zeilen selbst; die DSGVO-Löschung (`dsgvo_delete_data`) tut das für personenbezogene Daten.
+Nur die folgenden 32 Beziehungen sind als Fremdschlüssel angelegt. Alle anderen Bezüge, darunter sämtliche Tabellen aus v26 und v27, sichern die Dienste. Wer Zeilen aus solchen Tabellen löscht, entfernt abhängige Zeilen selbst; die DSGVO-Löschung (`dsgvo_delete_data`) tut das für personenbezogene Daten.
 
 | Tabelle.Spalte | verweist auf | beim Löschen |
 |---|---|---|

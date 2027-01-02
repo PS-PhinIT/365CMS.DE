@@ -100,3 +100,20 @@ T::run('Öffentliche Seite: weder in einen Speicher noch daraus', static functio
     $danach = $a->site->request('/spurenseite');
     T::check($danach['status'] === 200 && !str_contains($danach['body'], 'Erika') && !str_contains($danach['body'], 'Ansicht beenden'), 'Gäste sehen nichts aus der Ansicht');
 });
+
+T::run('Besuchsstatistik: In der Ansicht lädt kein Anbieter, auch nicht mit Einwilligung', static function () use ($a): void {
+    foreach (['seo_analytics_matomo_enabled' => '1', 'seo_analytics_matomo_url' => 'https://statistik.test/', 'seo_analytics_matomo_site_id' => '1', 'seo_analytics_exclude_admins' => '0'] as $name => $wert) {
+        $a->option($name, $wert);
+    }
+    $laden = static function () use ($a): array {
+        $antwort = $a->holen('/blog');
+
+        return [$antwort['status'], str_contains($antwort['body'], 'id="cms-analytics-config"'), str_contains(implode(' ', $antwort['headers']['content-security-policy'] ?? []), 'statistik.test')];
+    };
+    T::same([200, true, true], $laden(), 'vor der Ansicht ist der Anbieter eingebunden');
+    $a->laufend();
+    T::same([200, false, false], $laden(), 'in der Ansicht weder Skript noch Freigabe');
+    $a->beenden();
+    T::same([200, true, true], $laden(), 'danach wieder wie vorher');
+    $a->option('seo_analytics_matomo_url', '');
+});

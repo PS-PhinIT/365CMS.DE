@@ -23,6 +23,22 @@ T::run('T454-58: Ende über den Knopf, mit neuer Sitzungsnummer und sauberem Reg
     T::same(1, (int) $a->wert("SELECT COUNT(*) FROM cms_audit_log WHERE action = 'view_as_ended' AND metadata LIKE ?", ['%"view_id":' . $id . ',%']), 'Ende im Audit-Log');
 });
 
+T::run('Nachzügler mit der alten Sitzungsnummer melden nicht ab und dürfen nichts', static function () use ($a): void {
+    $a->laufend();
+    $alt = 'Cookie: PHPSESSID=' . $a->sitzungsnummer();
+    $a->beenden();
+    $cookie = static fn (array $antwort): bool => str_contains(implode("\n", $antwort['headers']['set-cookie'] ?? []), 'PHPSESSID=');
+    foreach ([['/media-file?path=x.png', null, []], ['/uploads/fehlt.png', null, ['Sec-Fetch-Dest: image']], ['/admin/admin-ui', ['action' => 'renew_tokens'], ['Sec-Fetch-Dest: empty']],
+        ['/admin/users', null, ['X-Requested-With: XMLHttpRequest']], ['/member/messages', null, ['Sec-Fetch-Dest: empty']]] as [$weg, $felder, $kopf]) {
+        $antwort = $a->site->request($weg, null, $felder, [$alt, ...$kopf]);
+        T::same([false, true], [$cookie($antwort), in_array($antwort['status'], [302, 404], true)], "{$weg}: kein neues Cookie, kein Zugriff");
+    }
+    foreach (['/admin/users', '/cms-login'] as $weg) {
+        T::check($cookie($a->site->request($weg, null, null, [$alt, 'Sec-Fetch-Dest: document'])), "{$weg} als Seite: neue Sitzung wie bisher");
+    }
+    T::same(200, $a->holen('/admin/users')['status'], 'Admin bleibt angemeldet');
+});
+
 T::run('T454-59: Nach 15 Minuten ist Schluss, und ein altes Formular löst nichts aus', static function () use ($a): void {
     // Fremde Uhr: Ablauf in der Sitzung und in der Datenbank zurückstellen.
     $ablaufen = static function () use ($a): void {

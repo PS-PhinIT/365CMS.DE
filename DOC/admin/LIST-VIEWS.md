@@ -10,7 +10,7 @@ Plugins add columns with the filter `cms_admin_list_columns`.
 
 Über der Liste stehen drei Menüs: *Ansichten*, *Sortierung* und *Spalten*. Alles geht mit der Tastatur und ohne JavaScript.
 
-- **Sortieren:** im Menü *Sortierung* oder über den Tabellenkopf. Ein zweiter Klick dreht die Richtung um. Der Papierkorb zeigt immer das zuletzt Gelöschte zuerst.
+- **Sortieren:** im Menü *Sortierung* oder über den Tabellenkopf. Ein zweiter Klick dreht die Richtung um. Der Papierkorb zeigt immer das zuletzt Gelöschte zuerst, nur Kommentare bleiben nach Datum sortiert.
 - **Spalten und Seitengröße:** im Menü *Spalten* wählen und *Anwenden*. Mit *Für mich merken* gilt die Auswahl bei jedem Aufruf der Liste, *Standard* stellt alles zurück.
 - **Ansicht speichern:** Liste einstellen, im Menü *Ansichten* einen Namen eingeben und *Speichern*.
 - **Ansicht ändern:** Ansicht öffnen, Filter oder Spalten ändern. Die Liste trägt dann den Hinweis *Geändert*; du kannst die Änderungen speichern oder zurücksetzen.

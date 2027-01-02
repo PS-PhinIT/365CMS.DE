@@ -50,7 +50,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | Area / Bereich | Files / Dateien |
 |---|---:|
 | `CMS/admin/` | 531 |
-| `CMS/assets/` | 2868 (mostly bundled libraries; 88 of them generated `.min` files and the admin icon subset) |
+| `CMS/assets/` | 2873 (mostly bundled libraries; 88 of them generated `.min` files and the admin icon subset) |
 | `CMS/core/` | 884 |
 | `CMS/themes/` | 39 |
 | `CMS/member/` | 18 |

@@ -217,10 +217,27 @@ T::run('T454-29 Grenzen', static function () use ($check, $json, $picture, $text
     T::check(mb_strlen($check($json([$head(str_repeat('ä', 400), 1)]))->findings[0]->excerpt) <= 190, 'Auszug passt in die Spalte');
 });
 
+T::run('S452-07 Der Prüfer ruft keine Adresse ab', static function () use ($check, $json, $picture, $text, $block): void {
+    $server = stream_socket_server('tcp://127.0.0.1:0');
+    stream_set_blocking($server, false);
+    $ziel = 'http://' . stream_socket_get_name($server, false);
+    $check($json([
+        $text('<a href="' . $ziel . '/a">hier</a>'), $picture($ziel . '/b.jpg'), $block('carousel', [['url' => $ziel . '/c.jpg', 'caption' => '']]),
+        $block('embed', ['service' => 'youtube', 'source' => $ziel . '/d', 'embed' => $ziel . '/e', 'caption' => '']),
+        $block('raw', ['html' => '<img src="' . $ziel . '/f.jpg"><iframe src="' . $ziel . '/g"></iframe><video src="' . $ziel . '/h.mp4"></video>']),
+    ]));
+    $check('<p><a href="' . $ziel . '/i"><img src="' . $ziel . '/j.jpg"></a></p>');
+    $lesen = [$server];
+    $keine = null;
+    T::same(0, stream_select($lesen, $keine, $keine, 0, 200000), 'keine Verbindung zu Bild, Link, Einbettung oder Video');
+    fclose($server);
+});
+
 T::run('Bilder für die SEO-Auswertung', static function () use ($json, $picture, $text, $block): void {
     $images = static fn (string $content): array => array_values((new AccessibilityChecker())->images($content));
     T::same([3, 2], $images($json([$text('Text'), $picture('/uploads/a.jpg'), $picture('/uploads/b.jpg', 'Ein Sofa'), $block('raw', ['html' => '<img src="/uploads/c.jpg">'])])), 'Blöcke');
     T::same([2, 1], $images('<p><img src="/uploads/a.jpg" alt="Sofa"><img src="/uploads/b.jpg"></p>'), 'HTML');
+    T::same([2, 1], $images('<h2>Sofas</h2><p>Text <img src="/uploads/a.jpg" alt="Sofa"></p><p><img src="/uploads/b.jpg"></p>'), 'HTML mit anderem Inhalt daneben');
     T::same([1, 0], $images($json([$block('raw', ['html' => '<a href="/a"><img src="/uploads/b.jpg"> Unser Sofa</a>'])])), 'Bild neben Linktext fehlt kein Text');
     T::same([0, 0], $images($json([$text('Nur Text')])), 'ohne Bild');
     T::same([0, 0], $images(''), 'leer');
