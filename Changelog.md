@@ -28,6 +28,7 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 - Seiten mit einem Termin in der Zukunft erscheinen erst dann, auch in Suche, Sitemap, Tabellen und als zugeordnete Rechtstexte. Seitenliste und Redaktionskalender zeigen sie als geplant.
 - Veröffentlichst du einen Seitenentwurf, erscheint die Seite sofort, auch wenn noch ein künftiger Termin eingetragen war.
 - Geplante Inhalte erscheinen zum Termin sofort in Übersichten und Sitemap, ohne auf den Cron zu warten.
+- Beiträge im Papierkorb öffnen sich auf der Website auch für Administratoren nicht mehr, wie es bei Seiten schon war. In der Verwaltung bleiben sie erreichbar.
 - Downloads für Mitglieder folgen jetzt derselben Karenz wie die Limits: Schlägt eine Abbuchung fehl, bleiben sie bis zum Ende der Karenz offen.
 - Ein Paket lässt sich nicht löschen, solange ein Download oder eine Zugriffsregel es verlangt, eine Gruppe nicht, solange eine Regel sie nennt. Die Meldung nennt die Stellen.
 - Beim Verschieben und Löschen einer Kategorie siehst du, welche Rollen und wie viele Inhalte das betrifft.
