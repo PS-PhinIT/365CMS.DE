@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Szenarien für den KoSIT-Prüfer. abnahme.php legt Schema und Regeln unter den hier genannten Namen ab.
+  Es ist nicht die Prüfkonfiguration der KoSIT: Die liegt nur auf GitHub. Regeln und Reihenfolge sind dieselben (CII-Schema, CEN, XRechnung).
+-->
+<scenarios xmlns="http://www.xoev.de/de/validator/framework/1/scenarios" frameworkVersion="1.0.0">
+    <name>365CMS E-Rechnung</name>
+    <date>2027-01-02</date>
+    <description><p>XRechnung und ZUGFeRD im Profil EN 16931, beide in der Syntax CII.</p></description>
+    <scenario>
+        <name>XRechnung 3.0 (CII)</name>
+        <description><p>CII-Schema, Regeln der EN 16931, Regeln der XRechnung.</p></description>
+        <namespace prefix="rsm">urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100</namespace>
+        <namespace prefix="ram">urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100</namespace>
+        <namespace prefix="svrl">http://purl.oclc.org/dsdl/svrl</namespace>
+        <namespace prefix="in">http://www.xoev.de/de/validator/framework/1/createreportinput</namespace>
+        <match>/rsm:CrossIndustryInvoice[rsm:ExchangedDocumentContext/ram:GuidelineSpecifiedDocumentContextParameter/ram:ID = 'urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0']</match>
+        <validateWithXmlSchema><resource><name>CII D16B</name><location>d16b/data/standard/CrossIndustryInvoice_100pD16B.xsd</location></resource></validateWithXmlSchema>
+        <validateWithSchematron><resource><name>EN 16931</name><location>en16931.xslt</location></resource></validateWithSchematron>
+        <validateWithSchematron><resource><name>XRechnung</name><location>xrechnung.xslt</location></resource></validateWithSchematron>
+        <createReport><resource><name>Bericht</name><location>report.xsl</location></resource></createReport>
+        <acceptMatch>count(//in:xmlSyntaxError) = 0 and count(//svrl:failed-assert[not(@flag = ('warning', 'information'))]) = 0</acceptMatch>
+    </scenario>
+    <scenario>
+        <name>ZUGFeRD, Profil EN 16931 (CII)</name>
+        <description><p>CII-Schema, Regeln der EN 16931, Regeln von ZUGFeRD.</p></description>
+        <namespace prefix="rsm">urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100</namespace>
+        <namespace prefix="ram">urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100</namespace>
+        <namespace prefix="svrl">http://purl.oclc.org/dsdl/svrl</namespace>
+        <namespace prefix="in">http://www.xoev.de/de/validator/framework/1/createreportinput</namespace>
+        <match>/rsm:CrossIndustryInvoice[rsm:ExchangedDocumentContext/ram:GuidelineSpecifiedDocumentContextParameter/ram:ID = 'urn:cen.eu:en16931:2017']</match>
+        <validateWithXmlSchema><resource><name>CII D16B</name><location>d16b/data/standard/CrossIndustryInvoice_100pD16B.xsd</location></resource></validateWithXmlSchema>
+        <validateWithSchematron><resource><name>EN 16931</name><location>en16931.xslt</location></resource></validateWithSchematron>
+        <validateWithSchematron><resource><name>ZUGFeRD</name><location>zugferd.xslt</location></resource></validateWithSchematron>
+        <createReport><resource><name>Bericht</name><location>report.xsl</location></resource></createReport>
+        <acceptMatch>count(//in:xmlSyntaxError) = 0 and count(//svrl:failed-assert[not(@flag = ('warning', 'information'))]) = 0</acceptMatch>
+    </scenario>
+    <noScenarioReport><resource><name>Bericht</name><location>report.xsl</location></resource></noScenarioReport>
+</scenarios>

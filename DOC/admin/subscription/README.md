@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Aboverwaltung
 
-> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
 
 ## English (summary)
 
@@ -13,7 +13,7 @@ This folder documents the admin area **Subscriptions** (*Aboverwaltung*): packag
 | Pakete & Abo-Einstellungen | `/admin/packages` | `subscription_admin_packages` | [PACKAGES.md](PACKAGES.md) |
 | Bestellungen & Zuweisung | `/admin/orders` | `subscription_admin_orders` | [ORDERS.md](ORDERS.md) |
 | Zahlungen (Stripe, Mollie) | `/admin/payments` | `subscription_admin_orders`, Recht `payments.manage` | [PAYMENTS.md](PAYMENTS.md) |
-| Rechnungen | `/admin/invoices` | `subscription_admin_orders`, Recht `invoices.view` (lesend), Schreibaktionen `invoices.manage`, Einstellungen `manage_settings` | [INVOICES.md](INVOICES.md) |
+| Rechnungen | `/admin/invoices` | `subscription_admin_orders`, Recht `invoices.view` (lesend), Schreibaktionen `invoices.manage`, Einstellungen `manage_settings` | [INVOICES.md](INVOICES.md), [E-INVOICES.md](E-INVOICES.md) |
 | Einstellungen | `/admin/subscription-settings` | `subscription_admin_settings` | [SUBSCRIPTION-SYSTEM.md](SUBSCRIPTION-SYSTEM.md) |
 
 Die Gruppe erscheint nur, wenn das Core-Modul `subscriptions` aktiv ist (`/admin/modules`).

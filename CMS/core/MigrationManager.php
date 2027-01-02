@@ -40,7 +40,7 @@ class MigrationManager
      * Aktuelle Schema-Version – erhöhen wenn neue Migrations hinzukommen.
      * Wird in cms_settings (option_name = 'db_schema_version') gespeichert.
      */
-    public const SCHEMA_VERSION = 'v35'; // Release 4.5.4, Listenansichten, Prüfer für Barrierefreiheit, Als Benutzer ansehen (siehe SchemaManager::SCHEMA_VERSION)
+    public const SCHEMA_VERSION = 'v36'; // Release 4.6.0, Spalten der E-Rechnung an invoices (siehe SchemaManager::SCHEMA_VERSION)
 
     /** Option mit den Fehlern des letzten Migrationslaufs (JSON), siehe failures(). */
     public const FAILURES_OPTION = 'db_migration_failures';
@@ -605,6 +605,19 @@ class MigrationManager
         } catch (\Throwable $e) {
             error_log('MigrationManager: schema_v35: ' . $e->getMessage());
             $this->failures[] = 'schema_v35: ' . mb_substr($e->getMessage(), 0, 300);
+        }
+
+        // v36 (4.6.0): Format, Regelstand und XML-Datei der E-Rechnung an invoices, dazu der Index der Rechnungsliste.
+        try {
+            foreach (\CMS\Services\Schema\SchemaV36::migrate($this->db, $explicit) as $element => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log('MigrationManager: schema_v36 ' . $element . ': ' . substr($outcome, 8));
+                    $this->failures[] = 'schema_v36 ' . $element . ': ' . substr($outcome, 8);
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('MigrationManager: schema_v36: ' . $e->getMessage());
+            $this->failures[] = 'schema_v36: ' . mb_substr($e->getMessage(), 0, 300);
         }
 
         // Version persistieren. Sie wird auch nach einem gescheiterten Schritt geschrieben, sonst liefe der ganze Durchlauf

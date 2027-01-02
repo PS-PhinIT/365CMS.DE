@@ -1,6 +1,6 @@
 # 365CMS: Admin: Löschfristen
 
-> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
 
 ## English (summary)
 
@@ -46,7 +46,7 @@ where the data lives; comment IP retention is configured on this page.
 | Webhook-Zustellprotokoll | `webhooks.deliveries` | 30 Tage | Löschen (zugestellte, aufgegebene und seit 4.3.4 nach 30 Tagen noch offene Zustellungen; offene werden dabei zuerst aufgegeben) | fest |
 | Nutzung der API-Integrationen (4.4.0) | `api.usage` | 365 Tage | Löschen (Anfragen je Integration und Tag, ohne IP-Adressen) | fest |
 | Newsletter: unbestätigte Anmeldungen | `newsletter.pending` | 14 Tage | Löschen | Newsletter → Einstellungen |
-| Rechnungen | `invoices.archive` | keine automatische Löschung (10 Jahre Aufbewahrung, § 147 AO, § 14b UStG) | DSGVO-Löschungen setzen einen Sperrvermerk | nur Anzeige |
+| Rechnungen | `invoices.archive` | keine automatische Löschung (8 Jahre Aufbewahrung, § 147 AO, § 14b UStG) | DSGVO-Löschungen setzen einen Sperrvermerk | nur Anzeige |
 | Nie bezahlte Bestellungen (4.4.6) | `orders.unpaid` | aus; mindestens 14 Tage | Löschen: storniert, fehlgeschlagen oder als Online-Zahlung abgebrochen, ohne Zahlung und ohne Rechnung; offene Käufe auf Rechnung bleiben | *Abos → Pakete* |
 | Community: IP-Kennung | `community.ip_hash` | `ip_hash_days`, Standard 30 | Anonymisieren (`ip_hash = NULL`) | Community-Verwaltung → Einstellungen |
 | Community: Lesestatus | `community.read_states` | 180 Tage | Löschen | Community |

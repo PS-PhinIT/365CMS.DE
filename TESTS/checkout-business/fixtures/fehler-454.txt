@@ -1,0 +1,131 @@
+<div class="checkout-container cms-s-cfd3231e204c">
+    
+        
+    <h1 class="cms-s-c55cbff35633">Bestellung abschließen</h1>
+    
+            <div class="alert alert-danger cms-s-b4001abc1b40" role="alert">
+            Bitte füllen Sie alle Pflichtfelder aus (*).        </div>
+    
+    <div class="checkout-grid cms-s-f819741c6ac2">
+        
+        <!-- Left: Form -->
+        <div class="checkout-form-section">
+            <div class="card cms-s-29621feebfe2">
+                <h3 class="cms-s-442ce41ea8ff">Rechnungsdaten</h3>
+                
+                                    <div class="alert alert-info cms-s-4147b64a7787">
+                        <a href="/login?redirect=%2Forders.php%3Fplan%3D1" class="cms-s-e10ddd56fd79">Melden Sie sich an</a>, um Ihre gespeicherten Daten zu verwenden.
+                    </div>
+                
+                <form method="post" action="">
+                    <input type="hidden" name="csrf_token" value="TOKEN">
+                    
+                    <div class="form-row cms-s-9a00fce7d759">
+                        <div class="form-group">
+                            <label for="checkout-first-name" class="cms-s-54d187f178e7">Vorname</label>
+                            <input id="checkout-first-name" autocomplete="given-name" type="text" name="first_name" class="form-control cms-s-a5233e612f85" value="Erika">
+                        </div>
+                        <div class="form-group">
+                            <label for="checkout-last-name" class="cms-s-54d187f178e7">Nachname *</label>
+                            <input id="checkout-last-name" autocomplete="family-name" type="text" name="last_name" class="form-control cms-s-a5233e612f85" required value="Muster">
+                        </div>
+                    </div>
+
+                    <div class="form-group cms-s-695de9d0bd07">
+                        <label for="checkout-company" class="cms-s-54d187f178e7">Firma</label>
+                        <input id="checkout-company" autocomplete="organization" type="text" name="company" class="form-control cms-s-a5233e612f85" value="Muster &amp; Söhne">
+                    </div>
+
+                    <div class="form-group cms-s-695de9d0bd07">
+                        <label for="checkout-address" class="cms-s-54d187f178e7">Adresse *</label>
+                        <input id="checkout-address" autocomplete="street-address" type="text" name="address" class="form-control cms-s-a5233e612f85" required value="Hauptstraße 1">
+                    </div>
+
+                    <div class="form-row cms-s-d7384ac6d2b4">
+                        <div class="form-group">
+                            <label for="checkout-zip" class="cms-s-54d187f178e7">PLZ *</label>
+                            <input id="checkout-zip" autocomplete="postal-code" type="text" name="zip" class="form-control cms-s-a5233e612f85" required value="">
+                        </div>
+                        <div class="form-group">
+                            <label for="checkout-city" class="cms-s-54d187f178e7">Stadt *</label>
+                            <input id="checkout-city" autocomplete="address-level2" type="text" name="city" class="form-control cms-s-a5233e612f85" required value="Musterstadt">
+                        </div>
+                    </div>
+
+                    <div class="form-group cms-s-695de9d0bd07">
+                        <label for="checkout-country" class="cms-s-54d187f178e7">Land</label>
+                        <select id="checkout-country" autocomplete="country" name="country" class="form-control cms-s-a5233e612f85">
+                                                            <option value="DE" selected>Deutschland</option>
+                                                            <option value="AT" >Österreich</option>
+                                                            <option value="CH" >Schweiz</option>
+                                                    </select>
+                    </div>
+
+                    <div class="form-group cms-s-695de9d0bd07">
+                        <label for="checkout-email" class="cms-s-54d187f178e7">E-Mail Adresse *</label>
+                        <input id="checkout-email" autocomplete="email" type="email" name="email" class="form-control cms-s-a5233e612f85" required value="kasse@example.test">
+                    </div>
+
+                    <div class="form-group cms-s-695de9d0bd07">
+                        <label for="checkout-payment-method" class="cms-s-54d187f178e7">Zahlungsmethode</label>
+                                                    <input type="hidden" name="payment_method" value="invoice">
+                            <div class="form-control cms-s-886f32ace0dc">Rechnung</div>
+                                            </div>
+
+                                        
+                    <div class="cms-s-203322639169">
+                        <button type="submit" class="btn btn-primary cms-s-7b630eaf5541">Zahlungspflichtig bestellen</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Right: Summary -->
+        <div class="checkout-summary-section">
+            <div class="card cms-s-90738fd25dec">
+                <h3 class="cms-s-e37340ade774">Bestellübersicht</h3>
+                
+                <div class="summary-item cms-s-695de9d0bd07">
+                    <strong class="cms-s-2805e131a746">Paket</strong>
+                    <div class="cms-s-ad48cbfc471c">Profi</div>
+                </div>
+
+                <div class="summary-item cms-s-695de9d0bd07">
+                    <strong class="cms-s-2805e131a746">Abrechnungszeitraum</strong>
+                    <div>Monatlich</div>
+                </div>
+
+                <div class="summary-item cms-s-695de9d0bd07">
+                    <strong class="cms-s-2805e131a746">Zahlungsmethode</strong>
+                    <div>Rechnung</div>
+                </div>
+
+                <hr class="cms-s-4e8f08de4df2">
+
+                <div class="total cms-s-c13a448ec581">
+                    <span>Netto:</span>
+                    <span>10,00 €</span>
+                </div>
+
+                                    <div class="total cms-s-c13a448ec581">
+                        <span>MwSt. (19 %):</span>
+                        <span>1,90 €</span>
+                    </div>
+                
+                <div class="total cms-s-1008aef3d7dd">
+                    <span class="cms-s-3d9df89ef84d">Gesamtbetrag:</span>
+                    <span class="cms-s-579388b094a7">
+                        11,90 €
+                    </span>
+                </div>
+                <div class="cms-s-f3925fe48660">
+                    inkl. MwSt.                </div>
+
+                            </div>
+        </div>
+
+    </div>
+    </div>
+
+                </div>
+                            

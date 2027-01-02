@@ -7822,3 +7822,11 @@ body.admin-body .admin-section-toolbar__actions {
     max-height: 18rem;
     overflow: auto;
 }
+
+/* Rechnungen mit Spalte „Format“ (4.6.0): Neben den Karten reicht der Platz erst auf sehr breiten Bildschirmen. */
+@media (max-width: 1699.98px) {
+    .cms-invoices-wide > [class*="col-"] {
+        flex: 0 0 auto;
+        width: 100%;
+    }
+}

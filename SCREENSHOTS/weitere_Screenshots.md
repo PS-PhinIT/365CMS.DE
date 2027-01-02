@@ -5,6 +5,18 @@ Was sich in einer Version geändert hat, steht im [Changelog](../Changelog.md).
 
 <!-- Die Bilder 365CMS-*_1.png der README werden mit neuen Ständen überschrieben. Vorher den alten Stand nach archiv/<Version>/ kopieren und hier die Pfade umstellen. -->
 
+## 4.6.0 (02.01.2027)
+
+Beispieldaten. Rechnungen entstehen auf Wunsch als ZUGFeRD oder XRechnung. Ab Werk ist das aus.
+
+| Rechnungen mit Format | E-Rechnung einrichten | Fehlende Angaben ergänzen |
+|:---:|:---:|:---:|
+| ![Liste der Rechnungen mit Format, PDF und XML](365CMS-E-Rechnung_1.png) | ![Karte E-Rechnung mit Auswahl und erledigten Angaben](365CMS-E-Rechnung_2.png) | ![Formular mit Empfänger und fehlender Postleitzahl](365CMS-E-Rechnung_3.png) |
+
+| Kasse für Unternehmen | Rechnungen im Mitgliederbereich | Rechnung als PDF |
+|:---:|:---:|:---:|
+| ![Kasse mit Firma, USt-IdNr. und Referenz](365CMS-E-Rechnung_4.png) | ![Mitglied lädt PDF und XML herunter](365CMS-E-Rechnung_5.png) | ![Rechnung mit Beträgen und Absender](365CMS-E-Rechnung_6.png) |
+
 ## 4.5.4 (02.01.2027)
 
 Beispieldaten. Listen merken sich Filter, Sortierung und Spalten als Ansicht. Inhalte lassen sich auf mögliche Barrieren prüfen. Administratoren sehen die Website auf Wunsch wie ein Mitglied, nur lesend und mit Protokoll.

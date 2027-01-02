@@ -66,8 +66,11 @@ class SchemaManager
      *
      * v35 (Release 4.5.4, nur hinzufügend): Tabellen FEATURE_TABLES_V35 (Listenansichten, Prüfer für Barrierefreiheit, Als Benutzer
      * ansehen). Es werden keine Daten übernommen.
+     *
+     * v36 (Release 4.6.0, nur hinzufügend): Spalten und Index der E-Rechnung an `invoices` (Services\Schema\SchemaV36). Keine neue
+     * Tabelle, es werden keine Daten übernommen.
      */
-    public const SCHEMA_VERSION = 'v35';
+    public const SCHEMA_VERSION = 'v36';
 
     /**
      * Tabellen der Core-Funktionen seit v25 (Formulare, Downloads, Feed-Aggregator) in Abhängigkeitsreihenfolge.
@@ -215,6 +218,7 @@ class SchemaManager
         'pages' => ['content_updated_at', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'custom_fields_json'],
         'kb_entries' => ['expires_at', 'review_due_at', 'custom_fields_json'],
         'downloads_items' => ['custom_fields_json', 'cover_texts_json', 'cover_source_url'],
+        'invoices' => ['einvoice_format', 'einvoice_version', 'xml_path', 'xml_sha256'],
         'downloads_terms' => ['image_media'],
         'orders' => ['provider', 'provider_checkout_id', 'paid_at'],
         'user_subscriptions' => ['provider', 'provider_subscription_id', 'current_period_end'],
@@ -379,6 +383,8 @@ class SchemaManager
         ],
         'downloads_source_releases' => ['idx_downloads_source_release_version' => ['version_id']],
         'downloads_source_runs' => ['idx_downloads_source_run_source' => ['source_id', 'started_at']],
+        // v36 (4.6.0): Filter der Rechnungsliste nach Format.
+        'invoices' => ['idx_invoices_einvoice' => ['einvoice_format', 'issued_at']],
         // v35 (4.5.4): ebenso.
         'admin_list_views' => [
             'idx_admin_list_view_shared' => ['site_id', 'list_key', 'is_shared'],
@@ -2008,7 +2014,7 @@ class SchemaManager
                 updated_at DATETIME NOT NULL
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Rechnungs-Nummernkreise (lückenlos, nie rückwärts)'",
 
-            // v26: Rechnungen und Storno-Rechnungen (unveränderlich, 10 Jahre; kein FK auf users).
+            // v26: Rechnungen und Storno-Rechnungen (unveränderlich, 8 Jahre; kein FK auf users); v36: E-Rechnung.
             'invoices' => "CREATE TABLE IF NOT EXISTS {$p}invoices (
                 id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                 invoice_number VARCHAR(40) NOT NULL,
@@ -2032,12 +2038,17 @@ class SchemaManager
                 created_by INT UNSIGNED NULL,
                 restricted_at DATETIME NULL,
                 created_at DATETIME NOT NULL,
+                einvoice_format VARCHAR(20) NULL,
+                einvoice_version VARCHAR(20) NULL,
+                xml_path VARCHAR(255) NULL,
+                xml_sha256 CHAR(64) NULL,
                 UNIQUE KEY uq_invoices_number (invoice_number),
                 UNIQUE KEY uq_invoices_sequence (sequence_key, sequence_number),
                 UNIQUE KEY uq_invoices_cancels (cancels_invoice_id),
                 KEY idx_invoices_user (user_id, issued_at),
-                KEY idx_invoices_order (order_id)
-            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Rechnungen und Storno-Rechnungen (unveränderlich, 10 Jahre)'",
+                KEY idx_invoices_order (order_id),
+                KEY idx_invoices_einvoice (einvoice_format, issued_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Rechnungen und Storno-Rechnungen (unveränderlich, 8 Jahre)'",
 
             // ── v27 (Release 4.2.0): Community-Modul (DOC_PLAN/v4/4.2-DATA-MODEL.md; HANDOFF-PR2-PR5.md archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/HANDOFF-PR2-PR5.md`) ──────────────
             // Konventionen: InnoDB, feste Kollation, DATETIME in UTC (Dienste setzen die Zeit; CURRENT_TIMESTAMP ist nur das
@@ -4285,6 +4296,16 @@ class SchemaManager
         } catch (\Throwable $e) {
             error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v35) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
         }
+        // v36 (4.6.0): Format, Regelstand und XML-Datei der E-Rechnung an invoices, dazu der Index der Rechnungsliste.
+        try {
+            foreach (\CMS\Services\Schema\SchemaV36::migrate($this->db, false) as $element => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log(sprintf('SchemaManager::ensureFeatureSchema(%s) failed: %s', $element, $this->sanitizeDiagnosticText(substr($outcome, 8))));
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v36) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
+        }
         // Eine aus dem früheren Plugin übernommene Tabelle bekommt content_text erst durch NewsletterInstaller, samt dieser Spalte.
         if ($this->db->columnExists($this->prefix . 'newsletter_campaigns', 'content_text')) {
             $this->ensureColumnExists(
@@ -4601,6 +4622,10 @@ class SchemaManager
             try {
                 $this->db->getPdo()->exec("ALTER TABLE {$table} {$replace}ADD INDEX {$name} (" . self::indexColumnsSql($tableName, $name, $columns) . ')');
             } catch (\Throwable $e) {
+                // 1072: Die Spalte fehlt noch (große Tabelle, aufgeschoben). Die Integritätsprüfung meldet sie, der Index folgt ihr.
+                if ($e instanceof \PDOException && (int) ($e->errorInfo[1] ?? 0) === 1072) {
+                    continue;
+                }
                 error_log(sprintf('SchemaManager::ensureFeatureSchema(%s.%s) failed: %s', $tableName, $name, $this->sanitizeDiagnosticText($e->getMessage())));
             }
         }

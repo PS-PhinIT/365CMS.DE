@@ -111,6 +111,7 @@ Services\EmailChangeService::PATH
 Services\EmailVerificationService::PATH
 Services\PermalinkService::LEGACY_POST_ROUTE_PATTERN
 self::MEMBER_DOWNLOAD_ROUTE
+self::MEMBER_XML_ROUTE
 self::MEMBER_LIST_ROUTE
 self::PATTERN
 UploadPage::PATH

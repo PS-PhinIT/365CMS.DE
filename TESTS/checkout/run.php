@@ -116,7 +116,7 @@ function coOrderForm(string $token, string $email, string $lastName = 'Muster', 
 /** CSRF-Token des Bestellformulars (nicht das des Abmelde-Formulars im Theme-Kopf). */
 function coToken(string $html): string
 {
-    return LiveSite::csrfToken($html, 'checkout-form-section');
+    return LiveSite::csrfToken($html, 'class="checkout-form-section"'); // nicht die Regel im Kopf der Seite
 }
 
 /** Formular laden und absenden (eigene Sitzung je `$jar`); Antwort des POST. */

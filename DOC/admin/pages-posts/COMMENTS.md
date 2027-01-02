@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Kommentare
 
-> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
 > **Route:** `/admin/comments` | **Capabilities:** `comments.view`, `comments.moderate`, `comments.delete` | **CSRF-Aktion:** `admin_comments`
 
 ## English (summary)

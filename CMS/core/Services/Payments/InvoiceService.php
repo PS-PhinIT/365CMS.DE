@@ -19,7 +19,10 @@
  *   (§ 19 UStG), Reverse Charge (§ 13b UStG, USt-IdNr. des Empfängers Pflicht).
  * - Absenderdaten aus den Einstellungen `invoices.*`, ersatzweise aus dem Rechtstexte-Profil (`legal_profile_*`).
  * - Nach dem Erstellen: Mail mit PDF-Anhang (Mail-Warteschlange) und Hook `cms_invoice_created`.
- * - Aufbewahrung 10 Jahre: Rechnungen werden nie gelöscht; DSGVO-Löschungen setzen nur einen Sperrvermerk.
+ * - **E-Rechnung (4.6.0):** Das Format legt `EInvoicePolicy` fest. Das XML entsteht in derselben Transaktion aus demselben Snapshot und
+ *   liegt neben dem PDF; bei ZUGFeRD steckt es zusätzlich im PDF/A-3. Fehlt eine Angabe, wird keine Nummer verbraucht und **nicht**
+ *   auf ein einfaches PDF ausgewichen. Ausgeschaltet bleiben Snapshot, PDF und Mail wie in 4.5.4.
+ * - Aufbewahrung 8 Jahre: Rechnungen werden nie gelöscht; DSGVO-Löschungen setzen nur einen Sperrvermerk.
  *
  * Datenbank, Uhr, Ablage, PDF-Erzeuger, Mailversand und Einstellungen sind für Tests ersetzbar.
  *
@@ -33,6 +36,12 @@ namespace CMS\Services\Payments;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Payments\EInvoice\CiiBuilder;
+use CMS\Services\Payments\EInvoice\CountryCodes;
+use CMS\Services\Payments\EInvoice\EInvoiceCustomer;
+use CMS\Services\Payments\EInvoice\EInvoicePolicy;
+use CMS\Services\Payments\EInvoice\EInvoiceProfile;
+use CMS\Services\Payments\EInvoice\EInvoiceRules;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -54,12 +63,30 @@ final class InvoiceService
         self::TAX_REVERSE_CHARGE => 'Reverse Charge (§ 13b UStG)',
     ];
 
+    /** Einstellung `einvoice_mode` (4.6.0): Wer bekommt eine E-Rechnung? */
+    public const EINVOICE_OFF = 'off';
+    public const EINVOICE_BUSINESS = 'business';
+    public const EINVOICE_ALL = 'all';
+    public const EINVOICE_MODES = [
+        self::EINVOICE_OFF => 'Aus',
+        self::EINVOICE_BUSINESS => 'Für Geschäftskunden in Deutschland',
+        self::EINVOICE_ALL => 'Für alle Kunden',
+    ];
+
     public const DEFAULT_NUMBER_FORMAT = 'RE-{YYYY}-{NNNNN}';
     public const DEFAULT_CANCELLATION_FORMAT = 'ST-{YYYY}-{NNNNN}';
     public const PAID_STATUSES = ['paid', 'confirmed', 'completed'];
     /** § 33 UStDV: Kleinbetragsrechnung bis 250 € brutto (ohne Empfänger und Steuernummer). */
     public const SMALL_AMOUNT_LIMIT = 250.0;
     public const SNAPSHOT_VERSION = 1;
+    /** Aufbewahrung ab Ende des Ausstellungsjahres (§ 14b UStG, seit 2025 acht statt zehn Jahre). Nur Anzeige, gelöscht wird nichts. */
+    public const RETENTION_YEARS = 8;
+    /** Sekunden, bis eine Datei ohne Rechnung als übrig geblieben gilt: Eine laufende Vergabe hat ihre Zeile noch nicht gespeichert. */
+    public const ORPHAN_FILE_AGE = 3600;
+    /** Höchstzahl der Dateien ohne Rechnung, die ein Aufruf von removeOrphanFiles() entfernt. */
+    public const ORPHAN_FILE_LIMIT = 100;
+    /** Namen, die store() vergibt: Jahr, bereinigte Nummer, acht zufällige Zeichen. */
+    private const FILE_PATTERN = '#^\d{4}/[A-Za-z0-9\-_.]+-[0-9a-f]{8}\.(pdf|xml)$#D';
     /** Versuche je Vergabe bei Sperrkonflikten der Datenbank. */
     public const MAX_ATTEMPTS = 3;
     public const SETTINGS_GROUP = 'invoices';
@@ -88,6 +115,14 @@ final class InvoiceService
         'iban' => '',
         'bic' => '',
         'footer_note' => '',
+        // E-Rechnung (4.6.0): ab Werk aus. Leeres Land → aus der Anschrift abgeleitet, leeres Telefon → Rechtstexte-Profil.
+        'einvoice_mode' => self::EINVOICE_OFF,
+        'einvoice_allow_xrechnung' => '0',
+        'sender_country_code' => '',
+        'sender_contact' => '',
+        'sender_phone' => '',
+        // Hinweis auf die Fristen unter „Rechnungen“ ausgeblendet.
+        'einvoice_hint_hidden' => '0',
     ];
 
     /** Absenderfeld → Schlüssel im Rechtstexte-Profil (Einstellungen → Rechtstexte). */
@@ -101,8 +136,7 @@ final class InvoiceService
     ];
 
     /** EU-Mitgliedstaaten (ISO 3166-1 alpha-2) für die Erkennung von Reverse Charge. */
-    private const EU_COUNTRIES = ['AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU',
-        'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK'];
+    private const EU_COUNTRIES = EInvoice\CountryCodes::EU;
     private const COUNTRY_ALIASES = ['DEUTSCHLAND' => 'DE', 'GERMANY' => 'DE', 'ÖSTERREICH' => 'AT', 'OESTERREICH' => 'AT', 'AUSTRIA' => 'AT',
         'NIEDERLANDE' => 'NL', 'NETHERLANDS' => 'NL', 'FRANKREICH' => 'FR', 'FRANCE' => 'FR', 'BELGIEN' => 'BE', 'BELGIUM' => 'BE',
         'ITALIEN' => 'IT', 'ITALY' => 'IT', 'SPANIEN' => 'ES', 'SPAIN' => 'ES', 'POLEN' => 'PL', 'POLAND' => 'PL', 'LUXEMBURG' => 'LU',
@@ -110,6 +144,13 @@ final class InvoiceService
         'IRELAND' => 'IE', 'SCHWEIZ' => 'CH', 'SWITZERLAND' => 'CH'];
 
     private static ?self $instance = null;
+    /** @var list<array{service: self, id: int, files: list<string>}> Dateien aus einer fremden, noch offenen Transaktion */
+    private static array $uncommitted = [];
+    /** @var array<string, true> Dateien einer laufenden Vergabe; endet PHP mittendrin, entfernt sie removeUnfinished() */
+    private static array $unfinished = [];
+    private static bool $shutdownRegistered = false;
+    /** Spalten von v36 gefunden; ein Nein wird nicht gemerkt, das Datenbank-Update kann im selben Aufruf laufen. */
+    private bool $einvoiceColumns = false;
 
     private Database $db;
     private string $prefix;
@@ -127,6 +168,10 @@ final class InvoiceService
     private \Closure $writeSettings;
     /** @var \Closure(): array<string, string> */
     private \Closure $readLegalProfile;
+    /** @var \Closure(string, string, string): string HTML, Pfad des XML, XMP-Angaben → PDF/A-3 */
+    private \Closure $archivalRenderer;
+    /** @var \Closure(string, string, ?int, array<string, mixed>): void Aktion, Text, Rechnung, Angaben → Audit-Protokoll */
+    private \Closure $audit;
 
     public function __construct(
         ?Database $db = null,
@@ -136,7 +181,9 @@ final class InvoiceService
         ?\Closure $mailer = null,
         ?\Closure $readSettings = null,
         ?\Closure $writeSettings = null,
-        ?\Closure $readLegalProfile = null
+        ?\Closure $readLegalProfile = null,
+        ?\Closure $archivalRenderer = null,
+        ?\Closure $audit = null
     ) {
         $this->db = $db ?? Database::instance();
         $this->prefix = $this->db->getPrefix();
@@ -144,6 +191,11 @@ final class InvoiceService
         $this->storageDir = $storageDir ?? static fn (string $sub): string => \CMS\Services\PrivateStorageService::getInstance()
             ->path($sub === '' ? self::STORAGE_AREA : self::STORAGE_AREA . '/' . $sub);
         $this->pdfRenderer = $pdfRenderer ?? static fn (string $html): string => \CMS\Services\PdfService::getInstance()->generateFromHtml($html);
+        $this->archivalRenderer = $archivalRenderer ?? static fn (string $html, string $xmlPath, string $rdf): string => \CMS\Services\PdfService::getInstance()
+            ->generateArchival($html, $xmlPath, $rdf);
+        $this->audit = $audit ?? static function (string $action, string $text, ?int $invoiceId, array $context): void {
+            \CMS\AuditLogger::instance()->log(\CMS\AuditLogger::CAT_SETTING, $action, $text, 'invoice', $invoiceId, $context, 'warning');
+        };
         $this->mailer = $mailer ?? \Closure::fromCallable([self::class, 'defaultMailer']);
         $this->readSettings = $readSettings ?? static fn (): array => \CMS\Services\SettingsService::getInstance()->getGroup(self::SETTINGS_GROUP);
         $this->writeSettings = $writeSettings ?? static fn (array $values): bool => \CMS\Services\SettingsService::getInstance()->setMany(self::SETTINGS_GROUP, $values);
@@ -213,12 +265,17 @@ final class InvoiceService
                 created_by INT UNSIGNED NULL,
                 restricted_at DATETIME NULL,
                 created_at DATETIME NOT NULL,
+                einvoice_format VARCHAR(20) NULL,
+                einvoice_version VARCHAR(20) NULL,
+                xml_path VARCHAR(255) NULL,
+                xml_sha256 CHAR(64) NULL,
                 UNIQUE KEY uq_invoices_number (invoice_number),
                 UNIQUE KEY uq_invoices_sequence (sequence_key, sequence_number),
                 UNIQUE KEY uq_invoices_cancels (cancels_invoice_id),
                 KEY idx_invoices_user (user_id, issued_at),
-                KEY idx_invoices_order (order_id)
-            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Rechnungen und Storno-Rechnungen (unveränderlich, 10 Jahre)'",
+                KEY idx_invoices_order (order_id),
+                KEY idx_invoices_einvoice (einvoice_format, issued_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Rechnungen und Storno-Rechnungen (unveränderlich, 8 Jahre)'",
         ];
     }
 
@@ -404,6 +461,10 @@ final class InvoiceService
         if (trim((string) ($customer['vat_id'] ?? '')) !== '') {
             $meta .= '<tr><td>USt-IdNr. Empfänger:</td><td>' . $e($customer['vat_id']) . '</td></tr>';
         }
+        // Referenz und Ansprechpartner gibt es nur in Snapshots ab Version 2 (4.6.0); sie stehen auch im XML.
+        if (trim((string) ($customer['buyer_reference'] ?? '')) !== '') {
+            $meta .= '<tr><td>Ihre Referenz:</td><td>' . $e($customer['buyer_reference']) . '</td></tr>';
+        }
 
         $rows = '';
         foreach ((array) ($snapshot['items'] ?? []) as $index => $item) {
@@ -455,6 +516,9 @@ final class InvoiceService
         if ($taxIds !== []) {
             $footer[] = implode(' · ', $taxIds);
         }
+        if (trim((string) ($seller['contact_name'] ?? '')) !== '') {
+            $footer[] = $e('Ansprechpartner: ' . $seller['contact_name']);
+        }
         $contact = array_filter([$seller['email'] ?? '', $seller['phone'] ?? '', $seller['website'] ?? ''], static fn (mixed $v): bool => trim((string) $v) !== '');
         if ($contact !== []) {
             $footer[] = $e(implode(' · ', $contact));
@@ -472,6 +536,10 @@ final class InvoiceService
             $footer[] = $e($seller['footer_note']);
         }
 
+        $viewNote = ($snapshot['einvoice']['format'] ?? '') === EInvoiceProfile::XRECHNUNG
+            ? '<p><strong>' . $e('Ansicht zur elektronischen Rechnung ' . ($snapshot['number'] ?? '') . '. Maßgeblich ist die XML-Datei.') . '</strong></p>'
+            : '';
+
         // Lange Wörter (Firmenname, Beschreibung, Bestellnummer) brechen in Zellen und Absätzen um statt über den Rand
         // zu laufen (Beträge bleiben ganz, weil die Tabelle ihren Spalten die volle Breite gibt, solange Platz ist).
         $css = 'body{font-family:DejaVu Sans,sans-serif;font-size:9.5pt;color:#1e293b;margin:1.6cm 1.8cm}td,p{overflow-wrap:anywhere}'
@@ -484,7 +552,7 @@ final class InvoiceService
         return '<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><title>' . $e($title . ' ' . ($snapshot['number'] ?? '')) . '</title><style>' . $css . '</style></head><body>'
             . '<div class="sender">' . $e(trim(($seller['name'] ?? '') . ' · ' . ($seller['street'] ?? '') . ' · ' . trim(($seller['zip'] ?? '') . ' ' . ($seller['city'] ?? '')), ' ·')) . '</div>'
             . '<table><tr><td>' . $customerLine . '</td><td><table>' . $meta . '</table></td></tr></table>'
-            . '<h1>' . $e($title) . '</h1>'
+            . '<h1>' . $e($title) . '</h1>' . $viewNote
             . '<table class="items"><thead><tr><th>Pos.</th><th>Leistung</th><th class="r">Menge</th><th class="r">Einzelpreis (netto)</th><th class="r">USt</th><th class="r">Betrag (netto)</th></tr></thead><tbody>' . $rows . '</tbody></table>'
             . '<table class="sum">' . $sum . '</table>'
             . '<div class="notes">' . implode('', array_map(static fn (string $note): string => '<p>' . htmlspecialchars($note, ENT_QUOTES, 'UTF-8') . '</p>', $notes)) . '</div>'
@@ -519,8 +587,64 @@ final class InvoiceService
         if (!isset(self::TAX_MODES[$settings['tax_mode']])) {
             $settings['tax_mode'] = self::TAX_STANDARD;
         }
+        // Ohne die Spalten (Datenbank-Update steht aus, ältere Sicherung) bleibt die E-Rechnung aus wie in 4.5.4.
+        if (!isset(self::EINVOICE_MODES[$settings['einvoice_mode']])
+            || ($settings['einvoice_mode'] !== self::EINVOICE_OFF && !$this->einvoiceAvailable())) {
+            $settings['einvoice_mode'] = self::EINVOICE_OFF;
+        }
 
         return $settings;
+    }
+
+    /** Hat `invoices` die Spalten der E-Rechnung (Schema v36)? */
+    public function einvoiceAvailable(): bool
+    {
+        if (!$this->einvoiceColumns) {
+            try {
+                $columns = implode(', ', array_keys(\CMS\Services\Schema\SchemaV36::COLUMNS['invoices']));
+                $this->einvoiceColumns = $this->db->getPdo()->query("SELECT {$columns} FROM {$this->prefix}invoices WHERE 1 = 0") !== false;
+            } catch (\Throwable) {
+                return false;
+            }
+        }
+
+        return $this->einvoiceColumns;
+    }
+
+    /**
+     * Angaben des Absenders, die nur die E-Rechnung braucht. Land: eigene Auswahl, sonst aus der Anschrift; leer, wenn sich daraus kein
+     * Ländercode ergibt. Das Telefon steht in seller().
+     *
+     * @param array<string, string>|null $seller Anschrift, falls schon gelesen
+     * @return array{country_code: string, contact_name: string}
+     */
+    public function einvoiceSeller(?array $settings = null, ?array $seller = null): array
+    {
+        $settings ??= $this->settings();
+
+        return [
+            'country_code' => CountryCodes::code($settings['sender_country_code'] !== ''
+                ? $settings['sender_country_code'] : (string) (($seller ?? $this->seller($settings)['data'])['country'] ?? '')) ?? '',
+            'contact_name' => $settings['sender_contact'],
+        ];
+    }
+
+    /** Rechnung mit Reverse Charge, auf der die eigene USt-IdNr. fehlt (B46-02)? Nur für Hinweise, die Rechnung bleibt gültig. */
+    public static function lacksOwnVatId(array $snapshot): bool
+    {
+        return ($snapshot['tax_mode'] ?? '') === self::TAX_REVERSE_CHARGE && trim((string) ($snapshot['seller']['vat_id'] ?? '')) === '';
+    }
+
+    /** Hinweis für die Verwaltung: Reverse Charge ist eingestellt oder kam schon vor, aber die eigene USt-IdNr. fehlt (B46-02). */
+    public function needsOwnVatIdHint(?array $settings = null): bool
+    {
+        $settings ??= $this->settings();
+        if ($this->seller($settings)['data']['vat_id'] !== '') {
+            return false;
+        }
+
+        return $settings['tax_mode'] === self::TAX_REVERSE_CHARGE
+            || $this->db->get_var("SELECT 1 FROM {$this->prefix}invoices WHERE tax_mode = ? LIMIT 1", [self::TAX_REVERSE_CHARGE]) !== null;
     }
 
     /**
@@ -556,7 +680,7 @@ final class InvoiceService
             $take($field, $settings[$key], $p(self::LEGAL_PROFILE_FALLBACK[$key]));
         }
         $take('tax_number', $settings['tax_number'], '');
-        $take('phone', '', $p('legal_profile_phone'));
+        $take('phone', $settings['sender_phone'] ?? '', $p('legal_profile_phone'));
         $take('website', '', $p('legal_profile_website'));
         $take('managing_director', '', $p('legal_profile_managing_director'));
         $take('register', '', trim($p('legal_profile_register_court') . ' ' . $p('legal_profile_register_number')));
@@ -606,10 +730,60 @@ final class InvoiceService
         }
         $values['iban'] = $iban;
         $values['vat_id'] = strtoupper((string) preg_replace('/\s+/', '', $values['vat_id']));
+        $einvoice = $this->einvoiceInput($post);
+        if ($einvoice['error'] !== '') {
+            return ['success' => false, 'error' => $einvoice['error']];
+        }
+        $values += $einvoice['values'];
 
         return ($this->writeSettings)($values)
             ? $rejected->result('Rechnungseinstellungen gespeichert.')
             : ['success' => false, 'error' => 'Einstellungen konnten nicht gespeichert werden.'];
+    }
+
+    /**
+     * Felder der E-Rechnung aus einem Formular (4.6.0). Es zählt nur, was das Formular mitschickt; die übrigen Einstellungen bleiben.
+     *
+     * @param array<string, mixed> $post
+     * @return array{values: array<string, string>, error: string}
+     */
+    public function einvoiceInput(array $post): array
+    {
+        $text = static fn (string $key, int $max): string => mb_substr(trim(\CMS\PlainText::stripTags(is_scalar($post[$key] ?? null) ? (string) $post[$key] : '')), 0, $max);
+        $values = [];
+        $error = '';
+        foreach (['sender_contact' => 100, 'sender_phone' => 50] as $key => $max) {
+            if (isset($post[$key])) {
+                $values[$key] = $text($key, $max);
+            }
+        }
+        if (isset($post['sender_country_code'])) {
+            $values['sender_country_code'] = $text('sender_country_code', 100);
+            if ($values['sender_country_code'] !== '' && !CountryCodes::isCode($values['sender_country_code'])) {
+                $error = 'Bitte ein Land aus der Liste wählen.';
+            }
+        }
+        if (isset($post['einvoice_mode'])) {
+            $values['einvoice_mode'] = $text('einvoice_mode', 20);
+            $values['einvoice_allow_xrechnung'] = !empty($post['einvoice_allow_xrechnung']) ? '1' : '0';
+            if ($error === '' && !isset(self::EINVOICE_MODES[$values['einvoice_mode']])) {
+                $error = 'Unbekannte Auswahl für E-Rechnungen.';
+            } elseif ($error === '' && $values['einvoice_mode'] !== self::EINVOICE_OFF && !$this->einvoiceAvailable()) {
+                $error = 'E-Rechnungen lassen sich erst nach dem Datenbank-Update einschalten. Starte es unter Updates.';
+            }
+        }
+
+        return ['values' => $values, 'error' => $error];
+    }
+
+    /**
+     * Speichert nur einzelne Einstellungen dieser Gruppe (4.6.0), zum Beispiel die geprüften Werte aus einvoiceInput().
+     *
+     * @param array<string, string> $values
+     */
+    public function storeSettings(array $values): bool
+    {
+        return ($this->writeSettings)(array_intersect_key($values, self::SETTING_DEFAULTS));
     }
 
     // ── Rechnungen erstellen ───────────────────────────────────────────────────────────────────────────────────
@@ -618,8 +792,18 @@ final class InvoiceService
      * Rechnung für eine bezahlte Bestellung. Idempotent: Hat die Bestellung bereits eine nicht stornierte Rechnung,
      * wird diese zurückgegeben (`existing`).
      *
-     * @param array{period_end?: int, tax_mode?: string, customer_vat_id?: string, send_mail?: bool, created_by?: int, source?: string} $options
-     * @return array{success: bool, invoice?: array<string, mixed>, existing?: bool, error?: string, missing?: list<string>}
+     * Seit 4.6.0 kennt `$options` dazu:
+     * - `einvoice`: Auswahl der Verwaltung für diese Rechnung, `pdf`, `zugferd` oder `xrechnung`; leer oder ohne Schlüssel entscheidet
+     *   {@see EInvoicePolicy}. Ein `pdf` anstelle einer E-Rechnung steht im Audit-Protokoll.
+     * - `customer`: abweichende Angaben zum Empfänger nur für diese Rechnung: `type` (`business`|`private`), `company`, `name`, `street`,
+     *   `zip`, `city`, `country`, `email`, `vat_id`, `buyer_reference`. Die Bestellung bleibt unverändert.
+     * - `service_period`: fester Leistungszeitraum `{start, end}` statt der Berechnung.
+     *
+     * Entscheidet die Automatik nicht (`blocked`), enthält die Antwort `reason` und `missing`.
+     *
+     * @param array{period_end?: int, tax_mode?: string, customer_vat_id?: string, send_mail?: bool, created_by?: int, source?: string,
+     *     einvoice?: string, customer?: array<string, string>, service_period?: array{start: string, end: string}} $options
+     * @return array{success: bool, invoice?: array<string, mixed>, existing?: bool, error?: string, missing?: list<string>, reason?: string}
      */
     public function createForOrder(int $orderId, array $options = []): array
     {
@@ -642,8 +826,15 @@ final class InvoiceService
             return ['success' => false, 'error' => $built['error']];
         }
         $snapshot = $built['snapshot'];
+        $decision = $built['decision'];
+        if ($decision['blocked']) {
+            $missing = array_values(array_unique([...self::missingMandatoryFields(['number' => 'x'] + $snapshot), EInvoicePolicy::blockedLabel($decision)]));
+            $this->log('warning', 'Rechnung nicht erstellt: Die Automatik legt kein Format fest.', ['reason' => $decision['reason'], 'missing' => $missing, 'order' => $orderId]);
 
-        return $this->issue(
+            return ['success' => false, 'error' => 'Keine Rechnung erstellt. Es fehlt: ' . implode(', ', $missing) . '.', 'missing' => $missing, 'reason' => $decision['reason']];
+        }
+
+        $result = $this->issue(
             $snapshot,
             $settings['number_format'],
             (int) $settings['start_number'],
@@ -658,14 +849,121 @@ final class InvoiceService
             $options['send_mail'] ?? ($settings['send_mail'] === '1'),
             $now
         );
+        if (!empty($result['success']) && empty($result['existing']) && $built['plain_instead']) {
+            try {
+                ($this->audit)('invoices.plain_pdf', 'Rechnung ausdrücklich als einfaches PDF statt als E-Rechnung erstellt', (int) $result['invoice']['id'], [
+                    'invoice' => $result['invoice']['invoice_number'], 'order_id' => $orderId, 'user_id' => (int) ($options['created_by'] ?? 0),
+                ]);
+            } catch (\Throwable $e) {
+                $this->log('error', 'Audit-Eintrag zum einfachen PDF fehlgeschlagen.', ['invoice' => $result['invoice']['id'], 'exception' => $e::class]);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Vorschau ohne Vergabe (4.6.0): Format mit Grund und fehlende Angaben, wie createForOrder() mit denselben `$options` entscheiden
+     * würde. `problems` nennt zusätzlich Feld und Regel (siehe EInvoiceRules::problems()).
+     *
+     * @param array<string, mixed> $options wie createForOrder()
+     * @return array{error: string, format: string, reason: string, text: string, blocked: bool, missing: list<string>, problems: list<array<string, string>>, snapshot: array<string, mixed>}
+     */
+    public function previewForOrder(int $orderId, array $options = []): array
+    {
+        $order = $this->loadOrder($orderId);
+
+        return $order === null
+            ? self::previewResult(['error' => 'Bestellung nicht gefunden.'])
+            : self::previewResult($this->buildInvoiceSnapshot($order, $this->settings(), $options, ($this->clock)()));
+    }
+
+    /**
+     * Angaben zum Empfänger, wie sie in der Bestellung stehen, zum Vorbelegen des Formulars der Verwaltung (4.6.0). Schlüssel wie
+     * `customer` in createForOrder(); wer nur geänderte Felder zurückgibt, erhält dieselbe Rechnung wie die Automatik.
+     *
+     * @return array{order_number: string, paid: bool, type_source: string, customer: array<string, string>}|null
+     */
+    public function recipientForOrder(int $orderId): ?array
+    {
+        $order = $this->loadOrder($orderId);
+        if ($order === null) {
+            return null;
+        }
+        $given = EInvoiceCustomer::forOrder($order);
+
+        return [
+            'order_number' => (string) ($order->order_number ?? ''),
+            'paid' => in_array(strtolower(trim((string) ($order->status ?? ''))), self::PAID_STATUSES, true),
+            'type_source' => $given['type_source'],
+            'customer' => ['type' => $given['type'], 'buyer_reference' => $given['buyer_reference']] + self::orderCustomer($order),
+        ];
+    }
+
+    /**
+     * Snapshot eines Musters mit erfundenem Empfänger, aus denselben Schritten wie eine echte Rechnung (4.6.0). Vergibt keine Nummer
+     * und speichert nichts.
+     *
+     * @param array<string, string> $settings wirksame Einstellungen, auch noch nicht gespeicherte
+     * @return array{error: string, snapshot: array<string, mixed>}
+     */
+    public function sampleSnapshot(string $format, array $settings): array
+    {
+        $now = ($this->clock)();
+        $reverse = $settings['tax_mode'] === self::TAX_REVERSE_CHARGE;
+        $rate = $this->configuredTaxRate() ?? 19.0; // nie gespeichert: Vorgabe der Kasse
+        $tax = $settings['tax_mode'] === self::TAX_STANDARD ? round(max(0.0, $rate), 2) : 0.0; // auf 100 Euro netto
+        $order = (object) [
+            'id' => 0, 'order_number' => 'MUSTER', 'plan_name' => 'Muster', 'billing_cycle' => 'yearly', 'payment_method' => 'invoice', 'currency' => 'EUR',
+            'amount' => 100.0, 'tax_amount' => $tax, 'total_amount' => 100.0 + $tax, 'paid_at' => date('Y-m-d H:i:s', $now),
+            'company' => 'Beispiel GmbH', 'forename' => 'Erika', 'lastname' => 'Mustermann', 'street' => 'Musterweg 1', 'email' => 'erika@kunde.example',
+            'zip' => $reverse ? '1010' : '10115', 'city' => $reverse ? 'Wien' : 'Berlin', 'country' => $reverse ? 'Österreich' : 'Deutschland',
+            'contact_data' => (string) json_encode(['customer_type' => EInvoiceCustomer::BUSINESS, 'buyer_reference' => 'MUSTER-1', 'vat_id' => $reverse ? 'ATU12345678' : '']),
+        ];
+        $settings['footer_note'] = trim('Muster, keine Rechnung. ' . $settings['footer_note']);
+        $built = $this->buildInvoiceSnapshot($order, $settings, ['einvoice' => $format], $now);
+
+        return ['error' => (string) ($built['error'] ?? ''), 'snapshot' => isset($built['snapshot']) ? ['number' => 'MUSTER'] + $built['snapshot'] : []];
+    }
+
+    /**
+     * @param array<string, mixed> $built aus buildInvoiceSnapshot()
+     * @return array{error: string, format: string, reason: string, text: string, blocked: bool, missing: list<string>, problems: list<array<string, string>>, snapshot: array<string, mixed>}
+     */
+    private static function previewResult(array $built): array
+    {
+        if (isset($built['error'])) {
+            return ['error' => (string) $built['error'], 'format' => '', 'reason' => '', 'text' => '', 'blocked' => false, 'missing' => [], 'problems' => [], 'snapshot' => []];
+        }
+        $snapshot = $built['snapshot'];
+        $decision = $built['decision'];
+        $checked = ['number' => 'x'] + $snapshot;
+        $missing = self::missingFields($checked);
+        if ($decision['blocked']) {
+            $missing[] = EInvoicePolicy::blockedLabel($decision);
+        }
+
+        return [
+            'error' => '',
+            'format' => $decision['format'],
+            'reason' => $decision['reason'],
+            'text' => EInvoicePolicy::text($decision['format'], $decision['reason'], (array) $snapshot['customer']),
+            'blocked' => $decision['blocked'],
+            'missing' => array_values(array_unique($missing)),
+            'problems' => $decision['format'] !== '' ? EInvoiceRules::problems($checked, $decision['format']) : [],
+            'snapshot' => $snapshot,
+        ];
     }
 
     /**
      * Storno-Rechnung zu einer Rechnung (eigene Nummer, Verweis, negative Beträge). Je Rechnung genau eine.
      *
+     * Das Storno hat das Format der Rechnung, unabhängig von der heutigen Einstellung (4.6.0). Nur zu einem einfachen PDF kann die
+     * Verwaltung mit `$einvoice = 'zugferd'` ein anderes Format wählen.
+     *
      * @return array{success: bool, invoice?: array<string, mixed>, error?: string, missing?: list<string>}
      */
-    public function createCancellation(int $invoiceId, string $reason = '', int $actorId = 0, ?bool $sendMail = null): array
+    public function createCancellation(int $invoiceId, string $reason = '', int $actorId = 0, ?bool $sendMail = null, string $einvoice = ''): array
     {
         $original = $this->invoice($invoiceId);
         if ($original === null) {
@@ -676,6 +974,16 @@ final class InvoiceService
         }
         if ($this->cancellationIdFor($invoiceId) !== null) {
             return ['success' => false, 'error' => 'Diese Rechnung wurde bereits storniert.'];
+        }
+        $einvoiceFormat = $original['einvoice_format'];
+        if ($einvoice !== '' && $einvoice !== ($einvoiceFormat !== '' ? $einvoiceFormat : EInvoicePolicy::PLAIN)) {
+            if ($einvoiceFormat !== '' || $einvoice !== EInvoiceProfile::ZUGFERD) {
+                return ['success' => false, 'error' => 'Das Storno hat das Format der ursprünglichen Rechnung. Nur zu einem einfachen PDF ist ZUGFeRD wählbar.'];
+            }
+            if (!$this->einvoiceAvailable()) {
+                return ['success' => false, 'error' => 'E-Rechnungen sind erst nach dem Datenbank-Update möglich. Starte es unter Updates.'];
+            }
+            $einvoiceFormat = EInvoiceProfile::ZUGFERD;
         }
 
         $settings = $this->settings();
@@ -717,6 +1025,11 @@ final class InvoiceService
             'reason' => mb_substr(trim(\CMS\PlainText::stripTags($reason)), 0, 300),
             'payment_note' => '',
         ];
+        // Das Storno eines Snapshots Version 1 als einfaches PDF bleibt wie in 4.5.4.
+        if ($einvoiceFormat !== '' || (int) ($source['version'] ?? 1) >= EInvoiceProfile::SNAPSHOT_VERSION) {
+            $snapshot = $this->withEinvoice($snapshot, $settings, ['format' => $einvoiceFormat,
+                'reason' => $einvoiceFormat === $original['einvoice_format'] ? EInvoicePolicy::REASON_ORIGINAL : EInvoicePolicy::REASON_MANUAL]);
+        }
 
         return $this->issue(
             $snapshot,
@@ -736,6 +1049,45 @@ final class InvoiceService
     }
 
     /**
+     * „Stornieren und neu ausstellen“ (4.6.0): erst die Storno-Rechnung, dann eine neue Rechnung für dieselbe Bestellung mit demselben
+     * Leistungszeitraum. Scheitert der zweite Schritt an Angaben, bleibt das Storno bestehen und die Bestellung steht unter
+     * „Bezahlte Bestellungen ohne Rechnung“. Ohne bezahlte Bestellung wird gar nicht erst storniert.
+     *
+     * @param array<string, mixed> $options wie createForOrder(); `created_by` und `send_mail` gelten für beide Schritte
+     * @return array{success: bool, cancellation?: array<string, mixed>, invoice?: array<string, mixed>, error?: string, missing?: list<string>, reason?: string}
+     *     `success` nur, wenn beide Schritte gelungen sind; `cancellation` ist gesetzt, sobald storniert wurde
+     */
+    public function cancelAndReissue(int $invoiceId, string $reason = '', array $options = []): array
+    {
+        $original = $this->invoice($invoiceId);
+        if ($original === null) {
+            return ['success' => false, 'error' => 'Rechnung nicht gefunden.'];
+        }
+        $order = $this->loadOrder((int) $original['order_id']);
+        if ($order === null || !in_array(strtolower(trim((string) ($order->status ?? ''))), self::PAID_STATUSES, true)) {
+            return ['success' => false, 'error' => 'Neu ausstellen geht nur, solange die Bestellung vorhanden und bezahlt ist. Nichts wurde storniert.'];
+        }
+        $choice = (string) ($options['einvoice'] ?? '');
+        if ($choice !== '' && ($problem = $this->choiceProblem($choice)) !== '') {
+            return ['success' => false, 'error' => $problem];
+        }
+        $cancelled = $this->createCancellation($invoiceId, $reason, (int) ($options['created_by'] ?? 0), isset($options['send_mail']) ? (bool) $options['send_mail'] : null);
+        if (empty($cancelled['success'])) {
+            return $cancelled;
+        }
+        $period = (array) ($original['snapshot']['service_period'] ?? []);
+        if (!isset($options['service_period']) && !isset($options['period_end']) && ($period['start'] ?? '') !== '' && ($period['end'] ?? '') !== '') {
+            $options['service_period'] = ['start' => (string) $period['start'], 'end' => (string) $period['end']];
+        }
+        $issued = $this->createForOrder((int) $original['order_id'], $options);
+        if (empty($issued['success'])) {
+            $issued['error'] = 'Storniert mit ' . $cancelled['invoice']['invoice_number'] . '. Die neue Rechnung fehlt noch: ' . ($issued['error'] ?? '');
+        }
+
+        return ['cancellation' => $cancelled['invoice']] + $issued;
+    }
+
+    /**
      * Mail mit PDF erneut senden (Admin).
      *
      * @return array{success: bool, message?: string, error?: string}
@@ -749,7 +1101,7 @@ final class InvoiceService
 
         return $this->mailInvoice($invoice)
             ? ['success' => true, 'message' => 'Rechnung ' . $invoice['invoice_number'] . ' wurde zum Versand eingeplant.']
-            : ['success' => false, 'error' => 'Versand nicht möglich (keine gültige E-Mail-Adresse oder Datei fehlt).'];
+            : ['success' => false, 'error' => 'Versand nicht möglich (keine gültige E-Mail-Adresse, oder die Datei fehlt oder wurde verändert).'];
     }
 
     // ── Lesen, Rechte, Download ────────────────────────────────────────────────────────────────────────────────
@@ -765,7 +1117,7 @@ final class InvoiceService
     }
 
     /**
-     * @param array{q?: string, type?: string, user_id?: int} $filter
+     * @param array{q?: string, type?: string, user_id?: int, einvoice?: string} $filter
      * @param string $sort Sortierschlüssel aus ListRegistry (4.5.4); '' = neueste zuerst
      * @return list<array<string, mixed>>
      */
@@ -785,7 +1137,7 @@ final class InvoiceService
     /**
      * Anzahl der Rechnungen zu demselben Filter wie {@see self::listInvoices()}.
      *
-     * @param array{q?: string, type?: string, user_id?: int} $filter
+     * @param array{q?: string, type?: string, user_id?: int, einvoice?: string} $filter
      */
     public function countInvoices(array $filter = []): int
     {
@@ -795,7 +1147,7 @@ final class InvoiceService
     }
 
     /**
-     * @param array{q?: string, type?: string, user_id?: int} $filter
+     * @param array{q?: string, type?: string, user_id?: int, einvoice?: string} $filter
      * @return array{0: string, 1: list<int|string>}
      */
     private function invoiceFilter(array $filter): array
@@ -810,6 +1162,13 @@ final class InvoiceService
         if (in_array($filter['type'] ?? '', [self::TYPE_INVOICE, self::TYPE_CANCELLATION], true)) {
             $where[] = 'type = ?';
             $params[] = $filter['type'];
+        }
+        $einvoice = $filter['einvoice'] ?? '';
+        if (is_string($einvoice) && EInvoicePolicy::isChoice($einvoice) && $this->einvoiceAvailable()) {
+            $where[] = $einvoice === EInvoicePolicy::PLAIN ? 'einvoice_format IS NULL' : 'einvoice_format = ?';
+            if ($einvoice !== EInvoicePolicy::PLAIN) {
+                $params[] = $einvoice;
+            }
         }
         if ((int) ($filter['user_id'] ?? 0) > 0) {
             $where[] = 'user_id = ?';
@@ -862,7 +1221,11 @@ final class InvoiceService
             ) ?: [];
             foreach ($rows as $row) {
                 $invoice = $this->mapInvoice($row, true);
-                unset($invoice['pdf_path']);
+                // Grund und Zeichen stehen im Snapshot.
+                unset($invoice['pdf_path'], $invoice['xml_path'], $invoice['einvoice_reason'], $invoice['einvoice_text'], $invoice['einvoice_glyphs']);
+                if ($invoice['einvoice_format'] === '') {
+                    unset($invoice['einvoice_format'], $invoice['einvoice_version'], $invoice['xml_sha256']);
+                }
                 $invoices[] = $invoice;
             }
         } while (count($rows) === 1000);
@@ -897,19 +1260,55 @@ final class InvoiceService
         if ($invoice === null || !self::canAccess($invoice, $userId, $canViewAll)) {
             return null;
         }
-        $path = $this->resolvePdf((string) $invoice['pdf_path']);
+        $path = $this->verifiedFile($invoice, 'pdf');
+
+        return $path === null ? null : ['path' => $path, 'filename' => self::downloadName($invoice), 'invoice' => $invoice];
+    }
+
+    /**
+     * XML der E-Rechnung für den Download (4.6.0), mit denselben Prüfungen wie downloadFor(). Rechnungen ohne XML ergeben null.
+     *
+     * @return array{path: string, filename: string, invoice: array<string, mixed>}|null
+     */
+    public function xmlDownloadFor(int $invoiceId, int $userId, bool $canViewAll): ?array
+    {
+        $invoice = $this->invoice($invoiceId);
+        if ($invoice === null || !self::canAccess($invoice, $userId, $canViewAll) || $invoice['xml_path'] === '') {
+            return null;
+        }
+        $path = $this->verifiedFile($invoice, 'xml');
+
+        return $path === null ? null : ['path' => $path, 'filename' => self::xmlDownloadName($invoice), 'invoice' => $invoice];
+    }
+
+    /**
+     * Pfad einer abgelegten Datei, wenn sie im Rechnungsbereich liegt und ihre SHA-256 stimmt.
+     *
+     * @param array<string, mixed> $invoice
+     * @param 'pdf'|'xml' $type
+     */
+    private function verifiedFile(array $invoice, string $type): ?string
+    {
+        $label = $type === 'pdf' ? 'Rechnungs-PDF' : 'Rechnungs-XML';
+        $path = $this->resolveFile((string) ($invoice[$type . '_path'] ?? ''), $type);
         if ($path === null) {
-            $this->log('warning', 'Rechnungs-PDF fehlt.', ['invoice' => $invoiceId]);
+            $this->log('warning', $label . ' fehlt.', ['invoice' => $invoice['id']]);
 
             return null;
         }
-        if (!hash_equals((string) $invoice['pdf_sha256'], (string) hash_file('sha256', $path))) {
-            $this->log('error', 'Rechnungs-PDF wurde verändert (SHA-256 stimmt nicht).', ['invoice' => $invoiceId]);
+        if (!hash_equals((string) $invoice[$type . '_sha256'], (string) hash_file('sha256', $path))) {
+            $this->log('error', $label . ' wurde verändert (SHA-256 stimmt nicht).', ['invoice' => $invoice['id']]);
 
             return null;
         }
 
-        return ['path' => $path, 'filename' => self::downloadName($invoice), 'invoice' => $invoice];
+        return $path;
+    }
+
+    /** @param array<string, mixed> $invoice */
+    public static function xmlDownloadName(array $invoice): string
+    {
+        return substr(self::downloadName($invoice), 0, -4) . '.xml';
     }
 
     /** @param array<string, mixed> $invoice */
@@ -919,9 +1318,10 @@ final class InvoiceService
     }
 
     /**
-     * Bezahlte Bestellungen ohne gültige Rechnung (Admin: manuell erstellen, z. B. Rechnungskauf).
+     * Bezahlte Bestellungen ohne gültige Rechnung (Admin: manuell erstellen, z. B. Rechnungskauf). Bei eingeschalteter E-Rechnung nennt
+     * `missing` die Angaben, an denen die Automatik scheitert, und `format_text` das vorgesehene Format mit Grund (4.6.0); sonst leer.
      *
-     * @return list<array{id: int, order_number: string, customer: string, total: float, currency: string, created_at: string}>
+     * @return list<array{id: int, order_number: string, customer: string, total: float, currency: string, created_at: string, missing: list<string>, format_text: string}>
      */
     public function ordersWithoutInvoice(int $limit = 50): array
     {
@@ -945,6 +1345,8 @@ final class InvoiceService
             return [];
         }
 
+        $checks = $this->settings()['einvoice_mode'] === self::EINVOICE_OFF ? [] : $this->previewOrders(array_map(static fn (object $row): int => (int) $row->id, $rows));
+
         return array_map(static fn (object $row): array => [
             'id' => (int) $row->id,
             'order_number' => (string) $row->order_number,
@@ -952,7 +1354,40 @@ final class InvoiceService
             'total' => (float) ((float) ($row->total_amount ?? 0) > 0 ? $row->total_amount : (float) ($row->amount ?? 0) + (float) ($row->tax_amount ?? 0)),
             'currency' => (string) ($row->currency ?: 'EUR'),
             'created_at' => (string) $row->created_at,
+            'missing' => $checks[(int) $row->id]['missing'] ?? [],
+            'format_text' => $checks[(int) $row->id]['format_text'] ?? '',
         ], $rows);
+    }
+
+    /**
+     * Prüft Bestellungen wie die Automatik, mit einer Abfrage für alle.
+     *
+     * @param list<int> $ids
+     * @return array<int, array{missing: list<string>, format_text: string}>
+     */
+    private function previewOrders(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $checks = [];
+        try {
+            $settings = $this->settings();
+            $shared = ['seller' => $this->seller($settings)['data'], 'rate' => $this->configuredTaxRate()];
+            $orders = $this->db->get_results(
+                "SELECT o.*, p.name AS plan_name FROM {$this->prefix}orders o LEFT JOIN {$this->prefix}subscription_plans p ON p.id = o.plan_id WHERE o.id IN ("
+                . implode(', ', array_fill(0, count($ids), '?')) . ')',
+                $ids
+            ) ?: [];
+            foreach ($orders as $order) {
+                $preview = self::previewResult($this->buildInvoiceSnapshot($order, $settings, [], ($this->clock)(), $shared));
+                $checks[(int) $order->id] = ['missing' => $preview['error'] !== '' ? [rtrim($preview['error'], '.')] : $preview['missing'], 'format_text' => $preview['text']];
+            }
+        } catch (\Throwable $e) {
+            $this->log('warning', 'Bestellungen ohne Rechnung konnten nicht geprüft werden.', ['exception' => $e::class]);
+        }
+
+        return $checks;
     }
 
     /**
@@ -971,6 +1406,87 @@ final class InvoiceService
         };
 
         return ['invoice' => $preview($settings['number_format']), 'cancellation' => $preview($settings['cancellation_format'])];
+    }
+
+    // ── Dateien ohne Rechnung ──────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * PDF und XML im Rechnungsordner, zu denen keine Rechnung gehört (4.6.0), neueste zuerst. Sie bleiben, wenn PHP mitten in einer Vergabe
+     * hart endet (Absturz, Stromausfall), oder wenn nur die Datenbank aus einer älteren Sicherung stammt; dann gehören sie zu Rechnungen,
+     * die der Kunde schon hat. Deshalb löscht das CMS sie nie von selbst. Jüngere Dateien als ORPHAN_FILE_AGE und fremde Namen zählen nicht.
+     *
+     * @return list<array{path: string, size: int, modified: int, number_known: bool}> `number_known`: Zur Nummer im Namen gibt es eine Rechnung
+     */
+    public function orphanFiles(): array
+    {
+        if (!$this->einvoiceAvailable()) {
+            return []; // vor dem Datenbank-Update ist nicht zu sagen, wozu ein XML gehört
+        }
+        $open = [];
+        try {
+            $base = rtrim(($this->storageDir)(''), '/\\') . DIRECTORY_SEPARATOR;
+            // Erst die Dateien, dann die Zeilen: Eine Rechnung, die dazwischen entsteht, fällt so nicht auf.
+            foreach (is_dir($base) ? (scandir($base, SCANDIR_SORT_NONE) ?: []) : [] as $year) {
+                foreach (preg_match('/^\d{4}$/D', $year) === 1 && is_dir($base . $year) ? (scandir($base . $year, SCANDIR_SORT_NONE) ?: []) : [] as $name) {
+                    $open[$year . '/' . $name] = true;
+                }
+            }
+            $numbers = [];
+            $rows = $open === [] ? [] : $this->db->getPdo()->query("SELECT pdf_path, xml_path FROM {$this->prefix}invoices", \PDO::FETCH_ASSOC);
+            foreach ($rows as $row) {
+                unset($open[(string) $row['pdf_path']], $open[(string) ($row['xml_path'] ?? '')]);
+                $numbers[substr((string) $row['pdf_path'], 0, -13)] = true;
+            }
+        } catch (\Throwable $e) {
+            $this->log('warning', 'Rechnungsordner konnte nicht abgeglichen werden.', ['exception' => $e::class]);
+
+            return [];
+        }
+        $files = [];
+        $limit = ($this->clock)() - self::ORPHAN_FILE_AGE;
+        foreach (array_keys($open) as $path) {
+            if (preg_match(self::FILE_PATTERN, $path) !== 1 || !is_file($base . $path) || is_link($base . $path)) {
+                continue;
+            }
+            $modified = (int) @filemtime($base . $path);
+            if ($modified > 0 && $modified <= $limit) {
+                $files[] = ['path' => $path, 'size' => (int) @filesize($base . $path), 'modified' => $modified, 'number_known' => isset($numbers[substr($path, 0, -13)])];
+            }
+        }
+        usort($files, static fn (array $a, array $b): int => [$b['modified'], $a['path']] <=> [$a['modified'], $b['path']]);
+
+        return $files;
+    }
+
+    /**
+     * Entfernt ausgewählte Dateien ohne Rechnung, höchstens ORPHAN_FILE_LIMIT. Prüft jede Datei direkt davor noch einmal: Name, Ort, Alter und
+     * dass keine Rechnung auf sie zeigt. Im Zweifel bleibt die Datei.
+     *
+     * @param array<mixed> $paths `path` aus orphanFiles()
+     * @return array{removed: list<string>, kept: list<string>}
+     */
+    public function removeOrphanFiles(array $paths): array
+    {
+        $result = ['removed' => [], 'kept' => []];
+        $base = (string) realpath(($this->storageDir)(''));
+        foreach (array_slice(array_unique(array_filter($paths, is_string(...))), 0, self::ORPHAN_FILE_LIMIT) as $path) {
+            $gone = false;
+            try {
+                if (preg_match(self::FILE_PATTERN, $path, $m) === 1 && $this->einvoiceAvailable()) {
+                    $file = $base . DIRECTORY_SEPARATOR . strtr($path, '/', DIRECTORY_SEPARATOR);
+                    // resolveFile() folgt Verknüpfungen; nur eine Datei, die wirklich hier liegt, kommt infrage.
+                    $gone = $this->resolveFile($path, $m[1]) === $file
+                        && (int) filemtime($file) <= ($this->clock)() - self::ORPHAN_FILE_AGE
+                        && $this->db->get_var("SELECT 1 FROM {$this->prefix}invoices WHERE pdf_path = ? OR xml_path = ? LIMIT 1", [$path, $path]) === null
+                        && @unlink($file);
+                }
+            } catch (\Throwable $e) {
+                $this->log('warning', 'Datei ohne Rechnung nicht entfernt.', ['exception' => $e::class]);
+            }
+            $result[$gone ? 'removed' : 'kept'][] = $path;
+        }
+
+        return $result;
     }
 
     // ── Aufbewahrung und DSGVO ─────────────────────────────────────────────────────────────────────────────────
@@ -1003,10 +1519,10 @@ final class InvoiceService
         )->rowCount();
     }
 
-    /** Rechnungen, deren 10-jährige Frist (ab Ende des Ausstellungsjahres) abgelaufen ist – nur Anzeige, nie Löschung. */
+    /** Rechnungen, deren 8-jährige Frist (ab Ende des Ausstellungsjahres) abgelaufen ist – nur Anzeige, nie Löschung. */
     public function countBeyondRetention(): int
     {
-        $year = (int) date('Y', ($this->clock)()) - 10;
+        $year = (int) date('Y', ($this->clock)()) - self::RETENTION_YEARS;
 
         return (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}invoices WHERE issued_at < ?", [sprintf('%04d-01-01 00:00:00', $year)]);
     }
@@ -1014,7 +1530,8 @@ final class InvoiceService
     // ── Intern: Vergabe ────────────────────────────────────────────────────────────────────────────────────────
 
     /**
-     * Nummer vergeben, PDF erzeugen und ablegen, Zeile schreiben – alles in einer Transaktion.
+     * Nummer vergeben, PDF und bei einer E-Rechnung das XML erzeugen und ablegen, Zeile schreiben – alles in einer Transaktion.
+     * Scheitert ein Schritt, werden Nummer und Zeile zurückgerollt und beide Dateien entfernt.
      *
      * @param array<string, mixed> $snapshot ohne Nummer
      * @param array{type: string, order_id: ?int, user_id: ?int, cancels_invoice_id: ?int, created_by: ?int} $row
@@ -1024,13 +1541,14 @@ final class InvoiceService
     private function issue(array $snapshot, string $format, int $startNumber, array $row, \Closure $precondition, bool $sendMail, int $now): array
     {
         // Pflichtangaben vor der Vergabe prüfen (Nummer als Platzhalter), damit keine Nummer verbraucht wird.
-        $missing = self::missingMandatoryFields(['number' => 'x'] + $snapshot);
+        $missing = self::missingFields(['number' => 'x'] + $snapshot);
         if ($missing !== []) {
             $this->log('warning', 'Rechnung nicht erstellt: Pflichtangaben fehlen.', ['missing' => $missing, 'order' => $row['order_id']]);
 
             return ['success' => false, 'error' => 'Pflichtangaben fehlen: ' . implode(', ', $missing) . '.', 'missing' => $missing];
         }
 
+        $einvoice = (string) ($snapshot['einvoice']['format'] ?? '');
         $pdo = $this->db->getPdo();
         $nested = $pdo->inTransaction();
         $mysql = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql';
@@ -1051,8 +1569,9 @@ final class InvoiceService
             $createSequence();
         }
         for ($attempt = 1; ; $attempt++) {
-            $written = null;
+            $written = [];
             $conflict = null;
+            $hidden = null;
             $nested ? $pdo->exec('SAVEPOINT cms_invoice_issue') : $pdo->beginTransaction();
             try {
                 if ($nested && $mysql) {
@@ -1077,6 +1596,10 @@ final class InvoiceService
                     throw new \RuntimeException('Nummernkreis konnte nicht gelesen werden.');
                 }
                 $conflict = $precondition();
+                if ($conflict === null && $nested && $mysql && $row['type'] === self::TYPE_INVOICE && $row['order_id'] !== null) {
+                    $hidden = $this->invoiceMeanwhile($row['order_id'], $key, $sequenceNumber);
+                    $conflict = $hidden !== null ? 'Für diese Bestellung wurde soeben eine Rechnung erstellt.' : null;
+                }
                 if ($conflict !== null) {
                     throw new \RuntimeException($conflict);
                 }
@@ -1085,29 +1608,29 @@ final class InvoiceService
                     throw new \RuntimeException('Rechnungsnummer ' . $number . ' ist bereits vergeben (Nummernformat prüfen).');
                 }
                 $snapshot['number'] = $number;
-                $missing = self::missingMandatoryFields($snapshot);
+                $missing = self::missingFields($snapshot);
                 if ($missing !== []) {
                     throw new \RuntimeException('Pflichtangaben fehlen: ' . implode(', ', $missing));
                 }
 
-                $pdf = ($this->pdfRenderer)(self::renderHtml($snapshot));
+                $year = date('Y', $now);
+                $base = $year . '/' . preg_replace('/[^A-Za-z0-9\-_.]+/', '_', $number) . '-' . bin2hex(random_bytes(4));
+                $folder = rtrim(($this->storageDir)($year), '/\\') . DIRECTORY_SEPARATOR;
+                $xml = '';
+                if ($einvoice !== '') {
+                    // Erst das XML ablegen: PDF/A-3 bettet genau diese Datei ein.
+                    $xml = CiiBuilder::build($snapshot, $einvoice);
+                    self::store($folder . basename($base) . '.xml', $xml, 'Rechnungs-XML', $written);
+                }
+                $html = self::renderHtml($snapshot);
+                $pdf = $einvoice !== '' && EInvoiceProfile::isEmbedded($einvoice)
+                    ? ($this->archivalRenderer)($html, $folder . basename($base) . '.xml', \CMS\Services\PdfService::facturXRdf(EInvoiceProfile::xmpLevel($einvoice)))
+                    : ($this->pdfRenderer)($html);
                 if (!str_starts_with($pdf, '%PDF')) {
                     throw new \RuntimeException('Das PDF konnte nicht erzeugt werden.');
                 }
-                $year = date('Y', $now);
-                $relative = $year . '/' . preg_replace('/[^A-Za-z0-9\-_.]+/', '_', $number) . '-' . bin2hex(random_bytes(4)) . '.pdf';
-                $absolute = rtrim(($this->storageDir)($year), '/\\') . DIRECTORY_SEPARATOR . basename($relative);
-                $handle = @fopen($absolute, 'xb');
-                if ($handle === false) {
-                    throw new \RuntimeException('Rechnungs-PDF konnte nicht gespeichert werden.');
-                }
-                $written = $absolute;
-                $ok = fwrite($handle, $pdf) === strlen($pdf);
-                fclose($handle);
-                if (!$ok) {
-                    throw new \RuntimeException('Rechnungs-PDF konnte nicht vollständig gespeichert werden.');
-                }
-                @chmod($absolute, 0640);
+                $relative = $base . '.pdf';
+                self::store($folder . basename($relative), $pdf, 'Rechnungs-PDF', $written);
 
                 $totals = (array) $snapshot['totals'];
                 $period = (array) $snapshot['service_period'];
@@ -1125,6 +1648,13 @@ final class InvoiceService
                     ]
                 );
                 $invoiceId = (int) $this->db->lastInsertId();
+                if ($einvoice !== '') {
+                    // Eigene Anweisung: Ohne E-Rechnung bleibt der Weg auch vor dem Datenbank-Update auf v36 gangbar.
+                    $this->db->execute(
+                        "UPDATE {$this->prefix}invoices SET einvoice_format = ?, einvoice_version = ?, xml_path = ?, xml_sha256 = ? WHERE id = ?",
+                        [$einvoice, (string) $snapshot['einvoice']['version'], $base . '.xml', hash('sha256', $xml), $invoiceId]
+                    );
+                }
                 // Vergleichen-und-Setzen: läuft parallel eine zweite Vergabe, scheitert eine der beiden hier.
                 $updated = $this->db->execute(
                     "UPDATE {$this->prefix}invoice_sequences SET next_number = next_number + 1, updated_at = ? WHERE sequence_key = ? AND next_number = ?",
@@ -1134,6 +1664,10 @@ final class InvoiceService
                     throw new \RuntimeException('Nummernkreis wurde parallel geändert – bitte erneut versuchen.');
                 }
                 $nested ? $pdo->exec('RELEASE SAVEPOINT cms_invoice_issue') : $pdo->commit();
+                if ($nested) {
+                    self::$uncommitted[] = ['service' => $this, 'id' => $invoiceId, 'files' => $written];
+                }
+                self::$unfinished = [];
                 break;
             } catch (\Throwable $e) {
                 try {
@@ -1145,13 +1679,26 @@ final class InvoiceService
                     }
                 } catch (\Throwable) {
                 }
-                if ($written !== null && is_file($written)) {
-                    @unlink($written);
+                foreach ($written as $file) {
+                    if (is_file($file)) {
+                        @unlink($file);
+                    }
+                }
+                self::$unfinished = [];
+                // In der Transaktion eines Webhooks sieht $precondition() nur den Stand vom Beginn; ein gleichzeitiges Storno zeigt erst der
+                // eindeutige Schlüssel (4.6.0).
+                if ($conflict === null && $row['cancels_invoice_id'] !== null && $e instanceof \PDOException && (int) ($e->errorInfo[1] ?? 0) === 1062
+                    && $this->cancelledMeanwhile($row['cancels_invoice_id'])) {
+                    $conflict = 'Diese Rechnung wurde soeben storniert.';
                 }
                 // Sperrkonflikt (Deadlock, Lock-Timeout, SQLite belegt): bis zu dreimal neu versuchen – die Nummer war nie vergeben.
                 if (!$nested && $conflict === null && $attempt < self::MAX_ATTEMPTS && self::isRetryable($e)) {
                     usleep(100000 * $attempt);
                     continue;
+                }
+                if ($hidden !== null) {
+                    // Die eigene Transaktion sieht diese Zeile nicht, deshalb wie gerade gelesen zurückgeben.
+                    return ['success' => true, 'existing' => true, 'invoice' => $hidden];
                 }
                 if ($conflict !== null) {
                     $existing = $row['type'] === self::TYPE_INVOICE && $row['order_id'] !== null ? $this->activeInvoiceIdForOrder((int) $row['order_id']) : null;
@@ -1182,36 +1729,108 @@ final class InvoiceService
     }
 
     /**
-     * @param array{period_end?: int, tax_mode?: string, customer_vat_id?: string} $options
-     * @param array<string, string> $settings
-     * @return array{snapshot?: array<string, mixed>, error?: string}
+     * Nach dem Ende einer Transaktion, in der Rechnungen entstanden sind (Webhook, 4.6.0). Nach einem Rollback entfernt der Aufruf die
+     * Dateien der zurückgerollten Rechnungen; gibt es die Zeile noch, bleiben sie.
      */
-    private function buildInvoiceSnapshot(object $order, array $settings, array $options, int $now): array
+    public static function afterTransaction(bool $committed): void
     {
-        $contact = json_decode((string) ($order->contact_data ?? ''), true);
-        $contact = is_array($contact) ? $contact : [];
-        $field = static function (string ...$keys) use ($order, $contact): string {
-            foreach ($keys as $key) {
-                $value = trim((string) ($order->{$key} ?? $contact[$key] ?? ''));
-                if ($value !== '') {
-                    return $value;
+        $entries = self::$uncommitted;
+        self::$uncommitted = [];
+        if ($committed) {
+            return;
+        }
+        foreach ($entries as ['service' => $service, 'id' => $id, 'files' => $files]) {
+            try {
+                if ($service->invoice($id) !== null) {
+                    continue;
+                }
+                foreach ($files as $file) {
+                    if (is_file($file)) {
+                        @unlink($file);
+                    }
+                }
+            } catch (\Throwable $e) {
+                $service->log('warning', 'Dateien einer zurückgerollten Rechnung nicht entfernt.', ['exception' => $e::class]);
+            }
+        }
+    }
+
+    /**
+     * Am Ende von PHP: Bricht ein Laufzeit- oder Speicherlimit eine Vergabe ab, läuft kein `catch`. Die Datenbank rollt von selbst
+     * zurück, die schon geschriebenen Dateien mit Kundendaten blieben liegen (4.6.0).
+     */
+    private static function removeUnfinished(): void
+    {
+        foreach (array_keys(self::$unfinished) as $file) {
+            if (is_file($file)) {
+                @unlink($file);
+            }
+        }
+        self::$unfinished = [];
+        try {
+            foreach (self::$uncommitted as ['service' => $service]) {
+                // Eine jetzt noch offene Transaktion verwirft PHP ohnehin; erst danach ist die Zeile sicher weg.
+                if ($service->db->getPdo()->inTransaction()) {
+                    $service->db->getPdo()->rollBack();
                 }
             }
+            self::afterTransaction(false);
+        } catch (\Throwable) {
+            // Ohne Datenbank bleibt offen, ob die Rechnung gespeichert ist: Dateien behalten.
+        }
+    }
 
-            return '';
-        };
+    /**
+     * Legt eine Datei exklusiv an und merkt sie vor, damit ein Abbruch sie entfernt.
+     *
+     * @param list<string> $written
+     */
+    private static function store(string $path, string $bytes, string $label, array &$written): void
+    {
+        $handle = @fopen($path, 'xb');
+        if ($handle === false) {
+            throw new \RuntimeException($label . ' konnte nicht gespeichert werden.');
+        }
+        $written[] = $path;
+        self::$unfinished[$path] = true;
+        if (!self::$shutdownRegistered) {
+            self::$shutdownRegistered = true;
+            register_shutdown_function(self::removeUnfinished(...));
+        }
+        $ok = @fwrite($handle, $bytes) === strlen($bytes);
+        $ok = fclose($handle) && $ok;
+        if (!$ok) {
+            throw new \RuntimeException($label . ' konnte nicht vollständig gespeichert werden.');
+        }
+        @chmod($path, 0640);
+    }
+
+    /**
+     * @param array<string, mixed> $options siehe createForOrder()
+     * @param array<string, string> $settings
+     * @param array{seller?: array<string, string>, rate?: float|null} $shared einmal gelesene Angaben für viele Bestellungen
+     * @return array{snapshot?: array<string, mixed>, decision?: array{format: string, reason: string, blocked: bool}, plain_instead?: bool, error?: string}
+     */
+    private function buildInvoiceSnapshot(object $order, array $settings, array $options, int $now, array $shared = []): array
+    {
+        $choice = is_scalar($options['einvoice'] ?? null) ? (string) $options['einvoice'] : '';
+        if ($choice !== '' && ($problem = $this->choiceProblem($choice)) !== '') {
+            return ['error' => $problem];
+        }
+        $contact = json_decode((string) ($order->contact_data ?? ''), true);
+        $contact = is_array($contact) ? $contact : [];
         $vatInput = trim((string) ($options['customer_vat_id'] ?? ''));
-        $customerVat = strtoupper((string) preg_replace('/\s+/', '', $vatInput !== '' ? $vatInput : $field('vat_id', 'ust_id', 'ustid', 'vat')));
-        $customer = [
-            'name' => trim($field('forename', 'firstname', 'first_name') . ' ' . $field('lastname', 'last_name')) ?: $field('customer_name', 'name'),
-            'company' => $field('company'),
-            'street' => $field('street', 'address'),
-            'zip' => $field('zip', 'postal_code'),
-            'city' => $field('city'),
-            'country' => $field('country'),
-            'email' => $field('email', 'customer_email'),
-            'vat_id' => mb_substr($customerVat, 0, 20),
-        ];
+        $customer = self::orderCustomer($order, $vatInput);
+        $changed = self::customerChanges($options['customer'] ?? null);
+        if (isset($changed['vat_id']) && $changed['vat_id'] !== '' && $changed['vat_id'] !== EInvoiceCustomer::normalizeVatId($customer['vat_id'])) {
+            // Nur eine geänderte Nummer ist eine Eingabe der Verwaltung; ein vorbelegtes, unverändertes Feld nicht (D46-17).
+            $vatInput = $changed['vat_id'];
+        }
+        $customer = array_intersect_key($changed, $customer) + $customer;
+        // Ohne Angabe des Kunden entscheidet die Firma, auch eine hier geänderte (D46-08).
+        $given = EInvoiceCustomer::forOrder(['company' => $customer['company'], 'contact_data' => (string) ($order->contact_data ?? '')]);
+        $type = $changed['type'] ?? ($given['type_source'] === EInvoiceCustomer::SOURCE_GIVEN || !isset($changed['company'])
+            ? $given['type'] : ($customer['company'] !== '' ? EInvoiceCustomer::BUSINESS : EInvoiceCustomer::PRIVATE));
         if ($customer['name'] === '' && $customer['company'] !== '') {
             $customer['name'] = $customer['company'];
             $customer['company'] = '';
@@ -1229,9 +1848,12 @@ final class InvoiceService
         if (!isset(self::TAX_MODES[$mode])) {
             return ['error' => 'Unbekannter Steuermodus.'];
         }
-        // Reverse Charge automatisch: Regelbesteuerung, keine Steuer berechnet, EU-Ausland mit USt-IdNr.
+        // Reverse Charge automatisch: Regelbesteuerung, keine Steuer berechnet, EU-Ausland mit USt-IdNr. Die Nummer, die der Kunde im
+        // Bestellablauf angibt (4.6.0, dort immer mit `customer_type`), ändert nichts, solange ein Hinweis zur Befreiung gilt (D46-17):
+        // Sonst würde aus der steuerfreien Leistung eines befreiten Betreibers Reverse Charge. Eine Nummer der Verwaltung wirkt wie bisher.
         $country = self::countryCode($customer['country']);
-        if ($mode === self::TAX_STANDARD && $tax == 0.0 && $customer['vat_id'] !== '' && $country !== 'DE' && in_array($country, self::EU_COUNTRIES, true)) {
+        $exemptStays = $vatInput === '' && isset($contact['customer_type']) && $settings['exempt_note'] !== '';
+        if ($mode === self::TAX_STANDARD && !$exemptStays && $tax == 0.0 && $customer['vat_id'] !== '' && $country !== 'DE' && in_array($country, self::EU_COUNTRIES, true)) {
             $mode = self::TAX_REVERSE_CHARGE;
         }
 
@@ -1249,7 +1871,7 @@ final class InvoiceService
             if (abs($net + $tax - $gross) > 0.01) {
                 return ['error' => 'Die Beträge der Bestellung sind widersprüchlich (Netto + Steuer ≠ Brutto).'];
             }
-            $rate = self::taxRate($net, $tax, $this->configuredTaxRate());
+            $rate = self::taxRate($net, $tax, array_key_exists('rate', $shared) ? $shared['rate'] : $this->configuredTaxRate());
         }
         if ($gross <= 0.0) {
             return ['error' => 'Die Bestellung hat keinen Rechnungsbetrag.'];
@@ -1270,8 +1892,9 @@ final class InvoiceService
             'type' => self::TYPE_INVOICE,
             'number' => '',
             'issued_at' => date('Y-m-d', $now),
-            'service_period' => self::servicePeriod($cycle, $paidTs, isset($options['period_end']) ? (int) $options['period_end'] : null),
-            'seller' => $this->seller($settings)['data'],
+            'service_period' => self::fixedPeriod($options['service_period'] ?? null)
+                ?? self::servicePeriod($cycle, $paidTs, isset($options['period_end']) ? (int) $options['period_end'] : null),
+            'seller' => $shared['seller'] ?? $this->seller($settings)['data'],
             'customer' => $customer,
             'items' => [[
                 'description' => $description,
@@ -1301,7 +1924,164 @@ final class InvoiceService
             'payment_note' => 'Der Rechnungsbetrag wurde am ' . date('d.m.Y', $paidTs) . ' beglichen.',
         ];
 
-        return ['snapshot' => $snapshot];
+        // Ausgeschaltet und ohne Auswahl der Verwaltung bleibt der Snapshot bei Version 1, Byte für Byte wie in 4.5.4.
+        if ($settings['einvoice_mode'] === self::EINVOICE_OFF && ($choice === '' || $choice === EInvoicePolicy::PLAIN)) {
+            return ['snapshot' => $snapshot, 'decision' => EInvoicePolicy::decide($snapshot, $settings), 'plain_instead' => false];
+        }
+        $snapshot['customer'] += [
+            'type' => $type,
+            'type_source' => isset($changed['type']) ? EInvoiceCustomer::SOURCE_MANUAL : $given['type_source'],
+            'country_code' => CountryCodes::code($customer['country']) ?? '',
+            'buyer_reference' => $changed['buyer_reference'] ?? $given['buyer_reference'],
+        ];
+        $decision = EInvoicePolicy::decide($snapshot, $settings, $given['einvoice_format'], $choice);
+        $automatic = $choice === EInvoicePolicy::PLAIN ? EInvoicePolicy::decide($snapshot, $settings, $given['einvoice_format']) : $decision;
+
+        return [
+            'snapshot' => $this->withEinvoice($snapshot, $settings, $decision),
+            'decision' => $decision,
+            'plain_instead' => $choice === EInvoicePolicy::PLAIN && ($automatic['format'] !== '' || $automatic['blocked']),
+        ];
+    }
+
+    /**
+     * Ergänzt einen Snapshot zu Version 2 (Aufbau: EInvoiceProfile).
+     *
+     * @param array<string, mixed> $snapshot
+     * @param array<string, string> $settings
+     * @param array{format: string, reason: string} $decision
+     * @return array<string, mixed>
+     */
+    private function withEinvoice(array $snapshot, array $settings, array $decision): array
+    {
+        $format = $decision['format'];
+        $snapshot['version'] = EInvoiceProfile::SNAPSHOT_VERSION;
+        $seller = (array) $snapshot['seller'];
+        $own = $this->einvoiceSeller($settings, $seller);
+        $snapshot['seller'] = array_filter($own, static fn (string $value): bool => $value !== '') + $seller + $own;
+        $land = (string) $snapshot['seller']['country_code'];
+        if ($format !== '' && $land !== '' && CountryCodes::code((string) ($seller['country'] ?? '')) !== $land) {
+            // Weicht das gewählte Land von der Anschrift ab oder fehlt es dort, nennt auch das PDF das Land aus dem XML.
+            $snapshot['seller']['country'] = CountryCodes::name($land);
+        }
+        $customer = (array) $snapshot['customer'];
+        $snapshot['customer'] = $customer + [
+            'type' => ($customer['company'] ?? '') !== '' ? EInvoiceCustomer::BUSINESS : EInvoiceCustomer::PRIVATE,
+            'type_source' => EInvoiceCustomer::SOURCE_DERIVED,
+            'country_code' => CountryCodes::code((string) ($customer['country'] ?? '')) ?? '',
+            'buyer_reference' => '',
+        ];
+        $snapshot['items'] = array_map(static fn (mixed $item): array => (array) $item + ['unit' => 'C62'], (array) $snapshot['items']);
+        $snapshot['payment'] = EInvoiceProfile::payment($snapshot);
+        $snapshot['einvoice'] = [
+            'format' => $format,
+            'profile' => $format !== '' ? EInvoiceProfile::profile($format) : '',
+            'version' => $format !== '' ? EInvoiceProfile::version($format) : '',
+            'reason' => $decision['reason'],
+        ];
+        if ($format !== '') {
+            try {
+                $glyphs = \CMS\Services\PdfService::fieldsWithMissingGlyphs(['seller' => $snapshot['seller'], 'customer' => $snapshot['customer'], 'items' => $snapshot['items']]);
+            } catch (\Throwable) {
+                $glyphs = [];
+            }
+            // Zeichen, die im PDF als „?“ erscheinen: nur die Namen der Felder, für den Hinweis in der Verwaltung.
+            if ($glyphs !== []) {
+                $snapshot['einvoice']['glyphs'] = $glyphs;
+            }
+        }
+
+        return $snapshot;
+    }
+
+    /**
+     * Empfänger aus der Bestellung, ersatzweise aus `contact_data`.
+     *
+     * @param string $vatInput USt-IdNr. der Verwaltung, geht vor
+     * @return array{name: string, company: string, street: string, zip: string, city: string, country: string, email: string, vat_id: string}
+     */
+    private static function orderCustomer(object $order, string $vatInput = ''): array
+    {
+        $contact = json_decode((string) ($order->contact_data ?? ''), true);
+        $contact = is_array($contact) ? $contact : [];
+        $field = static function (string ...$keys) use ($order, $contact): string {
+            foreach ($keys as $key) {
+                $value = trim((string) ($order->{$key} ?? $contact[$key] ?? ''));
+                if ($value !== '') {
+                    return $value;
+                }
+            }
+
+            return '';
+        };
+        $customerVat = strtoupper((string) preg_replace('/\s+/', '', $vatInput !== '' ? $vatInput : $field('vat_id', 'ust_id', 'ustid', 'vat')));
+
+        return [
+            'name' => trim($field('forename', 'firstname', 'first_name') . ' ' . $field('lastname', 'last_name')) ?: $field('customer_name', 'name'),
+            'company' => $field('company'),
+            'street' => $field('street', 'address'),
+            'zip' => $field('zip', 'postal_code'),
+            'city' => $field('city'),
+            'country' => $field('country'),
+            'email' => $field('email', 'customer_email'),
+            'vat_id' => mb_substr($customerVat, 0, 20),
+        ];
+    }
+
+    /** Warum diese Auswahl der Verwaltung nicht geht; leer, wenn sie geht. */
+    private function choiceProblem(string $choice): string
+    {
+        return match (true) {
+            !EInvoicePolicy::isChoice($choice) => 'Unbekanntes Format der Rechnung.',
+            $choice !== EInvoicePolicy::PLAIN && !$this->einvoiceAvailable() => 'E-Rechnungen sind erst nach dem Datenbank-Update möglich. Starte es unter Updates.',
+            default => '',
+        };
+    }
+
+    /**
+     * Angaben der Verwaltung zum Empfänger, nur bekannte Felder und bereinigt. Ein leerer Text leert das Feld.
+     *
+     * @return array<string, string>
+     */
+    private static function customerChanges(mixed $input): array
+    {
+        $changed = [];
+        foreach (['company' => 150, 'name' => 200, 'street' => 200, 'zip' => 20, 'city' => 100, 'country' => 100, 'email' => 150, 'vat_id' => 40, 'buyer_reference' => EInvoiceCustomer::REFERENCE_MAX_LENGTH] as $key => $max) {
+            if (is_array($input) && is_scalar($input[$key] ?? null)) {
+                $changed[$key] = mb_substr(trim(\CMS\PlainText::stripTags((string) $input[$key])), 0, $max);
+            }
+        }
+        if (isset($changed['vat_id'])) {
+            $changed['vat_id'] = mb_substr(EInvoiceCustomer::normalizeVatId($changed['vat_id']), 0, 20);
+        }
+        if (is_array($input) && in_array($input['type'] ?? null, EInvoiceCustomer::TYPES, true)) {
+            $changed['type'] = $input['type'];
+        }
+
+        return $changed;
+    }
+
+    /** @return array{start: string, end: string}|null Zeitraum aus gültigen Kalendertagen, sonst null */
+    private static function fixedPeriod(mixed $period): ?array
+    {
+        $start = is_array($period) && is_string($period['start'] ?? null) ? $period['start'] : '';
+        $end = is_array($period) && is_string($period['end'] ?? null) ? $period['end'] : '';
+
+        return CiiBuilder::date($start) !== null && CiiBuilder::date($end) !== null && $start <= $end
+            ? ['start' => substr($start, 0, 10), 'end' => substr($end, 0, 10)] : null;
+    }
+
+    /**
+     * Fehlende Pflichtangaben einer Rechnung, bei einer E-Rechnung samt den Angaben für ihr Format.
+     *
+     * @param array<string, mixed> $snapshot
+     * @return list<string>
+     */
+    private static function missingFields(array $snapshot): array
+    {
+        $format = (string) ($snapshot['einvoice']['format'] ?? '');
+
+        return array_values(array_unique([...self::missingMandatoryFields($snapshot), ...($format !== '' ? EInvoiceRules::missing($snapshot, $format) : [])]));
     }
 
     /**
@@ -1381,7 +2161,11 @@ final class InvoiceService
         // W4.2 (AP-08 INFO-6): Monatsschritte in der Zeitzone der Seite, am Monatsletzten begrenzt.
         $zone = new \DateTimeZone(date_default_timezone_get());
         if ($periodEnd !== null && $periodEnd > 0) {
-            return ['start' => date('Y-m-d', (int) BillingCycle::shift($periodEnd, $cycle, -1, $zone)), 'end' => date('Y-m-d', $periodEnd - 1)];
+            // Ende = Kalendertag vor dem Folgetermin. Anbieter melden eine Uhrzeit, der Tag selbst gehört schon zur nächsten Rechnung.
+            return [
+                'start' => date('Y-m-d', (int) BillingCycle::shift($periodEnd, $cycle, -1, $zone)),
+                'end' => (new \DateTimeImmutable('@' . $periodEnd))->setTimezone($zone)->modify('-1 day')->format('Y-m-d'),
+            ];
         }
 
         // Audit 4.3 REST-07: Ende = Kalendertag vor dem Folgetermin in der Zeitzone der Seite, nicht minus 86400 s
@@ -1391,6 +2175,10 @@ final class InvoiceService
         return ['start' => $paid->format('Y-m-d'), 'end' => BillingCycle::addMonths($paid, BillingCycle::MONTHS[$cycle])->modify('-1 day')->format('Y-m-d')];
     }
 
+    /**
+     * Land für die Erkennung von Reverse Charge. Bewusst nicht streng: leer heißt DE, Unbekanntes kommt unverändert zurück. Mehr Namen zu
+     * erkennen, würde den Steuermodus künftiger Rechnungen ändern; die E-Rechnung nimmt deshalb EInvoice\CountryCodes.
+     */
     private static function countryCode(string $country): string
     {
         $value = strtoupper(trim($country));
@@ -1432,7 +2220,10 @@ final class InvoiceService
             return ['success' => true, 'skipped' => true];
         }
 
-        return $this->createCancellation($invoiceId, $reason);
+        $result = $this->createCancellation($invoiceId, $reason);
+
+        // Die Verwaltung war schneller: Das Storno ist da, kein Fehler und kein Alarm (4.6.0).
+        return empty($result['success']) && $this->cancelledMeanwhile($invoiceId) ? ['success' => true, 'skipped' => true] : $result;
     }
 
     /** Nummer der gültigen (nicht stornierten) Rechnung einer Bestellung oder null. */
@@ -1462,6 +2253,58 @@ final class InvoiceService
         return $id !== null ? (int) $id : null;
     }
 
+    /** Gibt es inzwischen ein Storno? Liest mit Sperre und damit den gespeicherten Stand, nicht den vom Beginn einer fremden Transaktion. */
+    private function cancelledMeanwhile(int $invoiceId): bool
+    {
+        $lock = $this->db->getPdo()->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' LOCK IN SHARE MODE' : '';
+        try {
+            return $this->db->get_var("SELECT id FROM {$this->prefix}invoices WHERE cancels_invoice_id = ? LIMIT 1{$lock}", [$invoiceId]) !== null;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Gültige Rechnung zur Bestellung, die nach dem Beginn einer fremden Transaktion entstanden und darin nicht zu sehen ist (4.6.0).
+     *
+     * Die Sperre des Nummernkreises liegt schon: Alle kleineren Nummern sind gespeichert und kommen nicht mehr dazu. Gelesen werden nur die
+     * Nummern, die der eigenen Transaktion fehlen, einzeln über den eindeutigen Schlüssel. So sperrt die Abfrage nur fertige Zeilen und
+     * keine Lücken; eine Lückensperre auf der Bestellung hielte gleichzeitige Stornos auf und könnte Deadlocks auslösen. Nur wenn es eine
+     * solche Rechnung gibt, warten neue Stornos bis zum Ende der Transaktion (Frage nach ihrem Storno).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function invoiceMeanwhile(int $orderId, string $key, int $nextNumber): ?array
+    {
+        // Selbst vergebene Nummern stehen oben und sind sichtbar. Eine Zeile mehr gehört sicher zum Stand vom Beginn der Transaktion.
+        $limit = count(self::$uncommitted) + 1;
+        $visible = [];
+        foreach ($this->db->get_results(
+            "SELECT sequence_number FROM {$this->prefix}invoices WHERE sequence_key = ? AND sequence_number < ? ORDER BY sequence_number DESC LIMIT {$limit}",
+            [$key, $nextNumber]
+        ) ?: [] as $row) {
+            $visible[(int) $row->sequence_number] = true;
+        }
+        $last = count($visible) === $limit ? (int) array_key_last($visible) : 0;
+        for ($number = $nextNumber - 1; $number > $last; $number--) {
+            if (isset($visible[$number])) {
+                continue;
+            }
+            $row = $this->db->get_row(
+                "SELECT * FROM {$this->prefix}invoices WHERE sequence_key = ? AND sequence_number = ? LOCK IN SHARE MODE",
+                [$key, $number]
+            );
+            if ($row === null) {
+                break; // Anfang des Nummernkreises
+            }
+            if ((int) $row->order_id === $orderId && $row->type === self::TYPE_INVOICE && !$this->cancelledMeanwhile((int) $row->id)) {
+                return $this->mapInvoice($row, true);
+            }
+        }
+
+        return null;
+    }
+
     /**
      * @param list<int> $ids
      * @return array<int, true>
@@ -1483,9 +2326,10 @@ final class InvoiceService
         return $result;
     }
 
-    private function resolvePdf(string $relative): ?string
+    /** @param 'pdf'|'xml' $type */
+    private function resolveFile(string $relative, string $type): ?string
     {
-        if (preg_match('#^\d{4}/[A-Za-z0-9\-_.]+\.pdf$#', $relative) !== 1 || str_contains($relative, '..')) {
+        if (preg_match('#^\d{4}/[A-Za-z0-9\-_.]+\.' . $type . '$#D', $relative) !== 1 || str_contains($relative, '..')) {
             return null;
         }
         try {
@@ -1505,21 +2349,32 @@ final class InvoiceService
     private function mailInvoice(array $invoice): bool
     {
         $email = trim((string) ($invoice['snapshot']['customer']['email'] ?? ''));
-        $path = $this->resolvePdf((string) ($invoice['pdf_path'] ?? ''));
-        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false || $path === null) {
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
             return false;
         }
+        // Ein Anhang: bei XRechnung das XML, sonst das PDF. Beide nur unverändert (SHA-256).
+        $format = (string) ($invoice['einvoice_format'] ?? '');
+        $asXml = $format !== '' && !EInvoiceProfile::isEmbedded($format);
+        $path = $this->verifiedFile($invoice, $asXml ? 'xml' : 'pdf');
+        if ($path === null) {
+            return false;
+        }
+        $form = match (true) {
+            $format === '' => 'als PDF',
+            $asXml => 'als E-Rechnung im Format ' . EInvoiceProfile::label($format) . ' (XML-Datei)',
+            default => 'als E-Rechnung im Format ' . EInvoiceProfile::label($format) . ' (PDF mit eingebetteten Rechnungsdaten)',
+        };
         $isCancellation = $invoice['type'] === self::TYPE_CANCELLATION;
         $seller = (string) ($invoice['snapshot']['seller']['name'] ?? '');
         $subject = ($isCancellation ? 'Stornorechnung ' : 'Ihre Rechnung ') . $invoice['invoice_number'] . ($seller !== '' ? ' – ' . $seller : '');
         $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
         $html = '<p>Guten Tag ' . $e((string) ($invoice['snapshot']['customer']['name'] ?? '')) . ',</p>'
             . '<p>' . ($isCancellation ? 'anbei erhalten Sie die Stornorechnung ' : 'vielen Dank für Ihre Zahlung. Anbei erhalten Sie Ihre Rechnung ')
-            . '<strong>' . $e((string) $invoice['invoice_number']) . '</strong> über ' . $e(self::formatMoney((float) $invoice['gross_total'], (string) $invoice['currency'])) . ' als PDF.</p>'
-            . '<p>Alle Rechnungen finden Sie auch im Mitgliederbereich unter „Abo &amp; Bestellungen → Rechnungen“.</p>'
+            . '<strong>' . $e((string) $invoice['invoice_number']) . '</strong> über ' . $e(self::formatMoney((float) $invoice['gross_total'], (string) $invoice['currency'])) . ' ' . $form . '.</p>'
+            . '<p>Alle Rechnungen finden Sie auch im Mitgliederbereich unter „Abo &amp; Bestellungen → Rechnungen“.' . ($asXml ? ' Dort liegt auch ein PDF zur Ansicht.' : '') . '</p>'
             . ($seller !== '' ? '<p>Mit freundlichen Grüßen<br>' . $e($seller) . '</p>' : '');
         try {
-            return ($this->mailer)($email, $subject, $html, $path, self::downloadName($invoice));
+            return ($this->mailer)($email, $subject, $html, $path, $asXml ? self::xmlDownloadName($invoice) : self::downloadName($invoice));
         } catch (\Throwable $e) {
             $this->log('warning', 'Rechnungsmail konnte nicht eingeplant werden.', ['invoice' => $invoice['id'], 'exception' => $e->getMessage()]);
 
@@ -1562,6 +2417,10 @@ final class InvoiceService
             'tax_mode' => (string) $row->tax_mode,
             'pdf_path' => (string) $row->pdf_path,
             'pdf_sha256' => (string) $row->pdf_sha256,
+            'einvoice_format' => (string) ($row->einvoice_format ?? ''),
+            'einvoice_version' => (string) ($row->einvoice_version ?? ''),
+            'xml_path' => (string) ($row->xml_path ?? ''),
+            'xml_sha256' => (string) ($row->xml_sha256 ?? ''),
             'created_by' => (int) ($row->created_by ?? 0),
             'restricted_at' => (string) ($row->restricted_at ?? ''),
             'created_at' => (string) $row->created_at,
@@ -1570,6 +2429,11 @@ final class InvoiceService
         $snapshot = is_array($snapshot) ? $snapshot : [];
         $invoice['customer_name'] = trim((string) ($snapshot['customer']['company'] ?? '') . ' ' . (string) ($snapshot['customer']['name'] ?? ''));
         $invoice['cancels_number'] = (string) ($snapshot['cancels']['number'] ?? '');
+        // Grund des Formats und Felder mit ersetzten Zeichen für die Verwaltung (4.6.0); leer ohne E-Rechnung.
+        $einvoice = (array) ($snapshot['einvoice'] ?? []);
+        $invoice['einvoice_reason'] = (string) ($einvoice['reason'] ?? '');
+        $invoice['einvoice_text'] = EInvoicePolicy::text($invoice['einvoice_format'], $invoice['einvoice_reason'], (array) ($snapshot['customer'] ?? []));
+        $invoice['einvoice_glyphs'] = array_values((array) ($einvoice['glyphs'] ?? []));
         if ($withSnapshot) {
             $invoice['snapshot'] = $snapshot;
         }

@@ -3,10 +3,12 @@ declare(strict_types=1);
 
 /**
  * Rechnungen des eigenen Kontos (4.1.0, Bereich 5b). Routen `/member/subscription/invoices` und `/member/invoices`.
- * Download über `GET /member/invoices/{id}` (InvoiceHooks: Eigentumsprüfung, SHA-256-Prüfung, sonst 404).
+ * Download über `GET /member/invoices/{id}` (InvoiceHooks: Eigentumsprüfung, SHA-256-Prüfung, sonst 404), seit 4.6.0 bei E-Rechnungen auch
+ * `GET /member/invoices/{id}/xml`.
  */
 
 use CMS\Member\MemberI18n;
+use CMS\Services\Payments\EInvoice\EInvoiceProfile;
 use CMS\Services\Payments\InvoiceService;
 
 if (!defined('ABSPATH')) {
@@ -63,17 +65,27 @@ include __DIR__ . '/partials/header.php';
                                 <?php elseif (!empty($invoice['is_cancelled'])): ?>
                                     <span class="badge bg-secondary-lt"><?= $e($t('member.invoices.cancelled')) ?></span>
                                 <?php endif; ?>
+                                <?php if ($invoice['xml_path'] !== ''): ?>
+                                    <span class="badge bg-blue-lt text-blue"><?= $e(EInvoiceProfile::label($invoice['einvoice_format'])) ?></span>
+                                <?php endif; ?>
                             </td>
                             <td><?= $e(MemberI18n::formatDate($invoice['issued_at'], false)) ?></td>
                             <td><?= $e(MemberI18n::formatDate($invoice['service_period_start'], false)) ?><?= $invoice['service_period_end'] !== $invoice['service_period_start'] ? ' – ' . $e(MemberI18n::formatDate($invoice['service_period_end'], false)) : '' ?></td>
                             <td><?= $e($money((float) $invoice['gross_total'], (string) $invoice['currency'])) ?></td>
-                            <td class="text-end"><a class="btn btn-sm btn-primary" href="/member/invoices/<?= (int) $invoice['id'] ?>"><?= $e($t('member.invoices.download')) ?><span class="visually-hidden"> <?= $e($invoice['invoice_number']) ?></span></a></td>
+                            <td class="text-end"><a class="btn btn-sm btn-primary" href="/member/invoices/<?= (int) $invoice['id'] ?>"><?= $e($t('member.invoices.download')) ?><span class="visually-hidden"> <?= $e($invoice['invoice_number']) ?></span></a>
+                                <?php if ($invoice['xml_path'] !== ''): ?>
+                                    <a class="btn btn-sm btn-outline-primary" href="/member/invoices/<?= (int) $invoice['id'] ?>/xml"><?= $e($t('member.invoices.download_xml')) ?><span class="visually-hidden"> <?= $e($invoice['invoice_number']) ?></span></a>
+                                <?php endif; ?>
+                            </td>
                         </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>
             </tbody>
         </table>
     </div>
-    <div class="card-footer text-secondary small"><?= $e($t('member.invoices.retention_hint')) ?></div>
+    <div class="card-footer text-secondary small">
+        <?php if (in_array(EInvoiceProfile::XRECHNUNG, array_column($invoices, 'einvoice_format'), true)): ?><p class="mb-1"><?= $e($t('member.invoices.xrechnung_hint')) ?></p><?php endif; ?>
+        <?= $e($t('member.invoices.retention_hint')) ?>
+    </div>
 </section>
 <?php include __DIR__ . '/partials/footer.php';

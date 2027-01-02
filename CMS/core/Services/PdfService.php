@@ -40,6 +40,15 @@ final class PdfService
     public const CACHE_TTL = 86400;
     public const CACHE_MAX_FILES = 200;
 
+    /** 4.6.0: Name der eingebetteten Rechnungsdaten, von Factur-X fest vorgegeben (PDF-Anhang und XMP müssen übereinstimmen). */
+    public const ARCHIVAL_XML_NAME = 'factur-x.xml';
+
+    /** 4.6.0: Ersatz für Zeichen ohne Glyphe im archivierbaren PDF. */
+    private const MISSING_GLYPH = '?';
+
+    /** @var array<int, true>|null Codepunkte, die DejaVu Sans normal und fett enthält (supportedCodepoints()) */
+    private static ?array $codepoints = null;
+
     /** Standard-Papierformat */
     private string $paperSize = 'A4';
 
@@ -217,6 +226,171 @@ final class PdfService
     }
 
     /**
+     * 4.6.0: PDF/A-3b mit eingebetteten Rechnungsdaten (ZUGFeRD/Factur-X) als Binär-String. Aussehen wie bei
+     * generateFromHtml(); dazu Farbprofil, eingebettete Schriften, XMP und der Anhang `factur-x.xml` mit der Beziehung
+     * „Alternative“. Erstell- und Änderungsdatum des Anhangs sind die der Datei.
+     *
+     * Das HTML darf nur die Schriftfamilie „DejaVu Sans“ in den Schnitten normal und fett benutzen; andere Schriften kann
+     * Dompdf nicht einbetten und bricht ab. Zeichen ohne Glyphe stehen im PDF als „?“ – betroffene Felder nennt
+     * fieldsWithMissingGlyphs().
+     *
+     * Die Aufrufe an Cpdf sind Interna von Dompdf; TESTS/einvoice-pdf hält sie fest.
+     *
+     * @param string $html    Vollständiges HTML (inkl. DOCTYPE)
+     * @param string $xmlPath Absoluter Pfad der fertigen XML-Datei; ihr Inhalt wird Byte für Byte eingebettet
+     * @param string $xmpRdf  Ein oder mehrere `rdf:Description`-Elemente, z. B. aus facturXRdf()
+     * @throws \InvalidArgumentException XML-Datei nicht lesbar oder leer, XMP-Angaben nicht wohlgeformt
+     * @throws \RuntimeException         Dompdf fehlt oder liefert kein PDF
+     */
+    public function generateArchival(string $html, string $xmlPath, string $xmpRdf): string
+    {
+        if (!$this->isAvailable()) {
+            throw new \RuntimeException('Dompdf ist nicht verfügbar.');
+        }
+        $xmlFile = realpath($xmlPath);
+        if ($xmlFile === false || !is_file($xmlFile) || !is_readable($xmlFile) || (int) filesize($xmlFile) === 0) {
+            throw new \InvalidArgumentException('Die XML-Datei für das PDF fehlt oder ist leer.');
+        }
+        self::assertWellFormedRdf($xmpRdf);
+
+        $html = self::replaceMissingGlyphsInHtml($this->sanitizeHtml(mb_scrub($html, 'UTF-8')));
+        $html = $this->localizeSameOriginImages($html);
+
+        $dompdf = $this->createInstance(true);
+        $dompdf->loadHtml($html, 'UTF-8');
+        $dompdf->setPaper($this->paperSize, $this->orientation);
+        $dompdf->render();
+
+        $canvas = $dompdf->getCanvas();
+        if (!$canvas instanceof \Dompdf\Adapter\CPDF) {
+            throw new \RuntimeException('PDF/A braucht die Ausgabe über Cpdf.');
+        }
+        $cpdf = $canvas->get_cpdf();
+        $cpdf->setAdditionalXmpRdf("\n" . trim($xmpRdf));
+        $cpdf->addEmbeddedFile($xmlFile, self::ARCHIVAL_XML_NAME, 'Rechnungsdaten im Format Factur-X', 'text/xml', [$cpdf->catalogId => 'Alternative']);
+
+        $pdf = (string) $dompdf->output();
+        if (!str_starts_with($pdf, '%PDF-')) {
+            throw new \RuntimeException('Dompdf hat kein PDF geliefert.');
+        }
+
+        return $pdf;
+    }
+
+    /**
+     * 4.6.0: XMP-Angaben für generateArchival(): Factur-X-Eigenschaften samt Erweiterungsschema. PDF/A verlangt das Schema,
+     * weil die Eigenschaften nicht zum Standardumfang von XMP gehören.
+     *
+     * @param string $conformanceLevel Profil in der Schreibweise von Factur-X, z. B. „EN 16931“
+     */
+    public static function facturXRdf(string $conformanceLevel = 'EN 16931'): string
+    {
+        $e = static fn (string $value): string => htmlspecialchars($value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+        $properties = '';
+        foreach ([
+            'DocumentFileName' => 'name of the embedded XML invoice file',
+            'DocumentType' => 'INVOICE',
+            'Version' => 'The actual version of the Factur-X XML schema',
+            'ConformanceLevel' => 'The conformance level of the embedded Factur-X data',
+        ] as $name => $description) {
+            $properties .= '<rdf:li rdf:parseType="Resource"><pdfaProperty:name>' . $name . '</pdfaProperty:name>'
+                . '<pdfaProperty:valueType>Text</pdfaProperty:valueType><pdfaProperty:category>external</pdfaProperty:category>'
+                . '<pdfaProperty:description>' . $description . '</pdfaProperty:description></rdf:li>' . "\n";
+        }
+
+        return '<rdf:Description xmlns:fx="urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#" rdf:about="">' . "\n"
+            . '<fx:DocumentType>INVOICE</fx:DocumentType>' . "\n"
+            . '<fx:DocumentFileName>' . self::ARCHIVAL_XML_NAME . '</fx:DocumentFileName>' . "\n"
+            . '<fx:Version>1.0</fx:Version>' . "\n"
+            . '<fx:ConformanceLevel>' . $e($conformanceLevel) . '</fx:ConformanceLevel>' . "\n"
+            . '</rdf:Description>' . "\n"
+            . '<rdf:Description xmlns:pdfaExtension="http://www.aiim.org/pdfa/ns/extension/" xmlns:pdfaSchema="http://www.aiim.org/pdfa/ns/schema#"'
+            . ' xmlns:pdfaProperty="http://www.aiim.org/pdfa/ns/property#" rdf:about="">' . "\n"
+            . '<pdfaExtension:schemas><rdf:Bag><rdf:li rdf:parseType="Resource">' . "\n"
+            . '<pdfaSchema:schema>Factur-X PDFA Extension Schema</pdfaSchema:schema>' . "\n"
+            . '<pdfaSchema:namespaceURI>urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#</pdfaSchema:namespaceURI>' . "\n"
+            . '<pdfaSchema:prefix>fx</pdfaSchema:prefix>' . "\n"
+            . '<pdfaSchema:property><rdf:Seq>' . "\n" . $properties . '</rdf:Seq></pdfaSchema:property>' . "\n"
+            . '</rdf:li></rdf:Bag></pdfaExtension:schemas>' . "\n"
+            . '</rdf:Description>';
+    }
+
+    /**
+     * 4.6.0: Felder mit Zeichen, die generateArchival() nicht darstellen kann. Verschachtelte Felder werden mit Punkten
+     * benannt, z. B. `customer.name` oder `items.0.description`. Die Werte selbst werden nicht zurückgegeben (Protokoll).
+     *
+     * @param array<array-key, mixed> $fields z. B. `seller`, `customer` und `items` aus dem Snapshot einer Rechnung
+     * @return list<string>
+     */
+    public static function fieldsWithMissingGlyphs(array $fields): array
+    {
+        $names = [];
+        foreach ($fields as $name => $value) {
+            if (is_array($value)) {
+                foreach (self::fieldsWithMissingGlyphs($value) as $child) {
+                    $names[] = $name . '.' . $child;
+                }
+            } elseif (is_string($value)) {
+                $lost = false;
+                self::replaceMissingGlyphs(mb_scrub($value, 'UTF-8'), $lost);
+                if ($lost) {
+                    $names[] = (string) $name;
+                }
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * 4.6.0: Ersetzt Zeichen ohne Glyphe in DejaVu Sans durch „?“, ein zusammengesetztes Zeichen (z. B. ein Emoji mit
+     * Hautfarbe) nur einmal. Steuerzeichen und unsichtbare Formatzeichen ohne Glyphe entfallen ohne Ersatz.
+     *
+     * @param bool $lost wird true, sobald sichtbarer Text verloren geht
+     */
+    public static function replaceMissingGlyphs(string $text, bool &$lost = false): string
+    {
+        $text = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x{9F}]/u', '', $text) ?? '';
+        if (preg_match_all('/[^\x00-\x7F]/u', $text, $matches) < 1) {
+            return $text;
+        }
+        $supported = self::supportedCodepoints();
+        $missing = [];
+        foreach (array_unique($matches[0]) as $char) {
+            if (!isset($supported[(int) mb_ord($char, 'UTF-8')])) {
+                $missing[$char] = true;
+            }
+        }
+        if ($missing === []) {
+            return $text;
+        }
+
+        // Nur Folgen außerhalb von ASCII: sonst könnte ein Zeichen wie `<` zu einem zusammengesetzten Zeichen zählen und
+        // mit ihm verschwinden.
+        return preg_replace_callback('/[^\x00-\x7F]+/u', static function (array $run) use ($missing, &$lost): string {
+            return preg_replace_callback('/\X/u', static function (array $cluster) use ($missing, &$lost): string {
+                $kept = '';
+                foreach (mb_str_split($cluster[0], 1, 'UTF-8') as $char) {
+                    if (!isset($missing[$char])) {
+                        $kept .= $char;
+                    } elseif (preg_match('/^[\p{Cf}\x{FE00}-\x{FE0F}\x{E0100}-\x{E01EF}]$/u', $char) === 1) {
+                        continue;
+                    } elseif (preg_match('/^\p{M}$/u', $char) === 1 && $kept !== '') {
+                        // Zusatzzeichen ohne Glyphe: Der Grundbuchstabe bleibt lesbar.
+                        $lost = true;
+                    } else {
+                        $lost = true;
+
+                        return self::MISSING_GLYPH;
+                    }
+                }
+
+                return $kept;
+            }, $run[0]) ?? '';
+        }, $text) ?? '';
+    }
+
+    /**
      * Erzeugt ein PDF und speichert es als Datei.
      *
      * @param string $html     HTML-Inhalt
@@ -296,12 +470,74 @@ final class PdfService
         $this->loaded = VendorRegistry::instance()->loadPackage('dompdf');
     }
 
+    /** Wie replaceMissingGlyphs() für den Inhalt von `<body>`; als Entität geschriebene Zeichen zählen mit. */
+    private static function replaceMissingGlyphsInHtml(string $html): string
+    {
+        $start = preg_match('/<body[^>]*>/i', $html, $match, PREG_OFFSET_CAPTURE) === 1 ? (int) $match[0][1] : 0;
+        // Der Titel steht nur in den Metadaten und braucht keine Glyphen, Steuerzeichen wären dort aber ungültiges XML.
+        $head = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', substr($html, 0, $start)) ?? '';
+        $body = preg_replace_callback('/&#?[a-z0-9]+;/i', static function (array $entity): string {
+            $char = html_entity_decode($entity[0], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+            return preg_match('/^[^\x00-\x7F]+$/u', $char) === 1 ? $char : $entity[0];
+        }, substr($html, $start)) ?? '';
+
+        return $head . self::replaceMissingGlyphs($body);
+    }
+
+    /**
+     * Codepunkte, die DejaVu Sans normal und fett enthält (Zeichentabellen `.ufm` aus dem mitgelieferten Dompdf).
+     *
+     * @return array<int, true>
+     */
+    private static function supportedCodepoints(): array
+    {
+        if (self::$codepoints !== null) {
+            return self::$codepoints;
+        }
+        $common = null;
+        foreach (['DejaVuSans', 'DejaVuSans-Bold'] as $font) {
+            $table = (string) @file_get_contents(ABSPATH . 'assets/dompdf/lib/fonts/' . $font . '.ufm');
+            if (preg_match_all('/^U (\d+) ;/m', $table, $matches) < 1) {
+                throw new \RuntimeException('Die Zeichentabelle der Schrift ' . $font . ' fehlt.');
+            }
+            $codepoints = array_fill_keys(array_map('intval', $matches[1]), true);
+            $common = $common === null ? $codepoints : array_intersect_key($common, $codepoints);
+        }
+
+        return self::$codepoints = $common;
+    }
+
+    /** @throws \InvalidArgumentException */
+    private static function assertWellFormedRdf(string $xmpRdf): void
+    {
+        $previous = libxml_use_internal_errors(true);
+        try {
+            $document = new \DOMDocument();
+            $valid = trim($xmpRdf) !== ''
+                && $document->loadXML('<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' . $xmpRdf . '</rdf:RDF>', LIBXML_NONET);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
+        if (!$valid) {
+            throw new \InvalidArgumentException('Die XMP-Angaben für das PDF sind nicht wohlgeformt.');
+        }
+    }
+
     /**
      * Erstellt eine konfigurierte Dompdf-Instanz.
+     *
+     * @param bool $archival 4.6.0: PDF/A-3b (Ausgabe über Cpdf, DejaVu Sans als Grundschrift)
      */
-    private function createInstance(): \Dompdf\Dompdf
+    private function createInstance(bool $archival = false): \Dompdf\Dompdf
     {
         $options = new \Dompdf\Options();
+        if ($archival) {
+            $options->setPdfBackend('CPDF');
+            $options->setIsPdfAEnabled(true);
+            $options->setDefaultFont('DejaVu Sans');
+        }
         $options->setIsRemoteEnabled(false);
         $options->setIsPhpEnabled(false);
         $options->setIsJavascriptEnabled(false);

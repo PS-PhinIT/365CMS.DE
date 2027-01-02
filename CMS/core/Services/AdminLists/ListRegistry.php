@@ -103,9 +103,9 @@ final class ListRegistry
                 );
             case 'invoices':
                 return new ListDefinition(
-                    $key, '/admin/invoices', [], ['q' => ['search' => 40, 'private' => true]],
+                    $key, '/admin/invoices', [], ['einvoice' => $status('pdf', 'zugferd', 'xrechnung'), 'q' => ['search' => 40, 'private' => true]],
                     ['date' => ['column' => 'issued_at', 'type' => 'date'], 'number' => ['column' => 'invoice_number', 'type' => 'text'], 'gross' => ['column' => 'gross_total', 'type' => 'number']],
-                    'id', '-date', ['date', 'recipient', 'gross', 'status'], ListPagination::PAGE_SIZES, '',
+                    'id', '-date', ['date', 'recipient', 'gross', 'status', 'format'], ListPagination::PAGE_SIZES, '',
                     static fn (): bool => DelegatedAdminAccess::canAccess('invoices', 'invoices.view') && CoreModuleService::getInstance()->isAdminPageEnabled('invoices'),
                 );
         }

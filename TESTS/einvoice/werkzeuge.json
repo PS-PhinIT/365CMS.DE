@@ -1,0 +1,27 @@
+{
+    "validator-1.6.3-standalone.jar": {
+        "sha256": "799e64befca97d4080e03608c80b85dd5a5ecc5f4ae4f35d1116ec2855b9a7c9",
+        "quelle": "https://repo1.maven.org/maven2/org/kosit/validator/1.6.3/validator-1.6.3-standalone.jar"
+    },
+    "phive-rules-en16931-5.1.4.jar": {
+        "sha256": "1c11721e2318ccbeac914573afc4c66f25ee038761ba25ba28e9b3f3d79b68c6",
+        "quelle": "https://repo1.maven.org/maven2/com/helger/phive/rules/phive-rules-en16931/5.1.4/phive-rules-en16931-5.1.4.jar"
+    },
+    "phive-rules-xrechnung-5.1.4.jar": {
+        "sha256": "714938b8bc23271ff5c83e4a780edb79c1da94099fe98a02d81a687289c1ed93",
+        "quelle": "https://repo1.maven.org/maven2/com/helger/phive/rules/phive-rules-xrechnung/5.1.4/phive-rules-xrechnung-5.1.4.jar"
+    },
+    "phive-rules-zugferd-5.1.4.jar": {
+        "sha256": "38f7cb83a80577ef1a0565e7f88383c4a2154cf12acde9c3360d7fa0a0d93df3",
+        "quelle": "https://repo1.maven.org/maven2/com/helger/phive/rules/phive-rules-zugferd/5.1.4/phive-rules-zugferd-5.1.4.jar"
+    },
+    "ph-cii-d16b-10.1.0.jar": {
+        "sha256": "96de61ced70a5ceb1bcc97dc54f5bb102c3527d7bc27abd1e6a507ed6ade64d5",
+        "quelle": "https://repo1.maven.org/maven2/com/helger/cii/ph-cii-d16b/10.1.0/ph-cii-d16b-10.1.0.jar"
+    },
+    "Mustang-CLI-2.27.0.jar": {
+        "sha256": "b1e6b4acc5ff0ea9458d3c57f21291f2614560a10e9ac9bb47df826b5b7641b0",
+        "quelle": "https://repo1.maven.org/maven2/org/mustangproject/Mustang-CLI/2.27.0/Mustang-CLI-2.27.0.jar",
+        "freiwillig": true
+    }
+}

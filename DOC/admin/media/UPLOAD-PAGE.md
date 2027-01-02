@@ -1,6 +1,6 @@
 # 365CMS: Admin: Upload-Seite
 
-> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
 
 Kurzbeschreibung: Besucher senden Dateien über `/upload` und `/en/upload`; Zugänge, Einladungen, Grenzen und Texte einstellen (seit 4.5.2).
 

@@ -1,6 +1,6 @@
 # Zwischenaudit je Version
 
-> **Stand:** 2026-12-29 | **Gilt für:** jede Version ab 4.4 | **Zweck:** fester Prüfablauf vor jeder Veröffentlichung
+> **Stand:** 2027-01-02 | **Gilt für:** jede Version ab 4.4 | **Zweck:** fester Prüfablauf vor jeder Veröffentlichung
 
 Jede Version bekommt vor der Veröffentlichung dieselben Prüfläufe, jeden für sich. Eine Version erscheint erst, wenn alle Läufe
 abgeschlossen sind.
@@ -34,9 +34,9 @@ abgeschlossen sind.
 
 | Version | Schwerpunkt der Prüfung | Protokoll | Stand |
 |---|---|---|---|
-| 4.4 | Feldtypen, Sprachen, Vorschau, öffentliche API, Backups | [4.4-AUDIT-PLAN.md](v4/4.4-AUDIT-PLAN.md) | läuft |
-| 4.5 | Arbeitsfassungen, Freigaben, gespeicherte Ansichten, Ansehen als anderer Benutzer | `v4/4.5-AUDIT.md` | offen |
-| 4.6 | Zugriffsregeln in allen Ausgabewegen, Zahlungen, E-Rechnung | `v4/4.6-AUDIT.md` | offen |
+| 4.4 | Feldtypen, Sprachen, Vorschau, öffentliche API, Backups | [4.4-AUDIT-PLAN.md](v4/4.4-AUDIT-PLAN.md) | abgeschlossen mit 4.4.6 (30.12.2026); MySQL 5.7 nicht geprüft |
+| 4.5 | Arbeitsfassungen, Freigaben, gespeicherte Ansichten, Ansehen als anderer Benutzer | [4.5-AUDIT.md](v4/4.5-AUDIT.md) | abgeschlossen mit 4.5.4 (02.01.2027) |
+| 4.6 | E-Rechnung, Rechte der Redaktion, Zugriffsregeln in allen Ausgabewegen, Zahlungen | [4.6-AUDIT.md](v4/4.6-AUDIT.md) | 4.6.0 abgeschlossen (02.01.2027), Rechtslage nicht an den Originalen geprüft; 4.6.1 bis 4.6.3 offen |
 | 4.7 | Formulare mit Zahlung, Bewerbungsdaten, Karten, Rezepte | `v4/4.7-AUDIT.md` | offen |
 | 4.8 | Automationen, eingehende Webhooks, Statistik ohne Cookies | `v4/4.8-AUDIT.md` | offen |
 | 4.9 | Trennung der Websites, Seiten-Cache, automatische Updates, MCP | `v4/4.9-AUDIT.md` | offen |
