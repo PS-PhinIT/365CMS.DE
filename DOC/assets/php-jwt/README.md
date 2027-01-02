@@ -1,6 +1,6 @@
 # firebase/php-jwt
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.5.4 | **Status:** Stable
 > **English summary:** firebase/php-jwt is used for API authentication and token processing (`JwtService`). Details in German below.
 
 ## Kurzbeschreibung

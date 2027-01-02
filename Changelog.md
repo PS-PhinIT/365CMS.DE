@@ -4,6 +4,53 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [4.5.4] - 2027-01-02
+
+### Hinzugefügt
+
+- Listenansichten: Beiträge, Seiten, eigene Einträge, Benutzer, Kommentare, Bestellungen und Rechnungen lassen sich über die ganze Liste sortieren, auch mit einem Klick auf den Tabellenkopf.
+- Für jede dieser Listen wählst du Spalten und Seitengröße. Mit „Für mich merken“ gilt die Auswahl bei jedem Aufruf.
+- Filter, Sortierung, Spalten und Seitengröße speicherst du als Ansicht mit eigenem Namen. Eine davon kann beim Öffnen der Liste zuerst erscheinen.
+- Ansichten lassen sich mit allen teilen, die dieselbe Liste öffnen dürfen. Zusätzliche Rechte bekommt dadurch niemand.
+- Benutzer und eigene Einträge haben jetzt eine wählbare Seitengröße.
+- Neue Karte „Barrierefreiheit prüfen“ im Editor von Beiträgen, Seiten und eigenen Einträgen: Sie nennt zum Beispiel Bilder ohne Alternativtext, nichtssagende Links und übersprungene Überschriften, auch vor dem Speichern.
+- Neuer Bericht *Barrierefreiheit prüfen* über alle veröffentlichten Inhalte, mit Filtern nach Art, Sprache, Regel und Gewicht. Funde blendest du mit einem Grund aus, sie bleiben weg, solange sich die Stelle nicht ändert.
+- Geprüft wird nach dem Speichern und einmal am Tag. Beides lässt sich im Bericht ausschalten. Der Prüfer sperrt nichts und ist eine Hilfe, kein Nachweis, dass deine Website gesetzliche Vorgaben erfüllt.
+- Bildblock und Bildkarussell haben ein eigenes Feld für den Alternativtext. Bleibt es beim Bild leer, gilt weiter die Bildunterschrift.
+- „Als Benutzer ansehen“: Du siehst die Website 15 Minuten lang wie ein Mitglied, zum Beispiel um einer Fehlermeldung nachzugehen. Ändern kannst du dabei nichts, und ein Balken auf jeder Seite nennt Konto und Restzeit.
+- Neue Seite *Protokoll „Als Benutzer ansehen“*: wer wann welches Konto mit welchem Grund angesehen hat und welche Seiten aufgerufen wurden. Einträge löscht das CMS nach 180 Tagen, die Frist ist einstellbar, mindestens 90 Tage.
+- Die Auskunft nach DSGVO enthält eigene Listenansichten und jede Ansicht des eigenen Kontos mit Zeit und Grund.
+- Zwei neue Rechte: `lists.share` und `users.view_as`. Nach dem Update hat sie nur die Rolle Administrator.
+- Für Entwickler: Filter `cms_admin_list_columns` und `cms_view_as_safe_routes`, Hooks `cms_accessibility_checked`, `cms_view_as_started` und `cms_view_as_ended` sowie die Angabe `view_as_safe` für Kacheln im Mitgliederbereich.
+
+### Geändert
+
+- Die Sortierung von Beiträgen und Seiten gilt für die ganze Liste, bisher nur für die sichtbare Seite.
+- Der Papierkorb eigener Einträge zeigt das zuletzt Gelöschte zuerst.
+- Das *SEO-Audit* zählt Bilder ohne Alternativtext auch in Bild-, Galerie- und Karussellblöcken. Der SEO-Wert einzelner Inhalte kann dadurch sinken, obwohl du nichts geändert hast.
+
+### Behoben
+
+- Dateianhänge ohne Titel zeigen jetzt den Dateinamen oder „Download“. Bisher war der Link leer.
+- Bilder innerhalb eines Absatzes erscheinen wieder, wenn ein Inhalt als reines HTML gespeichert ist, zum Beispiel nach einer Übernahme.
+- Sehr lange Inhalte in reinem HTML bereitet das CMS deutlich schneller auf.
+- Nach einem Update am Tag der Veröffentlichung konnte die Website stundenlang langsamer laufen, weil PHP die neuen Dateien nicht zwischenspeicherte. Künftige Updates setzen die Zeit der Dateien richtig.
+
+### Sicherheit
+
+- „Als Benutzer ansehen“ ist ab Werk aus. Der Start verlangt einen Grund und dein Passwort oder eine Microsoft-Anmeldung aus den letzten zehn Minuten.
+- Ansehen lassen sich nur aktive Konten mit einfachen Mitgliedsrechten, keine Administratoren, Redakteure oder Moderatoren.
+- Nachrichten, Profil, Sicherheit, Rechnungen und private Dateien des Mitglieds bleiben gesperrt, ebenso die Verwaltung, alle Formulare und `update.php`. Auch die Datenbank lehnt in der Ansicht jede Änderung ab.
+- Jeder Aufruf steht im Protokoll, bevor die Seite erscheint. Lässt er sich nicht speichern, gibt es keine Ausgabe.
+- Ansichten speichern Suchbegriffe bei Benutzern, Kommentaren, Bestellungen und Rechnungen nicht, weil sie Personendaten enthalten können.
+
+**Upgrade-Hinweise**
+- Schema v35 mit fünf neuen Tabellen, vorhandene Daten bleiben unverändert. Lege vorher ein Backup an und führe danach das Datenbank-Update aus; gespeicherte Ansichten, der Bericht und „Als Benutzer ansehen“ gehen erst danach.
+- Ergänze deine Datenschutzerklärung, bevor du „Als Benutzer ansehen“ einschaltest. Ein Textvorschlag steht neben dem Schalter, er ersetzt keine rechtliche Prüfung.
+- Sinkt nach dem Update ein SEO-Wert, fehlen dort meist Alternativtexte. Der Bericht *Barrierefreiheit prüfen* zeigt die Stellen.
+- Die tägliche Prüfung braucht einen eingerichteten Cron. Ohne ihn startest du sie im Bericht mit „Jetzt prüfen“.
+- Seiten und Kacheln von Plugins sind in der fremden Ansicht gesperrt, bis sich das Plugin als sicher meldet.
+
 ## [4.5.3] - 2027-01-01
 
 ### Hinzugefügt
