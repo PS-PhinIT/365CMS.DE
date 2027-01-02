@@ -24,8 +24,8 @@ if ($homepageMode !== 'landing') {
 $db   = \CMS\Database::instance();
 $pdo  = $db->getConnection();
 $prefix = $db->getPrefix();
-// Öffentlich sichtbar: veröffentlicht und nicht für die Zukunft geplant.
-$publishedWhere = function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'";
+// Veröffentlicht und nicht für die Zukunft geplant; Berechtigte sehen auch verborgene Beiträge mit Zugriffsregel.
+$publishedWhere = meridian_post_list_where('p');
 // 4.3.6 (CORE-07): wie Blog und Archive nach published_at (bei Beiträgen ohne Datum COALESCE mit created_at), bei Gleichstand nach ID.
 $latestOrder = (new \CMS\Routing\ThemeArchiveRepository())->postSortKey('p') . ' DESC, p.id DESC';
 // Audit 4.3.6 (CORE-04): Unter /en nur Beiträge mit englischer Fassung (wie Blog und Archive), Felder danach lokalisiert. Deutsche
@@ -185,7 +185,7 @@ $numRecent        = count($recentSidebar);
             <?php endif; ?>
             <?php $heroDateRaw = (string) ($heroPost->published_at ?? $heroPost->created_at ?? ''); ?>
             <time class="meta-date"<?php echo meridian_time_datetime_attribute($heroDateRaw); ?>><?php echo meridian_format_date($heroDateRaw); ?></time>
-            <?php echo meridian_post_sponsored_badge($heroPost), meridian_post_update_badge($heroPost); ?>
+            <?php echo meridian_access_badge($heroPost), meridian_post_sponsored_badge($heroPost), meridian_post_update_badge($heroPost); ?>
         </div>
     </div>
     <?php if ($ctaText && $ctaUrl): ?>
@@ -244,7 +244,7 @@ $numRecent        = count($recentSidebar);
             <div class="art-meta">
                 <?php $artDateRaw = (string) ($post->published_at ?? $post->created_at ?? ''); ?>
                 <time<?php echo meridian_time_datetime_attribute($artDateRaw); ?>><?php echo meridian_format_date($artDateRaw); ?></time>
-                <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
+                <?php echo meridian_access_badge($post), meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
             </div>
         </div>
     </div>
@@ -296,7 +296,7 @@ $numRecent        = count($recentSidebar);
             <p><?php echo htmlspecialchars(meridian_excerpt((string) ($post->excerpt ?: $post->content), 100)); ?></p>
             <div class="card-footer">
                 <time<?php echo meridian_time_datetime_attribute((string) ($post->published_at ?? $post->created_at ?? '')); ?>><?php echo meridian_format_date($post->published_at ?? $post->created_at, true); ?></time>
-                <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
+                <?php echo meridian_access_badge($post), meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
                 <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="read-link"><?php echo esc_html(meridian_t('theme.list.read')); ?></a>
             </div>
         </div>
@@ -317,7 +317,7 @@ $numRecent        = count($recentSidebar);
             </a>
         </h3>
         <p><?php echo htmlspecialchars(meridian_excerpt((string) ($post->excerpt ?: $post->content), 120)); ?></p>
-        <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
+        <?php echo meridian_access_badge($post), meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
         <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="feature-link">
             <?php echo htmlspecialchars($post->category_name ?: meridian_t('theme.list.read_more')); ?> →
         </a>
@@ -373,7 +373,7 @@ $numRecent        = count($recentSidebar);
                 <?php if (!empty($rArr['category_name'])): ?>
                 <div class="rcat"><?php echo htmlspecialchars($rArr['category_name']); ?></div>
                 <?php endif; ?>
-                <?php echo meridian_post_sponsored_badge($rArr, 'compact'); ?><a href="<?php echo htmlspecialchars(meridian_post_url($rArr), ENT_QUOTES, 'UTF-8'); ?>">
+                <?php echo meridian_access_badge($rArr), meridian_post_sponsored_badge($rArr, 'compact'); ?><a href="<?php echo htmlspecialchars(meridian_post_url($rArr), ENT_QUOTES, 'UTF-8'); ?>">
                     <?php echo htmlspecialchars($rArr['title'] ?? ''); ?>
                 </a>
                 <time<?php echo meridian_time_datetime_attribute((string) ($rArr['published_at'] ?? $rArr['created_at'] ?? '')); ?>><?php echo meridian_format_date($rArr['published_at'] ?? $rArr['created_at'] ?? '', true); ?></time>

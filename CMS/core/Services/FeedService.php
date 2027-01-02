@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\Http\Client as HttpClient;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\LinkContext;
 use CMS\Services\Content\SponsoredContentService;
 use CMS\Services\Content\SponsoredLinkPolicy;
@@ -296,20 +297,45 @@ final class FeedService
         $newestItem = self::newestFeedItemTimestamp($posts);
         $xml .= '  <lastBuildDate>' . gmdate(DATE_RSS, $newestItem > 0 ? $newestItem : time()) . "</lastBuildDate>\n";
 
+        // Der Zwischenspeicher gilt für alle: Zugriffsregeln wirken wie für Gäste, auch wenn jemand mit Zugang ihn füllt (4.6.1).
+        $xml .= ContentAccess::asGuest(fn (): string => $this->publicFeedItems($posts, $locale, $contentMode === 'full', $includeFeaturedImage));
+
+        $xml .= "</channel>\n</rss>";
+        if (!\CMS\Http\ReadOnlyMode::active() && (is_dir($cacheDir) || @mkdir($cacheDir, 0755, true)) && is_writable($cacheDir)) {
+            $tmp = $cacheFile . '.' . bin2hex(random_bytes(4)) . '.tmp';
+            // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Cache-Dateiname ist ein SHA-256-Hash
+            if (@file_put_contents($tmp, $xml, LOCK_EX) !== false && !@rename($tmp, $cacheFile)) {
+                // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Cache-Dateiname ist ein SHA-256-Hash
+                @unlink($tmp);
+            }
+        }
+
+        $this->sendRssResponse($xml, self::resolveFeedLastModified($newestItem, time()));
+    }
+
+    /**
+     * Einträge des Feeds; im Gaststand aufrufen.
+     *
+     * @param array<int, object|array<string, mixed>> $posts
+     */
+    private function publicFeedItems(array $posts, string $locale, bool $withContent, bool $includeFeaturedImage): string
+    {
+        $localization = ContentLocalizationService::getInstance();
         $localization->primeTranslations('post', array_map(static fn (mixed $post): int => (int) (((array) $post)['id'] ?? 0), $posts), $locale);
-        foreach ($posts as $postRow) {
-            $postData = $localization->localizePost((array) $postRow, $locale);
+        $xml = '';
+        // Schwärzen nach dem Einsetzen der Sprachfassung.
+        foreach (ContentAccess::redactRows(array_map(static fn (mixed $post): array => $localization->localizePost((array) $post, $locale), array_values($posts)), 'post') as $postData) {
             $title = trim((string) ($postData['title'] ?? 'Beitrag'));
             $link = SITE_URL . PermalinkService::getInstance()->buildPostPath($postData, $locale);
             $pubDate = (string) ($postData['published_at'] ?? $postData['created_at'] ?? '');
             $excerpt = trim((string) ($postData['excerpt'] ?? ''));
-            $content = trim((string) ($postData['content'] ?? ''));
+            $content = trim(ContentAccess::filterBlocks((string) ($postData['content'] ?? '')));
             $description = $this->buildPublicFeedDescription($excerpt, $content);
             $categoryName = trim((string) ($postData['category_name'] ?? ''));
             $author = trim((string) ($postData['author_name'] ?? ''));
             // Kennzeichnung „Anzeige“ (4.3.5, S-09, D435-16): Feedreader zeigen kein Badge, deshalb Label als Titelpräfix
             // (Sprache des Feeds) und als eigene <category>.
-            $sponsorship = SponsoredContentService::getInstance()->fromRow($postRow, 'post');
+            $sponsorship = SponsoredContentService::getInstance()->fromRow($postData, 'post');
             $sponsoredLabel = $sponsorship !== null ? SponsoredContentService::getInstance()->label($sponsorship, $locale) : '';
             if ($sponsoredLabel !== '') {
                 $title = $sponsoredLabel . ': ' . $title;
@@ -337,11 +363,11 @@ final class FeedService
             if ($description !== '') {
                 $xml .= '    <description>' . $this->wrapCdata($description) . "</description>\n";
             }
-            if ($contentMode === 'full' && $content !== '') {
+            if ($withContent && $content !== '') {
                 $html = EditorJsRenderer::getInstance()->render($content);
                 $html = PurifierService::getInstance()->purify($html, 'default');
                 // Linkregel für gekennzeichnete Beiträge (S-06): der Feed umgeht `content_render` und den Router.
-                $html = SponsoredLinkPolicy::apply($html, LinkContext::fromRow('post', $postRow));
+                $html = SponsoredLinkPolicy::apply($html, LinkContext::fromRow('post', $postData));
                 $html = preg_replace_callback(
                     '/\b(src|href)=(["\'])\/(?!\/)/i',
                     static fn (array $matches): string => $matches[1] . '=' . $matches[2] . rtrim((string) SITE_URL, '/') . '/',
@@ -359,17 +385,7 @@ final class FeedService
             $xml .= "  </item>\n";
         }
 
-        $xml .= "</channel>\n</rss>";
-        if (!\CMS\Http\ReadOnlyMode::active() && (is_dir($cacheDir) || @mkdir($cacheDir, 0755, true)) && is_writable($cacheDir)) {
-            $tmp = $cacheFile . '.' . bin2hex(random_bytes(4)) . '.tmp';
-            // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Cache-Dateiname ist ein SHA-256-Hash
-            if (@file_put_contents($tmp, $xml, LOCK_EX) !== false && !@rename($tmp, $cacheFile)) {
-                // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Cache-Dateiname ist ein SHA-256-Hash
-                @unlink($tmp);
-            }
-        }
-
-        $this->sendRssResponse($xml, self::resolveFeedLastModified($newestItem, time()));
+        return $xml;
     }
 
     /**

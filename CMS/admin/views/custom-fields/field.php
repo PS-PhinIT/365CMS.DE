@@ -207,6 +207,13 @@ $cfFlags = [
                                 <span class="form-check-description"><?= $cfE($cfFlagHint) ?></span>
                             </label>
                         <?php endforeach; ?>
+                        <?php if ($cfShow($cfHasWidth)): ?>
+                            <label class="form-check"<?= $cfTypes($cfHasWidth) ?>>
+                                <input type="checkbox" class="form-check-input" name="teaser" value="1"<?= !empty($cfValues['teaser']) ? ' checked' : '' ?>>
+                                <span class="form-check-label">Im Teaser zeigen</span>
+                                <span class="form-check-description">Auch wer den Inhalt nicht lesen darf, sieht den Wert. Gilt nur für öffentliche Felder.</span>
+                            </label>
+                        <?php endif; ?>
                     </fieldset>
                 </div>
             </div>

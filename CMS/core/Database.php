@@ -22,6 +22,7 @@ if (!defined('ABSPATH')) {
 class Database implements DatabaseInterface
 {
     private static ?self $instance = null;
+    private static bool $watchContent = false;
     private ?PDO $pdo = null;
     public string $prefix = 'cms_';
     public string $last_error = '';
@@ -396,6 +397,9 @@ class Database implements DatabaseInterface
         if (str_contains($sql, '_en')) {
             $this->watchLocaleColumns($sql);
         }
+        if (self::$watchContent) {
+            $this->watchContentColumns($sql);
+        }
         $this->ensureConnection();
 
         try {
@@ -435,6 +439,9 @@ class Database implements DatabaseInterface
         $this->noteWrite($sql);
         if (str_contains($sql, '_en')) {
             $this->watchLocaleColumns($sql);
+        }
+        if (self::$watchContent) {
+            $this->watchContentColumns($sql);
         }
         $this->ensureConnection();
 
@@ -498,6 +505,20 @@ class Database implements DatabaseInterface
                 : preg_match('/\b(?:GLOBAL|PERSIST|PERSIST_ONLY|PASSWORD|ROLE)\b/i', $code) === 1,
             default => true,
         };
+    }
+
+    /** Ab jetzt Abfragen von Plugins und Themes auf gesperrten Text prüfen (4.6.1). Nur ContentColumnWatch ruft das auf. */
+    public static function watchContent(): void
+    {
+        self::$watchContent = true;
+    }
+
+    private function watchContentColumns(string $sql): void
+    {
+        try {
+            Services\Access\ContentColumnWatch::inspect($sql, $this->prefix);
+        } catch (\Throwable) {
+        }
     }
 
     /** Meldet Plugins und Themes, die Spalten wie `title_en` selbst ansprechen (4.5.0). Ein Fehler hier darf keine Abfrage stören. */
@@ -794,6 +815,9 @@ class Database implements DatabaseInterface
     {
         $stmt = $this->executeRead($query, $params);
         $result = $stmt->fetch(PDO::FETCH_OBJ);
+        if (self::$watchContent) {
+            Services\Access\ContentColumnWatch::rows($result ? [$result] : []);
+        }
         return $result ?: null;
     }
 
@@ -804,6 +828,9 @@ class Database implements DatabaseInterface
     {
         $stmt = $this->executeRead($query, $params);
         $result = $stmt->fetchColumn();
+        if (self::$watchContent) {
+            Services\Access\ContentColumnWatch::rows($result !== false ? [$result] : []);
+        }
         return $result !== false ? $result : null;
     }
 
@@ -813,7 +840,11 @@ class Database implements DatabaseInterface
     public function get_results(string $query, array $params = []): array
     {
         $stmt = $this->executeRead($query, $params);
-        return $stmt->fetchAll(PDO::FETCH_OBJ);
+        $rows = $stmt->fetchAll(PDO::FETCH_OBJ);
+        if (self::$watchContent) {
+            Services\Access\ContentColumnWatch::rows($rows);
+        }
+        return $rows;
     }
 
     /**
@@ -822,7 +853,11 @@ class Database implements DatabaseInterface
     public function get_col(string $query, array $params = []): array
     {
         $stmt = $this->executeRead($query, $params);
-        return $stmt->fetchAll(PDO::FETCH_COLUMN);
+        $values = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        if (self::$watchContent) {
+            Services\Access\ContentColumnWatch::rows($values);
+        }
+        return $values;
     }
 
     /**
@@ -1293,7 +1328,11 @@ class Database implements DatabaseInterface
     {
         $db = self::instance();
         $stmt = $db->executeRead($query, $params);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (self::$watchContent) {
+            Services\Access\ContentColumnWatch::rows($rows);
+        }
+        return $rows;
     }
 
     /**
@@ -1304,6 +1343,9 @@ class Database implements DatabaseInterface
         $db = self::instance();
         $stmt = $db->executeRead($query, $params);
         $result = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (self::$watchContent) {
+            Services\Access\ContentColumnWatch::rows($result ? [$result] : []);
+        }
         return $result ?: null;
     }
 

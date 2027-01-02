@@ -17,6 +17,9 @@ $categories = is_array($data['categories'] ?? null) ? $data['categories'] : [];
 $counts     = is_array($data['counts'] ?? null) ? $data['counts'] : [];
 $filter     = (string)($data['filter'] ?? '');
 $catFilter  = (int)($data['catFilter'] ?? 0);
+$accessFilter = (string) ($data['accessFilter'] ?? '');
+$accessOptions = (array) ($data['accessOptions'] ?? []);
+$accessLabels = (array) ($data['access'] ?? []);
 $search     = (string)($data['search'] ?? '');
 $sponsoredFilter = !empty($data['sponsoredFilter']);
 $trashData  = is_array($data['trash'] ?? null) ? $data['trash'] : [];
@@ -39,7 +42,7 @@ $rowIcon = static fn (string $name): string => \CMS\Services\AdminListIcons::ico
 ?>
 
 <?php
-$postsHasActiveFilters = ($filter !== '') || ($catFilter > 0) || ($search !== '') || $sponsoredFilter;
+$postsHasActiveFilters = ($filter !== '') || ($catFilter > 0) || ($search !== '') || $sponsoredFilter || $accessFilter !== '';
 $postsAuthorKeys = [];
 foreach ($posts as $postAuthorRow) {
     $postAuthorKey = strtolower(trim((string)($postAuthorRow['author'] ?? '')));
@@ -115,7 +118,7 @@ $extraColumns = $listState->extraColumns(array_column($posts, 'id'));
             <div class="card-header content-listing-toolbar">
                 <div class="content-listing-toolbar__label">Filter &amp; Suche</div>
                 <form method="get" action="/admin/posts" id="postsFilterForm" class="content-listing-filters">
-                    <?= $listState->hiddenFields(['status', 'category', 'sponsored', 'q']) ?>
+                    <?= $listState->hiddenFields(['status', 'category', 'sponsored', 'access', 'q']) ?>
 
                     <div class="content-listing-filters__group">
                         <label for="statusFilter" class="form-label mb-0 small text-secondary">Status</label>
@@ -147,6 +150,16 @@ $extraColumns = $listState->extraColumns(array_column($posts, 'id'));
                             <option value="1" <?php if ($sponsoredFilter) echo 'selected'; ?>><?php echo htmlspecialchars(__('posts.sponsored.list_filter_only'), ENT_QUOTES, 'UTF-8'); ?></option>
                         </select>
                     </div>
+                    <?php if ($accessOptions !== []): ?>
+                    <div class="content-listing-filters__group">
+                        <label for="accessFilter" class="form-label mb-0 small text-secondary"><?php echo htmlspecialchars(\CMS\Services\Access\AccessText::get('list.filter'), ENT_QUOTES, 'UTF-8'); ?></label>
+                        <select id="accessFilter" name="access" class="form-select form-select-sm" data-cms-call="applyFilters" data-cms-call-on="change">
+                            <?php foreach ($accessOptions as $accessValue => $accessLabel): ?>
+                                <option value="<?php echo htmlspecialchars((string) $accessValue, ENT_QUOTES, 'UTF-8'); ?>"<?php echo (string) $accessValue === $accessFilter ? ' selected' : ''; ?>><?php echo htmlspecialchars($accessLabel, ENT_QUOTES, 'UTF-8'); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <?php endif; ?>
                     <div class="content-listing-filters__search">
                         <label for="searchInput" class="form-label mb-0 small text-secondary">Suche</label>
                         <div class="input-group input-group-sm">
@@ -226,6 +239,9 @@ $extraColumns = $listState->extraColumns(array_column($posts, 'id'));
                         <?php endif; ?>
                         <?php if ($editorActions['byline']): ?>
                         <option value="clear_author_display_name">Autoren-Anzeigenamen zurücksetzen</option>
+                        <?php endif; ?>
+                        <?php if (\CMS\Services\Access\AccessBulk::isOffered()): ?>
+                            <option value="set_access"><?php echo htmlspecialchars(\CMS\Services\Access\AccessText::get('bulk.action'), ENT_QUOTES, 'UTF-8'); ?></option>
                         <?php endif; ?>
                         <?php if (\CMS\Services\Content\Releases\ReleaseService::isOffered()): ?>
                             <option value="add_to_release"><?php echo htmlspecialchars(\CMS\Services\Content\Releases\ReleaseService::text('add_to'), ENT_QUOTES, 'UTF-8'); ?></option>
@@ -406,6 +422,9 @@ $extraColumns = $listState->extraColumns(array_column($posts, 'id'));
                                     <span class="badge <?php echo htmlspecialchars($postStatusClass, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($postStatusLabel, ENT_QUOTES, 'UTF-8'); ?></span>
                                     <?php if (isset($data['drafts'][$postId]) || !empty($post['in_review'])): ?>
                                         <span class="badge bg-purple-lt text-purple"><?php echo htmlspecialchars(__(!empty($post['in_review']) ? 'content_drafts.badge_review' : 'content_drafts.badge'), ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php endif; ?>
+                                    <?php if (isset($accessLabels[$postId])): ?>
+                                        <div class="small text-secondary mt-1"><?php echo htmlspecialchars($accessLabels[$postId], ENT_QUOTES, 'UTF-8'); ?></div>
                                     <?php endif; ?>
                                     <?php if ($isTrashView && isset($statusLabels[$postPreviousStatus])): ?>
                                         <div class="small text-secondary mt-1"><?php echo $tt('trash.list.previous_status', $statusLabels[$postPreviousStatus][0]); ?></div>

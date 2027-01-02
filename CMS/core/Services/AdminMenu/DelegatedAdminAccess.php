@@ -38,6 +38,8 @@ final class DelegatedAdminAccess
         'content-releases' => 'content.releases',
         // 4.5.2: Eingang der Upload-Seite; zum Übernehmen gilt das Recht des Ziels zusätzlich.
         'upload-inbox' => 'uploads.inbox',
+        // 4.6.1: Zugriffsregeln und die Vorgaben für Kategorien und Inhaltstypen.
+        'access-rules' => 'content_access.manage',
     ];
 
     /** 4.6.1: öffnet Rollen ohne Administratorrolle die Editoren für Beiträge und Seiten und was dazugehört. */

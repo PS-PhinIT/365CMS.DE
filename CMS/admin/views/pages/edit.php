@@ -500,6 +500,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                                 <?php endif; ?>
                                 <div class="form-hint mt-2">Private Seiten sind nicht öffentlich erreichbar und nur für eingeloggte Mitglieder bzw. Administratoren sichtbar.</div>
                             </div>
+                            <?php $accessCard = ['type' => 'page', 'id' => (int) ($page->id ?? 0)]; require __DIR__ . '/../partials/content-access-card.php'; ?>
                             <div class="mb-3">
                                 <label class="form-label" for="pageCategoryId">Kategorie</label>
                                 <select name="category_id" class="form-select" id="pageCategoryId">
@@ -597,9 +598,11 @@ $isEnglishEditorView = $editorLocale === 'en';
                                     rows="14"
                                     <?= !empty($useEditorJs) ? 'disabled' : '' ?>
                                 ><?= htmlspecialchars($activePageContentPlainTextValue) ?></textarea>
+                                <?php $blockRuleNotice = \CMS\Services\Access\BlockRules::htmlEditorNotice(); ?>
+                                <?php if ($blockRuleNotice !== ''): ?><div class="form-hint" data-block-rules-notice><?= htmlspecialchars($blockRuleNotice) ?></div><?php endif; ?>
                             </div>
                             <?php if (!empty($useEditorJs)): ?>
-                                <div class="editorjs-wrap mb-3" id="<?= htmlspecialchars($isEnglishEditorView ? 'editorjsEn_wrap' : 'editorjs_wrap') ?>"<?= \CMS\Services\Content\Access\EditorActions::editorAttributes() ?> data-editor-state="loading" style="max-width: <?= (int) $pageEditorWidth ?>px;">
+                                <div class="editorjs-wrap mb-3" id="<?= htmlspecialchars($isEnglishEditorView ? 'editorjsEn_wrap' : 'editorjs_wrap') ?>"<?= \CMS\Services\Content\Access\EditorActions::editorAttributes() . \CMS\Services\Access\BlockRules::editorAttributes((string) ($page->content ?? '') . (string) ($page->content_en ?? '')) ?> data-editor-state="loading" style="max-width: <?= (int) $pageEditorWidth ?>px;">
                                     <div
                                         id="<?= htmlspecialchars($isEnglishEditorView ? 'editorjsEn' : 'editorjs') ?>"
                                         class="editorjs-holder editorjs-holder--page"

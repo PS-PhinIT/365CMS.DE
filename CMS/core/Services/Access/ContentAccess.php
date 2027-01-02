@@ -74,6 +74,12 @@ final class ContentAccess
 
     private static int $guest = 0;
 
+    /** asMember() läuft: Jede gültige Regel gilt als erfüllt. */
+    private static int $member = 0;
+
+    /** @var array{type: string, id: int}|null Inhalt, den asPreview() gerade ganz zeigt */
+    private static ?array $preview = null;
+
     /** @var array<string, string> gemerkte Bedingungen dieser Anfrage */
     private static array $sql = [];
 
@@ -147,7 +153,9 @@ final class ContentAccess
             }, $decisions[$key]->reason);
         }
         foreach ($decisions as $key => $decision) {
-            $decisions[$key] = self::filtered($decision, $rows[$key], $type);
+            $decisions[$key] = self::$preview !== null && self::$preview === ['type' => $type, 'id' => (int) (((array) $rows[$key])['id'] ?? 0)]
+                ? new AccessDecision(AccessDecision::FULL, AccessDecision::PREVIEW, $decision->ruleId)
+                : self::filtered($decision, $rows[$key], $type);
         }
 
         return $decisions;
@@ -246,6 +254,10 @@ final class ContentAccess
 
     private static function meets(RightsActor $actor, AccessRule $rule): bool
     {
+        if (self::$member > 0) {
+            return $rule->valid;
+        }
+
         return $rule->isMetBy($actor->userId, $actor->role(), static fn (): array => Membership::plans($actor->userId), static fn (): array => Membership::groups($actor->userId));
     }
 
@@ -313,6 +325,120 @@ final class ContentAccess
         return $ids === '' ? $published : "({$published} OR " . ($alias === '' ? '' : $alias . '.') . "id IN ({$ids}))";
     }
 
+    /**
+     * Die Nummern, die listSql() dazunimmt: verborgene Inhalte mit Regel, die diese Person lesen darf, die neuesten zuerst. Für Listen, die
+     * sie mit `UNION ALL` anfügen statt mit ODER. Leer ohne Zugriffsregeln und für Gäste.
+     *
+     * @return list<int>
+     */
+    public static function readableHidden(string $type): array
+    {
+        if (!RuleFlags::hasAccessRules() || ($actor = self::actor())->userId <= 0) {
+            return [];
+        }
+        $ids = self::$sql[self::key('list', $actor, $type)] ??= self::hiddenIds($actor, $type);
+
+        return $ids === '' ? [] : array_map(intval(...), explode(', ', $ids));
+    }
+
+    /**
+     * Welche dieser Inhalte darf die Person ganz lesen? Für Treffer aus einem Suchindex, der auch gesperrten Text kennt. Ohne
+     * Zugriffsregeln alle, ohne Abfrage.
+     *
+     * @param list<int> $ids
+     * @return list<int>
+     */
+    public static function readableIds(array $ids, string $type): array
+    {
+        $readable = self::fullTextSql('a', $type);
+        if ($readable === '1 = 1' || $ids === []) {
+            return $ids;
+        }
+        $db = Database::instance();
+
+        return array_map(intval(...), $db->get_col("SELECT a.id FROM {$db->getPrefix()}" . AccessRuleRepository::table($type) . " a WHERE {$readable} AND a.id IN (" . implode(', ', array_map(intval(...), $ids)) . ')') ?: []);
+    }
+
+    /**
+     * Spalten für das Urteil als Ergänzung einer eigenen Spaltenliste, mit führendem Komma: `"SELECT p.id, p.title" . columnsSql('p', 'post')`.
+     * Damit entfällt das Nachlesen. Leer ohne Zugriffsregeln und solange die Spalte `access_rule_id` fehlt.
+     *
+     * @param string $alias Alias der Tabelle; '' = ohne
+     */
+    public static function columnsSql(string $alias, string $type): string
+    {
+        if (!RuleFlags::hasAccessRules() || !AccessRuleRepository::getInstance()->hasColumn($type)) {
+            return '';
+        }
+        $prefix = ', ' . ($alias === '' ? '' : $alias . '.');
+
+        return $prefix . implode($prefix, ['access_rule_id', RightsSubject::hasCategories($type) ? 'category_id' : 'content_type_id', 'author_id', 'status']);
+    }
+
+    // ── Suchmaschinen ───────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Zeilen, die Sitemap und Meldedienste nennen dürfen, im Gaststand: öffentliche Inhalte und Teaser, außer die Regel nimmt Teaser aus
+     * Suchmaschinen heraus. Ohne Zugriffsregeln dieselben Zeilen.
+     *
+     * @template T of array<string, mixed>|object
+     * @param array<array-key, T> $rows
+     * @return array<array-key, T>
+     */
+    public static function indexedRows(array $rows, string $type): array
+    {
+        if ($rows === [] || !RuleFlags::hasAccessRules()) {
+            return $rows;
+        }
+        $decisions = self::asGuest(static fn (): array => self::decideRows($rows, $type));
+        $kept = array_filter($rows, static fn (int|string $key): bool => self::isIndexed($decisions[$key]), ARRAY_FILTER_USE_KEY);
+
+        return array_is_list($rows) ? array_values($kept) : $kept;
+    }
+
+    /** Dürfen Suchmaschinen die Seite zu diesem Urteil aufnehmen? Teaser nur, solange die Regel es erlaubt; Verborgenes nie. */
+    public static function isIndexed(AccessDecision $decision): bool
+    {
+        return $decision->isFull()
+            || (!$decision->isHidden() && AccessRuleRepository::getInstance()->find((int) $decision->ruleId)?->indexTeaser === true);
+    }
+
+    /**
+     * Dürfen Suchmaschinen die Seite zu dieser Zeile aus redact() aufnehmen? Nein bei einem Teaser, dessen Regel es ausschließt, und bei
+     * verborgenen Inhalten mit Regel. Ohne Zugriffsregel immer ja; Status und Termin prüft der Aufrufer.
+     *
+     * @param array<string, mixed>|object $row
+     */
+    public static function isIndexedRow(array|object $row): bool
+    {
+        $row = is_object($row) ? get_object_vars($row) : $row;
+        $ruleId = isset($row[self::KEY_RULE]) ? (int) $row[self::KEY_RULE] : null;
+        $state = (string) ($row[self::KEY_STATE] ?? AccessDecision::FULL);
+
+        return self::isIndexed(new AccessDecision($state, ruleId: $ruleId)) && ($ruleId === null || ($row['status'] ?? '') !== 'private');
+    }
+
+    /** @param array<string, mixed>|object $row Zeile aus redact(): steht statt des Textes der Hinweis zum Zugang? */
+    public static function isTeaserRow(array|object $row): bool
+    {
+        return (is_object($row) ? ($row->{self::KEY_STATE} ?? null) : ($row[self::KEY_STATE] ?? null)) === AccessDecision::TEASER;
+    }
+
+    /**
+     * indexedRows() als Bedingung, für Listen mit Seitenzahl. Ein strengeres Urteil des Filters kennt sie nicht: Zeilen danach noch durch
+     * redactRows() geben. Ohne Zugriffsregeln `1 = 1`.
+     */
+    public static function indexedSql(string $alias, string $type): string
+    {
+        if (!RuleFlags::hasAccessRules()) {
+            return '1 = 1';
+        }
+        $repository = AccessRuleRepository::getInstance();
+        $rules = array_filter($repository->all(), static fn (AccessRule $rule): bool => $rule->indexTeaser);
+
+        return $repository->effectiveSql($alias, $type, array_values(array_map(static fn (AccessRule $rule): int => $rule->id, $rules)), true);
+    }
+
     private static function key(string $kind, RightsActor $actor, string $rest): string
     {
         return implode('|', [$kind, $actor->userId, $actor->role(), (int) self::hasFilter(), $rest]);
@@ -375,7 +501,8 @@ final class ContentAccess
     /**
      * Zeile für die Ausgabe: Ohne Leserecht sind Text, Sprachfassungen, Feldwerte und daraus abgeleitete Angaben leer; `access_state` nennt
      * den Zustand, `access_rule` die Regel. `excerpt` und `meta_description` bleiben, sie schreibt die Redaktion. Ein verborgener Inhalt
-     * verliert auch Titel, Auszug und Bild. Objekte kommen als Kopie zurück. Ohne Zugriffsregeln ist es dieselbe Zeile.
+     * verliert auch Titel, Auszug und Bild. Aus lesbarem Text entfallen die Blöcke, die die Person nicht sehen darf. Objekte kommen als
+     * Kopie zurück. Ohne Zugriffsregeln ist es dieselbe Zeile.
      *
      * Nach dem Einsetzen der Sprachfassung aufrufen (`localizePost()`, `hydrate()`), vor SEO, Auszug und Vorlage.
      *
@@ -385,7 +512,7 @@ final class ContentAccess
      */
     public static function redact(array|object $row, string $type): array|object
     {
-        return RuleFlags::hasAccessRules() ? self::apply($row, self::decide($row, $type)) : $row;
+        return RuleFlags::hasAccessRules() ? self::apply($row, self::decide($row, $type), $type) : self::withoutForeignBlocks($row, $type);
     }
 
     /**
@@ -398,13 +525,16 @@ final class ContentAccess
      */
     public static function redactRows(array $rows, string $type): array
     {
-        if ($rows === [] || !RuleFlags::hasAccessRules()) {
+        if ($rows === []) {
             return $rows;
+        }
+        if (!RuleFlags::hasAccessRules()) {
+            return array_map(static fn (array|object $row): array|object => self::withoutForeignBlocks($row, $type), $rows);
         }
         $result = [];
         foreach (self::decideRows($rows, $type) as $key => $decision) {
             if (!$decision->isHidden()) {
-                $result[$key] = self::apply($rows[$key], $decision);
+                $result[$key] = self::apply($rows[$key], $decision, $type);
             }
         }
 
@@ -416,8 +546,11 @@ final class ContentAccess
      * @param T $row
      * @return T
      */
-    private static function apply(array|object $row, AccessDecision $decision): array|object
+    private static function apply(array|object $row, AccessDecision $decision, string $type): array|object
     {
+        if ($decision->isFull()) {
+            $row = self::withoutForeignBlocks($row, $type);
+        }
         $values = is_object($row) ? get_object_vars($row) : $row;
         $changes = [self::KEY_STATE => $decision->state, self::KEY_RULE => $decision->ruleId];
         foreach ($decision->isFull() ? [] : $values as $name => $value) {
@@ -433,6 +566,35 @@ final class ContentAccess
                 };
             }
         }
+
+        return self::with($row, $changes);
+    }
+
+    /**
+     * Blockregeln auf die Textspalten der Zeile anwenden. Auch ohne Merker, siehe filterBlocks(); ohne Blockregel dieselbe Zeile.
+     *
+     * @template T of array<string, mixed>|object
+     * @param T $row
+     * @return T
+     */
+    private static function withoutForeignBlocks(array|object $row, string $type): array|object
+    {
+        $changes = [];
+        foreach (is_object($row) ? get_object_vars($row) : $row as $name => $value) {
+            if (is_string($value) && str_contains($value, 'cmsAccess') && self::isText((string) $name) && ($filtered = self::filterBlocks($value, $row, $type)) !== $value) {
+                $changes[$name] = $filtered;
+            }
+        }
+
+        return $changes === [] ? $row : self::with($row, $changes);
+    }
+
+    /**
+     * @param array<string, mixed>|object $row
+     * @param array<string, mixed> $changes
+     */
+    private static function with(array|object $row, array $changes): array|object
+    {
         if (is_array($row)) {
             return $changes + $row;
         }
@@ -469,8 +631,8 @@ final class ContentAccess
         return isset(LocaleRegistry::KNOWN[str_replace('_', '-', strtolower($suffix))]);
     }
 
-    /** Nur Felder mit der Einstellung „Im Teaser zeigen“. */
-    private static function teaserFields(mixed $json): ?string
+    /** Feldwerte eines gesperrten Inhalts als JSON: nur Felder mit der Einstellung „Im Teaser zeigen“; null = keine. */
+    public static function teaserFields(mixed $json): ?string
     {
         $bag = CustomFieldValueBag::fromJson(is_string($json) ? $json : null);
         if ($bag->all() === []) {
@@ -506,7 +668,7 @@ final class ContentAccess
     public static function filterBlocks(string $json, array|object|null $row = null, string $type = ''): string
     {
         // Auch bei ausgeschaltetem Merker: Eine Blockregel kann auf eine Regel zeigen, die es nicht mehr gibt.
-        if (!str_contains($json, 'cmsAccess')) {
+        if (!str_contains($json, 'cmsAccess') || self::$preview !== null) {
             return $json;
         }
         $document = json_decode($json, true);
@@ -540,6 +702,24 @@ final class ContentAccess
     }
 
     /**
+     * Text ohne jeden Block mit Regel, gleich wer fragt: für Suchindex und andere Auszüge, die alle Personen teilen.
+     */
+    public static function withoutRuledBlocks(string $json): string
+    {
+        if (!str_contains($json, 'cmsAccess')) {
+            return $json;
+        }
+        $document = json_decode($json, true);
+        if (!is_array($document)) {
+            return in_array(ltrim($json)[0] ?? '', ['{', '['], true) ? '' : $json;
+        }
+        $changed = false;
+        $document = self::filterDocument($document, static fn (): bool => false, $changed);
+
+        return $changed ? (string) json_encode($document, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) : $json;
+    }
+
+    /**
      * Regeln, die Blöcke eines Textes nennen, auch in Spalten und Akkordeons.
      *
      * @return list<int>
@@ -561,6 +741,39 @@ final class ContentAccess
         }
 
         return array_values($rules);
+    }
+
+    /**
+     * Jeden Block mit den Blockregeln besuchen, die für ihn gelten: seine eigene und die der Spalten und Akkordeons, in denen er steht.
+     *
+     * @param list<mixed> $blocks
+     * @param \Closure(array<array-key, mixed>, list<mixed>): void $visit Block und Angaben `tunes.cmsAccess`, die äußerste zuerst
+     * @param list<mixed> $outer
+     */
+    public static function walkBlocks(array $blocks, \Closure $visit, array $outer = []): void
+    {
+        $left = 0;
+        $around = [];
+        foreach ($blocks as $block) {
+            if (!is_array($block) || !isset($block['data'])) {
+                continue;
+            }
+            $accordion = EditorJsContentNormalizer::blockType($block) === 'accordion';
+            $tunes = [...$outer, ...($left > 0 && !$accordion ? $around : [])];
+            if (is_array($block['tunes'] ?? null) && array_key_exists('cmsAccess', $block['tunes'])) {
+                $tunes[] = $block['tunes']['cmsAccess'];
+            }
+            $visit($block, $tunes);
+            // Wie filterList(): Ein Akkordeon nimmt die folgenden Blöcke bis zum nächsten auf.
+            [$left, $around] = $accordion ? [max(1, (int) ($block['data']['settings']['blockCount'] ?? 3)), $tunes] : [$left - 1, $around];
+            $data = is_array($block['data'] ?? null) ? $block['data'] : [];
+            foreach ([...(is_array($data['cols'] ?? null) ? $data['cols'] : []), $data['content'] ?? null, $data['blocks'] ?? null] as $inside) {
+                $inside = is_array($inside) ? $inside['blocks'] ?? $inside : null;
+                if (is_array($inside) && array_is_list($inside)) {
+                    self::walkBlocks($inside, $visit, $tunes);
+                }
+            }
+        }
     }
 
     /**
@@ -688,6 +901,43 @@ final class ContentAccess
             return $work();
         } finally {
             self::$guest--;
+        }
+    }
+
+    /**
+     * Blöcke zeigen wie einer Person, die jede gültige Regel erfüllt, solange `$work` läuft: „nur für“ erscheint, „nicht für“ fehlt. Nur für
+     * die Vorschau der Redaktion ({@see AccessPreview}), deren Recht vorher geprüft ist.
+     *
+     * @template T
+     * @param \Closure(): T $work
+     * @return T
+     */
+    public static function asMember(\Closure $work): mixed
+    {
+        self::$member++;
+        try {
+            return $work();
+        } finally {
+            self::$member--;
+        }
+    }
+
+    /**
+     * Diesen einen Inhalt samt allen Blöcken zeigen, solange `$work` läuft: nur für Vorschau-Links und Vorschauen der Redaktion, deren Recht
+     * vorher geprüft ist. Nur um die Aufbereitung des Textes legen, nicht um die ganze Seite. Andere Inhalte bleiben geprüft.
+     *
+     * @template T
+     * @param \Closure(): T $work
+     * @return T
+     */
+    public static function asPreview(string $type, int $id, \Closure $work): mixed
+    {
+        $before = self::$preview;
+        self::$preview = ['type' => $type, 'id' => $id];
+        try {
+            return $work();
+        } finally {
+            self::$preview = $before;
         }
     }
 

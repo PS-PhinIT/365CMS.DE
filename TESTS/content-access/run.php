@@ -192,6 +192,16 @@ T::run('S461-39, S461-40, T461-85 fehlende Regel und Lesefehler', static functio
     T::same(200, $site->request('/')['status'], 'Website antwortet');
 });
 
+T::run('Beschädigte Vorgabe sperrt', static function () use ($run, $vars): void {
+    T::same([['full', 1], ['full', 1], ['teaser', 0], ['teaser', 0], ['teaser', 0], ['full', 1], ['teaser', 0], ['full', 1]], $run($vars . 'Zugriff::leeren(); Zugriff::regel(["logged_in" => ""]); $a = Zugriff::inhalt(); $antwort = [];
+        $frage = static function () use ($a, &$antwort): void { Zugriff::frisch(); Zugriff::als(0); $antwort[] = [Zugriff::urteil($a), count(Database::instance()->get_col("SELECT p.id FROM cms_posts p WHERE " . ContentAccess::fullTextSql("p", "post")))]; };
+        foreach (["", "0", "abc", "-5", "3x"] as $wert) { \update_option("content_access_default_post", $wert); $frage(); }
+        \update_option("content_access_default_post", ""); $frage();
+        $typ = static fn (mixed $wert): ?int => CMS\Services\Content\Types\ContentTypeDefinition::fromRow(["id" => 1, "slug" => "x", "label" => "X", "route_prefix" => "x", "settings_json" => json_encode(["access_rule_id" => $wert])])->accessRuleId;
+        foreach (["abc", 0] as $wert) { $antwort[] = $typ($wert) > 0 && AccessRuleRepository::getInstance()->find($typ($wert)) === null ? ["teaser", 0] : ["full", 1]; }
+        Zugriff::antworte($antwort);'), 'unlesbarer Wert wie eine gelöschte Regel, leer und 0 öffentlich');
+});
+
 T::run('T461-84, D46-52 Filter verschärft nur', static function () use ($run, $vars): void {
     T::same(['teaser', 'full', 'teaser', 'denied', 'teaser', 'full', 'teaser', 'full', 2, 4, 1], $run($vars . 'Zugriff::leeren(); $zu = Zugriff::inhalt(["access_rule_id" => Zugriff::regel(["plan" => 42])]); $auf = Zugriff::inhalt(["access_rule_id" => Zugriff::regel(["logged_in" => ""])]); $frei = Zugriff::inhalt(); Zugriff::inhalt(); 
         $versteckt = Zugriff::inhalt(["status" => "private", "access_rule_id" => (int) Zugriff::zeile($auf)["access_rule_id"]]);
@@ -282,6 +292,17 @@ T::run('T461-94 Zahl der Abfragen mit Regeln', static function () use ($run, $va
     T::check(is_array($data) && $data[0] <= 3 && $data[1] <= 5, 'Gast höchstens drei, Angemeldete höchstens fünf', json_encode($data));
 });
 
+T::run('Liste der Regeln liest die Texte nur einmal', static function () use ($run, $vars): void {
+    $data = $run($vars . 'require_once ABSPATH . "admin/modules/content/AccessRulesModule.php"; Zugriff::leeren(); Zugriff::als(1); $r = Zugriff::regel(["role" => "editor"]); $s = Zugriff::regel(["role" => "editor"]);
+        $block = static fn (int $regel): string => json_encode(["blocks" => [["type" => "paragraph", "data" => ["text" => "x"], "tunes" => ["cmsAccess" => ["rule" => $regel, "mode" => "only"]]]]]);
+        Zugriff::inhalt(["content" => $block($r), "content_en" => $block($s)]); Zugriff::inhalt(["content" => $block($r)], "pages"); Zugriff::merker(); $repo = AccessRuleRepository::getInstance();
+        $seite = static function (): int { Zugriff::frisch(); return Zugriff::abfragen(static fn () => (new AccessRulesModule())->requestContext()); };
+        $seite(); $wenige = $seite(); for ($i = 0; $i < 10; $i++) { Zugriff::regel(["role" => "editor"]); } $viele = $seite();
+        Zugriff::antworte([$viele - $wenige, $repo->usage($r)["blocks"], $repo->usage($s)["blocks"], $repo->usages([$r, $s]) === [$r => $repo->usage($r), $s => $repo->usage($s)]]);');
+    T::check(is_array($data) && $data[0] <= 50, 'je weitere Regel höchstens fünf Abfragen, keine weitere Suche im Text', json_encode($data));
+    T::same([2, 1, true], array_slice((array) $data, 1), 'Verwendung je Regel wie einzeln');
+});
+
 T::run('K461-21 Regeln schreiben', static function () use ($run, $vars, $one): void {
     $data = $run($vars . 'Zugriff::leeren(); $repo = AccessRuleRepository::getInstance(); $basis = ["name" => "Premium", "conditions" => [["kind" => "plan", "value" => "42"]]]; $fehler = static fn (array $mehr): string => $repo->save($mehr + $basis, 1)["error"] ?? "";
         $antwort = ["fehler" => array_map($fehler, [["name" => " "], ["name" => str_repeat("x", 121)], ["conditions" => []], ["conditions" => [["kind" => "mond", "value" => "x"]]], ["conditions" => [["kind" => "plan", "value" => "999"]]], ["conditions" => [["kind" => "role", "value" => "admin"]]],
@@ -311,7 +332,7 @@ T::run('K461-21, T461-83 Löschen einer verwendeten Regel, Zuordnen', static fun
         $antwort["mit Ersatz"] = $repo->delete($r, 1, 1, $ersatz); $antwort["danach"] = [(int) $db->get_var("SELECT access_rule_id FROM cms_posts WHERE id = ?", [$a]) === $ersatz, (int) $db->get_var("SELECT access_rule_id FROM cms_post_categories WHERE id = ?", [$kat]) === $ersatz, $repo->typeDefault("rezept") === $ersatz, $db->get_var("SELECT updated_at FROM cms_posts WHERE id = ?", [$a]), $repo->find($r)];
         Zugriff::antworte($antwort);');
     T::same([1, 0, 1, false, false, '2020-01-01 10:00:00'], $data['zuordnen'] ?? null, 'zugeordnet ohne neues Änderungsdatum; Kontaktseite und unbekannte Regel abgelehnt');
-    T::same(['posts' => 2, 'pages' => 1, 'entries' => 0, 'categories' => ['Intern'], 'types' => ['Rezepte'], 'blocks' => 0], $data['usage'] ?? null, 'Verwendung samt Vererbung');
+    T::same(['posts' => 2, 'pages' => 1, 'entries' => 0, 'categories' => ['Intern'], 'types' => ['Rezepte'], 'blocks' => 0, 'revisions' => 0], $data['usage'] ?? null, 'Verwendung samt Vererbung');
     T::same([false, 'Die Regel ist in Gebrauch: 2 Beiträge, 1 Seite, Kategorien „Intern“, Vorgabe für „Rezepte“. Wähle eine Ersatzregel oder ändere die Zuordnung zuerst.'], $data['ohne Ersatz'] ?? null, 'ohne Ersatz abgebrochen, mit Verwendung');
     T::same([[false, false, false], 1], [$data['schlechter Ersatz'] ?? null, $data['Block'] ?? null], 'ungültiger Ersatz und Block brechen ab');
     T::same([['success' => true, 'replaced' => 4], [true, true, true, '2020-01-01 10:00:00', null]], [$data['mit Ersatz'] ?? null, $data['danach'] ?? null], 'Ersatz überall eingesetzt');

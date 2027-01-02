@@ -764,7 +764,8 @@ class CacheManager implements CacheInterface
     /**
      * Release-Prüfung 4.1.0 (PERF, cache:1): Setzt die seitenweite Inhaltsversion auf jetzt (höchstens einmal
      * je Sekunde und Request). Aufrufer: clear()/clearAll() nach Inhaltsänderungen und Bootstrap nach
-     * schreibenden Admin-Anfragen.
+     * schreibenden Admin-Anfragen. Eine zweite Änderung in derselben Sekunde zählt um eins weiter (4.6.1): Mit gleicher
+     * Version bekäme ein Browser für einen eben gesperrten Inhalt weiter 304 und behielte den alten Text.
      */
     public static function bumpSiteContentVersion(): void
     {
@@ -785,7 +786,7 @@ class CacheManager implements CacheInterface
             $value = (string) $now;
             $db->execute(
                 "INSERT INTO {$db->getPrefix()}settings (option_name, option_value, autoload) VALUES (?, ?, 1)
-                 ON DUPLICATE KEY UPDATE option_value = IF(CAST(option_value AS UNSIGNED) < ?, ?, option_value)",
+                 ON DUPLICATE KEY UPDATE option_value = IF(CAST(option_value AS UNSIGNED) < ?, ?, CAST(option_value AS UNSIGNED) + 1)",
                 [self::SITE_CONTENT_VERSION_OPTION, $value, $now, $value]
             );
         } catch (\Throwable) {

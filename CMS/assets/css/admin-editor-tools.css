@@ -365,6 +365,18 @@
     min-height: var(--cms-target-size);
 }
 
+/* Mit Zugriffsregeln steht eine zweite Auswahl im Kopf (4.6.1); auf schmalen Anzeigen kommen beide in eine eigene Zeile. */
+@media (max-width: 575.98px) {
+    .cms-live-preview__head:has(.cms-live-preview__access) {
+        flex-wrap: wrap;
+    }
+
+    .cms-live-preview__head:has(.cms-live-preview__access) .cms-live-preview__width {
+        flex: 1 1 40%;
+        order: 1;
+    }
+}
+
 .cms-live-preview__error {
     margin: 0;
     padding: 0.5rem 0.875rem;

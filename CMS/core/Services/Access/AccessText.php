@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Access;
 
+use CMS\Router;
 use CMS\Services\TranslationService;
 
 if (!defined('ABSPATH')) {
@@ -27,6 +28,16 @@ final class AccessText
         return strtr($text, array_combine(array_map(static fn (string $name): string => '{' . $name . '}', array_keys($values)), array_map(strval(...), $values)));
     }
 
+    /** Sprache der aufgerufenen Seite, auch eine weitere Inhaltssprache; ohne Anfrage Deutsch. */
+    public static function requestLocale(): string
+    {
+        try {
+            return strtolower(Router::instance()->getRequestLocale()) ?: 'de';
+        } catch (\Throwable) {
+            return 'de';
+        }
+    }
+
     /**
      * Aufzählung mit höchstens fünf Namen, dazu die Zahl der übrigen.
      *
@@ -42,7 +53,7 @@ final class AccessText
     /**
      * Wer eine Regel an einer Stelle verwendet, als ein Satzteil: „3 Beiträge, 1 Seite, Kategorie „Intern““. Leer ohne Verwendung.
      *
-     * @param array{posts: int, pages: int, entries: int, categories: list<string>, types: list<string>, blocks: int} $usage Ergebnis von AccessRuleRepository::usage()
+     * @param array{posts: int, pages: int, entries: int, categories: list<string>, types: list<string>, blocks: int, revisions?: int} $usage Ergebnis von AccessRuleRepository::usage()
      */
     public static function usage(array $usage): string
     {
@@ -56,6 +67,10 @@ final class AccessText
             if ($usage[$name] !== []) {
                 $parts[] = self::get('usage.' . $name, ['names' => self::names($usage[$name])]);
             }
+        }
+
+        if (($usage['revisions'] ?? 0) > 0) {
+            $parts[] = self::get('usage.revisions' . ($usage['revisions'] === 1 ? '_one' : ''), ['count' => $usage['revisions']]);
         }
 
         return implode(', ', $parts);

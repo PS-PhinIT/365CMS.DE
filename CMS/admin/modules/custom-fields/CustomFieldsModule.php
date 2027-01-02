@@ -36,7 +36,7 @@ final class CustomFieldsModule
     /** Formularwerte der Angaben aus CustomFieldSettings. */
     private const EMPTY_SETTINGS = [
         'width' => '', 'placeholder' => '', 'prefix' => '', 'suffix' => '', 'default' => '', 'message' => '', 'step' => '',
-        'sources' => [], 'multiple' => false, 'conditions' => [],
+        'sources' => [], 'multiple' => false, 'teaser' => false, 'conditions' => [],
     ];
 
     private CustomFieldDefinitionRepository $repository;

@@ -24,6 +24,8 @@ use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Access\AccessChange;
+use CMS\Services\Access\BlockRules;
 use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\Access\ContentRights;
 use CMS\Services\Content\Access\FieldGroups;
@@ -637,6 +639,14 @@ final class ContentDraftService
      */
     private function publishRefusal(DraftProvider $provider, DraftKey $key, ?array $row, array $fields, array $published, array $controls, int $userId): ?array
     {
+        $loosened = $this->blockRefusal($provider, $key, $row, $fields, $published, $userId);
+        if ($loosened !== null) {
+            return $loosened;
+        }
+        $opened = $userId > 0 && RuleFlags::hasAccessRules() ? $this->openingRefusal($provider, $key, $row, $fields, $published, $userId) : null;
+        if ($opened !== null) {
+            return $opened;
+        }
         // Ohne Konto veröffentlicht das CMS selbst.
         $row = $userId > 0 && RuleFlags::hasAreaRules() ? $row ?? $provider->row($key) : null;
         $guard = $row !== null ? $this->guard($provider, $key, $row, $userId) : null;
@@ -651,6 +661,43 @@ final class ContentDraftService
         }
 
         return FieldGuard::targetRefusal($userId, $provider->workflowType($row), self::authorId($row), (int) ($published['category_id'] ?? 0), (int) ($fields['category_id'] ?? 0), actions: [ContentRights::PUBLISH]);
+    }
+
+    /**
+     * Blockregeln (4.6.1, D46-50): Was die Arbeitsfassung lockert, prüft erst das Veröffentlichen.
+     *
+     * @param array<string, mixed>|null $row null: erst lesen, wenn der veröffentlichte Text Blockregeln hat
+     * @param array<string, mixed> $fields
+     * @param array<string, mixed> $published
+     * @return array{success: false, code: string, error: string}|null
+     */
+    private function blockRefusal(DraftProvider $provider, DraftKey $key, ?array $row, array $fields, array $published, int $userId): ?array
+    {
+        $names = array_flip($provider->documents());
+        $before = array_filter(array_intersect_key($published, $names), is_string(...));
+        $row = BlockRules::inUse(...array_values($before)) ? $row ?? $provider->row($key) : null;
+
+        return $row === null ? null : BlockRules::refusal(self::subject($key, $row), true, $before, array_filter(array_intersect_key($fields, $names), is_string(...)), $userId);
+    }
+
+    /**
+     * Die Arbeitsfassung nennt eine andere Hauptkategorie oder Adresse, und der Inhalt würde dadurch für mehr Personen lesbar (4.6.1, D46-50).
+     *
+     * @param array<string, mixed>|null $row
+     * @param array<string, mixed> $fields
+     * @param array<string, mixed> $published
+     * @return array{success: false, code: string, error: string}|null
+     */
+    private function openingRefusal(DraftProvider $provider, DraftKey $key, ?array $row, array $fields, array $published, int $userId): ?array
+    {
+        $category = (int) ($fields['category_id'] ?? $published['category_id'] ?? 0);
+        $slug = (string) ($fields['slug'] ?? $published['slug'] ?? '');
+        if ($key->locale !== '' || ($category === (int) ($published['category_id'] ?? 0) && $slug === (string) ($published['slug'] ?? ''))) {
+            return null;
+        }
+        $row ??= $provider->row($key);
+
+        return $row === null ? null : AccessChange::categoryRefusal($userId, $provider->workflowType($row), $key->id, $category, $slug);
     }
 
     /**
@@ -912,7 +959,7 @@ final class ContentDraftService
             !$provider->canPublish($row, $userId, $can) => $this->failure(self::CODE_FORBIDDEN, 'publish_forbidden'),
             default => null,
         };
-        if ($refused === null && RuleFlags::hasAreaRules()) {
+        if ($refused === null && (RuleFlags::hasAreaRules() || RuleFlags::hasAccessRules())) {
             $published = $provider->currentFields($key) ?? [];
             $refused = $this->publishRefusal($provider, $key, $row, $this->rebase($provider, $draft, $published)['fields'], $published, [], $userId);
         }
@@ -967,7 +1014,7 @@ final class ContentDraftService
         }
         $provider = $this->providerFor($key);
 
-        return $provider === null ? null : (RuleFlags::hasAreaRules() ? $this->publishRefusal($provider, $key, null, $change->fields, $provider->currentFields($key) ?? [], [], $userId) : null) ?? $provider->check($change);
+        return $provider === null ? null : (RuleFlags::hasAreaRules() || RuleFlags::hasAccessRules() ? $this->publishRefusal($provider, $key, null, $change->fields, $provider->currentFields($key) ?? [], [], $userId) : null) ?? $provider->check($change);
     }
 
     /**

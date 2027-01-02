@@ -232,7 +232,9 @@ T::run('Einbindung (Quelltext)', static function (): void {
     T::check(!preg_match('/<script|\son[a-z]+=/i', exSource('admin/views/partials/content-expiry-fields.php')), 'Felder ohne Inline-Skripte (CSP)');
     $calendar = exSource('core/Services/EditorialCalendarService.php');
     T::check(str_contains($calendar, "case self::KIND_REVIEW:") && str_contains($calendar, 'review_due_at'), 'Redaktionskalender zeigt Wiedervorlagen');
-    T::check(str_contains($calendar, '[self::KIND_PUBLISHED, self::KIND_REVIEW]'), 'Wiedervorlagen sind im Kalender nicht verschiebbar');
+    // Seit 4.6.1 nennt isMovable(), was sich verschieben lässt: Planungen und geplante Beiträge.
+    $movable = new ReflectionMethod(CMS\Services\EditorialCalendarService::class, 'isMovable');
+    T::same([true, true, false, false, false], array_map(static fn (array $args): bool => $movable->invoke(null, ...$args), [['post', 'scheduled'], ['page', 'planned'], ['post', 'review'], ['page', 'review'], ['post', 'published']]), 'Wiedervorlagen sind im Kalender nicht verschiebbar');
     T::check(str_contains(exSource('assets/js/admin-editorial-calendar.js'), "'review'"), 'Kalender-Skript kennt die Art „review“');
     T::check(str_contains(exSource('core/Services/DashboardService.php'), "dueReviews(8)") && str_contains(exSource('admin/views/dashboard/index.php'), 'Fällige Prüfungen'), 'Dashboard-Karte „Fällige Prüfungen“');
     T::check(str_contains(exSource('core/Routing/ThemeRouter.php'), 'frontendStatusFor($postRow) === 410') && str_contains(exSource('core/Router.php'), 'frontendStatusFor($page) === 410'), '410 für Beiträge und Seiten');

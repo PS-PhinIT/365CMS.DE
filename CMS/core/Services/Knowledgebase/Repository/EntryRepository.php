@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CMS\Services\Knowledgebase\Repository;
 
 use CMS\Database;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
@@ -445,7 +446,7 @@ final class EntryRepository
                 p.content_en,
                 p.tags,
                 p.published_at,
-                p.created_at,
+                p.created_at" . ContentAccess::columnsSql('p', 'post') . ",
                 COALESCE(c.name, '') AS category_name,
                 {$tagNamesSql} AS tag_names
             FROM {$prefix}posts p
@@ -462,9 +463,8 @@ final class EntryRepository
         $permalinks = PermalinkService::getInstance();
         $posts = [];
 
-        foreach ($rows as $row) {
-            $post = is_array($row) ? $row : (array) $row;
-            $post = $localization->localizePost($post, $locale);
+        // Vor der Bewertung schwärzen, sonst verriete die Reihenfolge ein Wort aus dem gesperrten Text (4.6.1).
+        foreach (ContentAccess::redactRows(array_map(static fn (mixed $row): array => $localization->localizePost((array) $row, $locale), array_values($rows)), 'post') as $post) {
             $score = $this->scoreRelatedPost($post, $profile);
             if ($score <= 0) {
                 continue;
@@ -1855,7 +1855,7 @@ final class EntryRepository
                 p.content_en,
                 p.tags,
                 p.published_at,
-                p.created_at,
+                p.created_at" . ContentAccess::columnsSql('p', 'post') . ",
                 COALESCE(c.name, '') AS category_name
             FROM {$prefix}posts p
             LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
@@ -1884,7 +1884,7 @@ final class EntryRepository
             $posts[] = $post;
         }
 
-        return array_slice($posts, 0, $limit);
+        return array_slice(ContentAccess::redactRows($posts, 'post'), 0, $limit);
     }
 
     private function categoryExists(string $name): bool

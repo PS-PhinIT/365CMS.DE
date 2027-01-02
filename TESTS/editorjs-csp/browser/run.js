@@ -109,7 +109,7 @@ function editorViewPage(type, nonce) {
         themeTypography: {},
         editors: [{ key: 'de', holderId: 'editorjs', inputId: ids.input, lazy: false, plainTextareaId: ids.plain, plainWrapperId: ids.wrap }]
     };
-    const scripts = editorJsFiles().concat(['js/editor-blocks/block-preview.js', 'js/editor-blocks/download-block.js', 'js/editor-blocks/form-block.js', 'js/editor-link-properties.js', 'js/editor-init.js', 'js/admin-content-editor.js']);
+    const scripts = editorJsFiles().concat(['js/editor-blocks/block-preview.js', 'js/editor-blocks/download-block.js', 'js/editor-blocks/form-block.js', 'js/editor-link-properties.js', 'js/editor-access-rules.js', 'js/editor-init.js', 'js/admin-content-editor.js']);
     const css = ADMIN_CSS.map((file) => '/assets/' + file).concat(['/assets/css/admin-post-editor.css']);
     const body = '<div class="page-body"><div class="container-xl">'
         + '<form id="' + ids.form + '" method="post" action="#">'

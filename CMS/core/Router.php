@@ -391,6 +391,10 @@ class Router
                     $this->redirect(Routing\ContentVisibility::loginRedirectPath($this->getRequestLocale()), 302);
                     return;
                 }
+                if ($verdict === Routing\RedirectGate::DENIED) {
+                    $this->renderAccessDenied();
+                    return;
+                }
                 if ($verdict === Routing\RedirectGate::GONE) {
                     $this->renderError(410);
                     return;
@@ -705,10 +709,14 @@ class Router
             // Audit 4.3.6 (CORE-02): Private Seiten und die Entwurfsvorschau unabhängig von der Permalinkstruktur, mit
             // derselben Prüfung wie der Seiten-Rückfall in ThemeRouter (vorher hier nur `published`, sonst 404).
             $visibility = $page !== null && $pageManager->pageMatchesLocaleAvailability($page, $locale)
-                ? Routing\ContentVisibility::decide($page, 'manage_pages')
+                ? Routing\ContentGate::decide($page, 'manage_pages', 'page')
                 : Routing\ContentVisibility::DENY;
             if ($visibility === Routing\ContentVisibility::LOGIN) {
                 $this->redirect(Routing\ContentVisibility::loginRedirectPath($locale), 302);
+                return;
+            }
+            if ($visibility === Routing\ContentGate::FORBIDDEN) {
+                $this->renderAccessDenied();
                 return;
             }
             if ($page && $visibility !== Routing\ContentVisibility::DENY) {
@@ -739,11 +747,17 @@ class Router
                     return;
                 }
 
-                $page = Services\ContentLocalizationService::getInstance()->localizePage($page, $locale);
-                if (!empty($page['content'])) {
+                // 4.6.1: Ohne Leserecht steht der Hinweis an der Stelle des Textes; Verzeichnis, Ausgabe und PDF entfallen.
+                $page = Services\Access\ContentAccess::redact(Services\ContentLocalizationService::getInstance()->localizePage($page, $locale), 'page');
+                $notice = Services\Access\AccessNotice::html($page, $locale);
+                if ($notice !== '') {
+                    $page['content'] = $notice;
+                } elseif (!empty($page['content'])) {
                     $showTitleToc = !empty($page['show_title_toc']);
                     $page['content'] = $this->prepareRenderableContent((string)$page['content'], 'page', (int)($page['id'] ?? 0), [
                         'skip_toc' => $showTitleToc,
+                        'access' => 'checked',
+                        'access_row' => $page,
                     ]);
 
                     if ($showTitleToc) {
@@ -751,7 +765,7 @@ class Router
                         $page['content'] = (string)($titleTocResult['toc'] ?? '') . (string)($titleTocResult['content'] ?? $page['content']);
                     }
                 }
-                if (isset($_GET['pdf']) && $_GET['pdf'] === '1') {
+                if (isset($_GET['pdf']) && $_GET['pdf'] === '1' && $notice === '') {
                     $this->streamContentAsPdf(
                         htmlspecialchars((string)($page['title'] ?? 'Seite'), ENT_QUOTES, 'UTF-8'),
                         (string)$page['content'],
@@ -786,7 +800,7 @@ class Router
             if ($locale !== 'de' && Services\Content\Translation\LocaleRegistry::fallbackFor('page') === 'redirect') {
                 $sourcePage = $pageManager->getPageBySlug($slug, 'de');
                 if ($sourcePage !== null && $pageManager->pageMatchesLocaleAvailability($sourcePage, 'de')
-                    && Routing\ContentVisibility::decide($sourcePage, 'manage_pages') === Routing\ContentVisibility::PUBLIC) {
+                    && Routing\ContentGate::decide($sourcePage, 'manage_pages', 'page') === Routing\ContentVisibility::PUBLIC) {
                     $this->redirect($this->buildLocalizedPagePath($sourcePage, 'de'), 302);
                     return;
                 }
@@ -1479,8 +1493,18 @@ class Router
         }
     }
 
+    /**
+     * Gespeicherten Text für die Website aufbereiten.
+     *
+     * 4.6.1: Blöcke mit Zugriffsregel entfallen, wenn die Person sie nicht sehen darf. Dazu die zweite Sicherung: Ohne `access` prüft die
+     * Methode bei `post`, `page` und eigenen Typen über `$id` das Leserecht und liefert sonst `''`.
+     *
+     * @param array<string, mixed> $options `skip_toc`; `link_context`; `access`: `checked` = der Aufrufer hat ContentAccess schon gefragt,
+     *     `preview` = Vorschau, zeigt alles; `access_row`: Zeile des Inhalts, erspart das Nachlesen
+     */
     public function prepareRenderableContent(string $content, string $type, int $id = 0, array $options = []): string
     {
+        $content = $this->readableContent($content, $type, $id, $options);
         $content = Services\EditorService::getInstance()->renderContent($content);
         $content = Services\SiteTableService::getInstance()->replaceShortcodes($content);
 
@@ -1518,6 +1542,40 @@ class Router
         }
 
         return $prepared;
+    }
+
+    /** @param array<string, mixed> $options siehe prepareRenderableContent() */
+    private function readableContent(string $content, string $type, int $id, array $options): string
+    {
+        $access = $options['access'] ?? '';
+        if ($access === 'preview') {
+            return $content;
+        }
+        $known = $id > 0 && ($type === 'post' || $type === 'page' || (str_contains($content, 'cmsAccess') || Services\Content\Access\RuleFlags::hasAccessRules())
+            && Services\Content\Types\ContentTypeRepository::getInstance()->byKey($type) !== null);
+        $row = is_array($options['access_row'] ?? null) || is_object($options['access_row'] ?? null) ? $options['access_row'] : ['id' => $id];
+        if ($known) {
+            Services\Access\ContentColumnWatch::handled([['id' => $id]], $type);
+        }
+        if ($access !== 'checked' && $known && !Services\Access\ContentAccess::decide($row, $type)->isFull()) {
+            return '';
+        }
+
+        return Services\Access\ContentAccess::filterBlocks($content, $known ? $row : null, $known ? $type : '');
+    }
+
+    /**
+     * Text für Vorschau-Link und Vorschau der Redaktion (4.6.1): ganz, auch mit Zugriffsregel, mit einem Hinweis darauf, oder wie ihn ein
+     * Gast oder eine Person mit Zugang sieht. Das Recht an der Vorschau prüft der Aufrufer.
+     *
+     * @param array<string,mixed> $row gespeicherter Inhalt
+     * @param array<string,mixed> $options wie bei prepareRenderableContent()
+     */
+    public function previewContent(string $content, string $type, array $row, string $locale, array $options = []): string
+    {
+        $id = (int) ($row['id'] ?? 0);
+
+        return Services\Access\AccessPreview::render($content, $type, $row, $locale, fn (string $text): string => $this->prepareRenderableContent($text, $type, $id, ['access' => 'preview'] + $options));
     }
 
     /**
@@ -1752,6 +1810,17 @@ class Router
             $message !== '' ? $message : 'Die Anfrage konnte nicht verarbeitet werden.',
             $this->requestUri
         );
+    }
+
+    /**
+     * 403 für einen verborgenen Inhalt ohne Leserecht (4.6.1, K461-29): nennt weder Titel noch Adresse, nie zwischengespeichert, nicht für
+     * Suchmaschinen.
+     */
+    public function renderAccessDenied(): void
+    {
+        Routing\ContentVisibility::sendPreviewHeaders();
+        $locale = $this->getRequestLocale();
+        $this->renderError(403, Services\Access\AccessText::get('denied.title', locale: $locale), Services\Access\AccessText::get('denied.text', locale: $locale));
     }
 
     /** JSON-Fehlerantwort für /api (Format wie ApiRouter::jsonError() und Wartungsmodus); ein gesetzter Allow-Header bleibt erhalten. */

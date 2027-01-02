@@ -82,7 +82,7 @@ if (empty($listPosts)) {
                 <?php if ($iDate): ?>
                 <time<?php echo meridian_time_datetime_attribute((string) ($item->published_at ?? $item->created_at ?? '')); ?>><?php echo $iDate; ?></time>
                 <?php endif; ?>
-                <?php echo meridian_post_sponsored_badge($item), meridian_post_update_badge($item); ?>
+                <?php echo meridian_access_badge($item), meridian_post_sponsored_badge($item), meridian_post_update_badge($item); ?>
             </div>
         </div>
     </article>

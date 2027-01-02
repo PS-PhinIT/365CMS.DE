@@ -20,6 +20,8 @@ final class Lesewege
     {
         $tokens = array_values(array_filter(PhpToken::tokenize($quelltext), static fn (PhpToken $token): bool => !$token->is([T_COMMENT, T_DOC_COMMENT, T_WHITESPACE])));
         $benannt = $inhaltsordner || array_any($tokens, static fn (PhpToken $token): bool => $token->is(T_CONSTANT_ENCAPSED_STRING) && preg_match('/^[\'"](?:' . self::TABELLEN . ')[\'"]$/', $token->text) === 1);
+        // Zugriffsregeln (4.6.1) nehmen den Tabellennamen aus AccessRuleRepository::table().
+        $benannt = $benannt || str_contains($quelltext, 'AccessRuleRepository::table(');
         $funktion = '-';
         $gefunden = [];
         foreach ($tokens as $n => $token) {
@@ -113,6 +115,8 @@ const LESEN = [
         'admin/modules/posts/PostsModule.php' => ['autosave', 'canAccessPost', 'getEditData', 'partitionPostsByPublishChecklist', 'runBulkAction', 'saveMemberDraft', 'storedRow'],
         'core/PageManager.php' => ['captureRevision', 'getPage'],
         'core/Routing/ThemeRouter.php' => ['renderPreview'],
+        'core/Services/Access/AccessChange.php' => ['rows'],
+        'core/Services/Access/AccessEditor.php' => ['teaser'],
         'core/Services/Content/Access/EditorActions.php' => ['viewableRow'],
         'core/Services/Content/Access/RightsSubject.php' => ['load'],
         'core/Services/Content/Approval/ApprovalRunService.php' => ['approve', 'decisions', 'editors'],
@@ -141,6 +145,8 @@ const LESEN = [
     'ohne Auskunft' => [
         'admin/modules/pages/PagesModule.php' => ['getExistingPageIds', 'isLocalizedSlugTaken', 'isSlugTaken', 'pageExists', 'pageIdsWithOtherStatus', 'withoutTrashedPages'],
         'admin/modules/posts/PostsModule.php' => ['getExistingPostIds', 'getPostCategoryIds', 'isLocalizedSlugTaken', 'isSlugTaken', 'postExists', 'postIdsWithOtherStatus', 'withoutTrashedPosts'],
+        'core/Services/Access/AccessImpact.php' => ['groups'],
+        'core/Services/Access/ContentAccess.php' => ['complete', 'hiddenIds', 'readableIds'],
         'core/Services/Accessibility/AccessibilityReportService.php' => ['isVisible'],
         'core/Services/Content/Approval/ApprovalRunService.php' => ['open', 'openLocales'],
         'core/Services/Content/ContentWorkflow.php' => ['expiryError', 'requiredFieldError'],
@@ -168,7 +174,8 @@ const LESEN = [
         'admin/modules/subscriptions/SubscriptionSettingsModule.php' => ['fetchPublishedPageIds', 'fetchPublishedPages'],
         'admin/modules/translations/TranslationsModule.php' => ['localeConflict', 'localeData', 'termsContext', 'textOverview'],
         'admin/modules/users/RoleAreasModule.php' => ['contents'],
-        'core/Services/Access/AccessRuleRepository.php' => ['assign', 'blocksWith', 'countEffective', 'replace'],
+        'core/Services/Access/AccessExchange.php' => ['rows'],
+        'core/Services/Access/AccessRuleRepository.php' => ['assign', 'countEffective', 'mentions', 'replace'],
         'core/Services/CmsAuthPageService.php' => ['getPageOptions'],
         'core/Services/CommentService.php' => ['countComments', 'getComments'],
         'core/Services/Content/Types/ContentTypeRepository.php' => ['all', 'delete', 'entryCounts', 'prefixError'],
@@ -222,7 +229,7 @@ const LESEN = [
         'core/Services/RedirectService.php' => ['getPageTargetUrl', 'getPostTargetUrl'],
         'core/Services/SEO/AiCrawlerService.php' => ['pages', 'posts'],
         'core/Services/SEO/SeoSitemapService.php' => ['getEnglishPageSitemapEntries', 'getEnglishPostSitemapEntries', 'getImageSitemapEntries', 'getNewsSitemapEntries', 'getPageSitemapEntries', 'getPostSitemapEntries', 'getTranslatedSitemapEntries', 'loadTranslationCanonicals', 'resolveHomepageLastmod'],
-        'core/Services/SearchService.php' => ['fetchRowsByIds', 'registerDefaultIndices', 'updateDocument'],
+        'core/Services/SearchService.php' => ['fetchRowsByIds', 'registerDefaultIndices', 'updateDocument', 'withoutLockedMatches'],
         'core/Services/SiteTable/SiteTableContentSource.php' => ['loadPages', 'loadPagesByCategory', 'loadPagesByIds', 'loadPosts', 'loadPostsByCategory', 'loadPostsByIds'],
         'core/Services/SiteTable/SiteTableExportGuard.php' => ['inPublicCustomField', 'inPublicTexts'],
         'orders.php' => ['cms_checkout_resolve_page_link'],

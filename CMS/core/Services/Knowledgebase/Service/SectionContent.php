@@ -79,7 +79,8 @@ final class SectionContent
      */
     public function renderSection(string $value): string
     {
-        $value = trim($value);
+        // Blockregeln (4.6.1): ein Block kann mit seiner Regel aus einem anderen Inhalt kopiert sein.
+        $value = trim(\CMS\Services\Access\ContentAccess::filterBlocks($value));
         if ($value === '') {
             return '';
         }

@@ -7,6 +7,7 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Json;
 use CMS\PlainText;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\OptionStore;
 use CMS\Services\PermalinkService;
 
@@ -210,7 +211,7 @@ final class AiCrawlerService
             "SELECT p.slug, p.title, p.excerpt, p.meta_description, sm.canonical_url
              FROM {$prefix}pages p
              LEFT JOIN {$prefix}seo_meta sm ON sm.content_type = 'page' AND sm.content_id = p.id
-             WHERE " . \cms_post_publication_where('p') . ' AND COALESCE(sm.robots_index, 1) = 1
+             WHERE " . \cms_post_publication_where('p') . self::readable('page') . ' AND COALESCE(sm.robots_index, 1) = 1
              ORDER BY p.title, p.id LIMIT ' . self::MAX_PAGES
         ), static fn (object $row): string => '/' . ltrim((string) $row->slug, '/'));
     }
@@ -225,9 +226,17 @@ final class AiCrawlerService
             "SELECT p.slug, p.title, p.excerpt, p.meta_description, p.published_at, p.created_at, sm.canonical_url
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}seo_meta sm ON sm.content_type = 'post' AND sm.content_id = p.id
-             WHERE " . \cms_post_publication_where('p') . ' AND COALESCE(sm.robots_index, 1) = 1
+             WHERE " . \cms_post_publication_where('p') . self::readable('post') . ' AND COALESCE(sm.robots_index, 1) = 1
              ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC LIMIT ' . self::MAX_POSTS
         ), static fn (object $row): string => PermalinkService::getInstance()->buildPostUrlFromValues((string) $row->slug, (string) ($row->published_at ?? ''), (string) ($row->created_at ?? '')));
+    }
+
+    /** Inhalte mit Zugriffsregel fehlen ganz, auch wenn jemand mit Zugang die Datei abruft (4.6.1). */
+    private static function readable(string $type): string
+    {
+        $sql = ContentAccess::asGuest(static fn (): string => ContentAccess::fullTextSql('p', $type));
+
+        return $sql === '1 = 1' ? '' : ' AND ' . $sql;
     }
 
     /**

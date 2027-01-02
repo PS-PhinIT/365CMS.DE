@@ -82,7 +82,7 @@ Datensatzes schreibt der Dienst vor `import()` um, das gilt auch für Provider a
 | `documents($locale, $cursor, $limit)` | `SearchDocument`-Liste aufsteigend nach ID, nur IDs größer als `$cursor` (fortsetzbarer Neuaufbau) |
 | `document($id, $locale)` | aktueller Stand für inkrementelle Aktualisierung; `null` = nicht (mehr) indexieren |
 
-Geliefert werden nur öffentlich sichtbare Inhalte: veröffentlicht, nicht im Papierkorb, Sprache vorhanden. `SearchDocument::$content` ist reiner Text ohne HTML oder Editor.js-JSON. Kürzt ein Provider `$excerpt` für die Anzeige, übergibt er den ganzen Auszug als `$fullExcerpt` (seit 4.3.6); der Index nimmt dann diesen auf, damit die Suche auch Wörter hinten im Auszug findet. Hub-Sites melden keinen Such-Provider an.
+Geliefert werden nur öffentlich sichtbare Inhalte: veröffentlicht, nicht im Papierkorb, Sprache vorhanden. `SearchDocument::$content` ist reiner Text ohne HTML oder Editor.js-JSON. Kürzt ein Provider `$excerpt` für die Anzeige, übergibt er den ganzen Auszug als `$fullExcerpt` (seit 4.3.6); der Index nimmt dann diesen auf, damit die Suche auch Wörter hinten im Auszug findet. Kann ein Inhalt eine Zugriffsregel tragen (4.6.1), übergibt der Provider als `$openText` den Teil des Textes, den jeder sehen darf (sonst `''`), und mit `$excerptFromText` die Angabe, dass der Auszug aus dem Text stammt; der Index trennt beides vom Rest. Außerdem setzt er `Search\ReadsForViewer` um: `documentsForViewer($ids, $locale)` liefert die Dokumente so, wie die angemeldete Person sie lesen darf. Ohne `$openText` gilt der ganze Text als frei. Hub-Sites melden keinen Such-Provider an.
 
 ### Provider im Core
 

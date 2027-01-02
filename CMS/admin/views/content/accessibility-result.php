@@ -10,6 +10,7 @@ declare(strict_types=1);
  * @var string $checkToken
  */
 
+use CMS\Services\Access\AccessText;
 use CMS\Services\Accessibility\AccessibilityRules;
 
 if (!defined('ABSPATH')) {
@@ -29,6 +30,10 @@ $asT = static fn (string $name, string|int ...$args): string => $asE(Accessibili
     <div class="container-xl">
         <p class="alert alert-<?= $data['success'] ? 'info' : 'danger' ?>" role="<?= $data['success'] ? 'status' : 'alert' ?>" data-accessibility-status><?= $asE($data['message']) ?></p>
         <?php if (isset($data['result'])): ?>
+            <?php if (($data['result']['access'] ?? []) !== []): ?>
+                <h2 class="h3"><?= $asE(AccessText::get('block.findings')) ?></h2>
+                <ul data-accessibility-access><?php foreach ($data['result']['access'] as $asNote): ?><li><?= $asE($asNote) ?></li><?php endforeach; ?></ul>
+            <?php endif; ?>
             <?php if ($data['result']['findings'] !== []): ?>
                 <ul class="list-group mb-4">
                     <?php foreach ($data['result']['findings'] as $asFinding): ?>

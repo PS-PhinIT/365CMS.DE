@@ -523,7 +523,7 @@ final class DownloadFrontendController
             'screenshots' => DownloadRenderer::screenshotModels($item['screenshots'], $locale),
             'tags' => $full['tags'],
             'description_html' => isset($item['translated_locale'])
-                ? \CMS\Services\EditorService::getInstance()->renderContent((string) $item['description'])
+                ? \CMS\Services\EditorService::getInstance()->renderContent(\CMS\Services\Access\ContentAccess::filterBlocks((string) $item['description']))
                 : (string) $item['description'],
             // Dateifelder zeigen Adressen: bei gesperrtem Download keine Ausgabe
             'custom_fields_html' => $locked ? '' : cms_custom_fields_html($full, $locale),

@@ -663,9 +663,11 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                 rows="14"
                                 <?php echo !empty($useEditorJs) ? 'disabled' : ''; ?>
                             ><?php echo htmlspecialchars($activeContentPlainTextValue); ?></textarea>
+                            <?php $blockRuleNotice = \CMS\Services\Access\BlockRules::htmlEditorNotice(); ?>
+                            <?php if ($blockRuleNotice !== ''): ?><div class="form-hint" data-block-rules-notice><?php echo htmlspecialchars($blockRuleNotice); ?></div><?php endif; ?>
                         </div>
                         <?php if (!empty($useEditorJs)): ?>
-                            <div class="editorjs-wrap cms-editor-writing__editor" id="<?php echo htmlspecialchars($isEnglishEditorView ? 'editorjsEn_wrap' : 'editorjs_wrap'); ?>"<?php echo \CMS\Services\Content\Access\EditorActions::editorAttributes(); ?> data-editor-state="loading"<?php echo $isEnglishEditorView ? ' lang="en"' : ''; ?>>
+                            <div class="editorjs-wrap cms-editor-writing__editor" id="<?php echo htmlspecialchars($isEnglishEditorView ? 'editorjsEn_wrap' : 'editorjs_wrap'); ?>"<?php echo \CMS\Services\Content\Access\EditorActions::editorAttributes() . \CMS\Services\Access\BlockRules::editorAttributes((string) ($post['content'] ?? '') . (string) ($post['content_en'] ?? '')); ?> data-editor-state="loading"<?php echo $isEnglishEditorView ? ' lang="en"' : ''; ?>>
                                 <div id="<?php echo htmlspecialchars($activeEditorHolderId); ?>" class="editorjs-holder"></div>
                             </div>
                             <div class="d-none" aria-hidden="true">
@@ -1056,6 +1058,8 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             </fieldset>
                         </div>
                     </details>
+
+                    <?php $accessCard = ['type' => 'post', 'id' => (int) ($post['id'] ?? 0), 'variant' => 'panel']; require __DIR__ . '/../partials/content-access-card.php'; ?>
 
                     <?php $workflowPanel = $postWorkflowPanel; require __DIR__ . '/../partials/content-workflow-panel.php'; ?>
 

@@ -11,7 +11,7 @@ T::run('FUN-410-07: „Vorlagen“ nicht in Wissensdatenbank- und Hub-Editoren e
     $js = $src('assets/js/editor-init.js');
     T::check(str_contains($js, "var REUSABLE_BLOCK_EXCLUDED_HOLDERS = '.editorjs-wrap--cms-knowledgebase, .hub-editorjs-holder';"), 'ausgeschlossen: Wissensdatenbank-Editor und Hub-Holder');
     T::check(str_contains($js, "if (block.name === REUSABLE_BLOCK_TOOL && !supportsReusableBlockInsert(holder)) {"), 'Werkzeug verliert dort die Toolbox');
-    T::check(str_contains($js, 'tools = buildTools(uploadUrl, csrfToken, resolvedOptions, holder);'), 'buildTools kennt den Holder');
+    T::check(str_contains($js, 'tools = buildTools(uploadUrl, csrfToken, resolvedOptions, holder, access);'), 'buildTools kennt den Holder');
     // Das Werkzeug bleibt registriert: vorhandene Blöcke laden und gehen beim Speichern nicht verloren.
     T::check(str_contains($js, 'static get toolbox() {') && str_contains($js, 'return undefined;'), 'Toolbox entfällt, Werkzeugklasse bleibt für vorhandene Blöcke');
     $service = $src('core/Services/EditorJs/EditorJsAssetService.php');

@@ -4,7 +4,8 @@
  * Dashboard-Widgets „Meine Entwürfe“ und „Demnächst geplant“.
  *
  * Arten eines Kalendereintrags:
- * - `scheduled`: veröffentlichter Beitrag mit `published_at` in der Zukunft (Planen im Beitragseditor)
+ * - `scheduled`: veröffentlichter Beitrag oder Seite mit `published_at` in der Zukunft. Verschieben lassen sich nur Beiträge; der
+ *   Seiteneditor kennt keinen Termin (4.6.1)
  * - `planned`:   Entwurf (Beitrag oder Seite) mit „Geplantem Datum“ (`planned_at`, rein redaktionell)
  * - `published`: veröffentlichte Inhalte (optional eingeblendet, nicht verschiebbar)
  *
@@ -20,6 +21,7 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\AuditLogger;
+use CMS\Services\Content\Translation\EnglishTextReader;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Auth;
 use CMS\CacheManager;
@@ -208,7 +210,7 @@ final class EditorialCalendarService
 
         if ($status === 'published' || ($type === 'page' && $status === 'private')) {
             $publishedAt = trim((string) $publishedAt);
-            if ($type === 'post' && $status === 'published' && $publishedAt !== '' && strcmp($publishedAt, $nowServer) > 0) {
+            if ($status === 'published' && $publishedAt !== '' && strcmp($publishedAt, $nowServer) > 0) {
                 return self::KIND_SCHEDULED;
             }
 
@@ -421,7 +423,7 @@ final class EditorialCalendarService
 
                 // Änderungen, die auf eine Freigabe warten (4.5.0)
                 $inReview = array_fill_keys($drafts->pendingIds($type), true);
-                $kinds = $type === 'post' ? [self::KIND_SCHEDULED, self::KIND_PLANNED, self::KIND_REVIEW] : [self::KIND_PLANNED, self::KIND_REVIEW];
+                $kinds = [self::KIND_SCHEDULED, self::KIND_PLANNED, self::KIND_REVIEW];
                 if ($filters['published']) {
                     $kinds[] = self::KIND_PUBLISHED;
                 }
@@ -511,8 +513,9 @@ final class EditorialCalendarService
                     $where = ["{$alias}.status = ?", "{$dateExpr} <= ?"];
                     $params = ['published', $now];
                 } else {
-                    $where = ["{$alias}.status IN (?, ?)"];
-                    $params = ['published', 'private'];
+                    // „Privat“ kennt keinen Termin, siehe ContentVisibility.
+                    $where = ["({$alias}.status = ? OR ({$alias}.status = ? AND {$dateExpr} <= ?))"];
+                    $params = ['private', 'published', $now];
                 }
                 break;
         }
@@ -578,7 +581,7 @@ final class EditorialCalendarService
 
         $id = (int) $row->id;
         $authorId = (int) ($row->author_id ?? 0);
-        $movable = !in_array($kind, [self::KIND_PUBLISHED, self::KIND_REVIEW], true) && ContentEditPermission::currentUserCanEdit($type, $authorId, RightsSubject::ofRow($type, $row))
+        $movable = self::isMovable($type, $kind) && ContentEditPermission::currentUserCanEdit($type, $authorId, RightsSubject::ofRow($type, $row))
             && self::mayReschedule($type, $row, $kind, ContentEditPermission::currentUserId());
 
         return [
@@ -598,6 +601,12 @@ final class EditorialCalendarService
             'edit_url' => self::editUrl($type, $id),
             'movable' => $movable,
         ];
+    }
+
+    /** Lässt sich der Termin im Kalender ändern? Seiten erscheinen mit dem Veröffentlichen sofort; ein künftiger Termin stammt aus einem Import. */
+    private static function isMovable(string $type, string $kind): bool
+    {
+        return $kind === self::KIND_PLANNED || ($kind === self::KIND_SCHEDULED && $type === 'post');
     }
 
     /** Bereichsregeln am Termin (4.6.1): Ein geplanter Beitrag braucht „veröffentlichen“, das redaktionelle Datum Schreibrecht für Termine. */
@@ -655,7 +664,7 @@ final class EditorialCalendarService
 
         $now = $this->nowServer();
         $kind = self::classify($type, (string) $row->status, $row->published_at ?? null, $row->planned_at ?? null, $now);
-        if ($kind === null || $kind === self::KIND_PUBLISHED) {
+        if ($kind === null || !self::isMovable($type, $kind)) {
             return $this->moveResult(422, false, 'not_movable', self::t('calendar.move.error_not_movable'));
         }
         if (!self::mayReschedule($type, $row, $kind, $userId)) {
@@ -950,7 +959,7 @@ final class EditorialCalendarService
     }
 
     /**
-     * „Demnächst geplant“: geplante Beiträge und Entwürfe mit geplantem Datum von heute bis in 7 Tagen
+     * „Demnächst geplant“: geplante Beiträge, Seiten und Entwürfe mit geplantem Datum von heute bis in 7 Tagen
      * (Website-Tage). Ohne Kalenderrecht nur eigene Inhalte.
      *
      * @return list<array<string,mixed>>
@@ -982,13 +991,17 @@ final class EditorialCalendarService
               FROM {$this->prefix}pages x
               WHERE x.status IN (?, ?) AND x.trashed_at IS NULL AND x.planned_at >= ? AND x.planned_at < ?{$authorSql}",
              ['draft', 'pending', $from, $until]],
+            ["SELECT 'page' AS content_type, 'scheduled' AS kind, x.id, " . EnglishTextReader::columns('page', 'x', ['title']) . ", x.published_at AS event_at
+              FROM {$this->prefix}pages x
+              WHERE x.status = ? AND x.trashed_at IS NULL AND x.published_at > ? AND x.published_at >= ? AND x.published_at < ?{$authorSql}",
+             ['published', $now, $from, $until]],
         ];
 
         $sql = [];
         $params = [];
         $scopes = ['posts' => RightsScope::visible('post', 'x'), 'pages' => RightsScope::visible('page', 'x')];
         foreach ($queries as $index => [$query, $queryParams]) {
-            $scope = $scopes[$index === 2 ? 'pages' : 'posts'];
+            $scope = $scopes[$index >= 2 ? 'pages' : 'posts'];
             $sql[] = '(' . $query . ($scope->isUnrestricted() ? '' : ' AND ' . $scope->sql) . ' ORDER BY event_at ASC LIMIT ?)';
             if (!$allContent) {
                 $queryParams[] = $userId;

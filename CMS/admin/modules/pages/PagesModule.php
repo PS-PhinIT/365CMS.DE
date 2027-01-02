@@ -17,6 +17,12 @@ use CMS\CacheManager;
 use CMS\AuditLogger;
 use CMS\Logger;
 use CMS\PageManager;
+use CMS\Services\Access\AccessChange;
+use CMS\Services\Access\AccessEditor;
+use CMS\Services\Access\AccessRefused;
+use CMS\Services\Access\AccessSummary;
+use CMS\Services\Access\AccessText;
+use CMS\Services\Access\BlockRules;
 use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\Media\TemporaryUploads;
 use CMS\Slug;
@@ -124,7 +130,7 @@ class PagesModule
     private const TRASH_BULK_ACTIONS = ['delete', 'trash', 'restore', 'delete_permanently'];
 
     /** @var string[] */
-    private const ALLOWED_BULK_ACTIONS = ['delete', 'trash', 'restore', 'delete_permanently', 'publish', 'draft', 'set_category', 'clear_category'];
+    private const ALLOWED_BULK_ACTIONS = ['delete', 'trash', 'restore', 'delete_permanently', 'publish', 'draft', 'set_category', 'clear_category', 'set_access'];
 
     public function __construct()
     {
@@ -387,6 +393,13 @@ class PagesModule
             }
         }
 
+        // Zugriffsregeln (4.6.1); ohne Regel gibt es den Filter nicht.
+        $accessFilter = AccessSummary::filterOptions() !== [] ? $listState->filter('access') : '';
+        $accessWhere = AccessSummary::filterSql('p', 'page', $accessFilter);
+        if ($accessWhere !== null) {
+            $where[] = $accessWhere;
+        }
+
         $whereClause = 'WHERE ' . implode(' AND ', $where);
         // Im Papierkorb ist der Slug geparkt (`__trashed-<id>`); angezeigt wird der ursprüngliche.
         $slugSelect = $isTrashView && $slugParking
@@ -397,7 +410,7 @@ class PagesModule
         $perPage = $listState->perPage;
         $requestedPage = \CMS\Http\ListPagination::page($_GET['page'] ?? 1);
         $countKeyByStatus = ['' => 'total', 'published' => 'published', 'draft' => 'drafts', 'pending' => 'pending', 'private' => 'private', 'trash' => 'trash'];
-        if ($categoryFilter === 0 && $search === '' && isset($countKeyByStatus[$statusFilter])) {
+        if ($categoryFilter === 0 && $search === '' && $accessWhere === null && isset($countKeyByStatus[$statusFilter])) {
             $filteredTotal = $counts[$countKeyByStatus[$statusFilter]];
         } else {
             $filteredTotal = (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}pages p {$whereClause}", $params);
@@ -408,7 +421,7 @@ class PagesModule
         $pages = $this->db->get_results(
                 "SELECT p.id, p.title, p.title_en, {$slugSelect}, (CASE WHEN TRIM(COALESCE(p.content_en, '')) <> '' THEN 1 ELSE 0 END) AS has_content_en,
                     p.status, p.author_id, p.published_at, p.category_id, p.created_at, p.updated_at,
-                    p.previous_status, p.trashed_at, ({$inReview}) AS in_review,
+                    p.previous_status, p.trashed_at, ({$inReview}) AS in_review" . AccessSummary::listColumn('p', 'page') . ",
                     u.display_name AS author,
                     c.name AS category_name,
                     tu.display_name AS trashed_by_name
@@ -455,6 +468,9 @@ class PagesModule
             'listState' => $listState,
             'filter'    => $statusFilter,
             'catFilter' => $categoryFilter,
+            'accessFilter' => $accessFilter,
+            'accessOptions' => AccessSummary::filterOptions(),
+            'access'    => AccessSummary::listLabels('page', $pages),
             'search'    => $search,
             'trash'     => [
                 'is_view' => $isTrashView,
@@ -584,11 +600,11 @@ class PagesModule
     public function saveFromEditor(array $post, int $userId): array
     {
         $id = (int) (is_scalar($post['id'] ?? null) ? $post['id'] : 0);
-        if ($id <= 0) {
-            return DraftEditor::refuseNew('page', 'page', $post, $userId) ?? $this->save(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)), $userId);
-        }
 
-        return (new DraftEditor())->save(new DraftKey('page', $id), $post, $userId, fn (array $form): array => $this->save($form, $userId));
+        // Karte „Zugriff“ (4.6.1): Die Regel gilt sofort, auch wenn die übrigen Änderungen in die Arbeitsfassung kommen.
+        return AccessEditor::save('page', $id, $post, $userId, fn (array $form): array => $id <= 0
+            ? DraftEditor::refuseNew('page', 'page', $form, $userId) ?? $this->save(array_diff_key($form, array_flip(DraftEditor::FORM_FIELDS)), $userId)
+            : (new DraftEditor())->save(new DraftKey('page', $id), $form, $userId, fn (array $direct): array => $this->save($direct, $userId)), fn (): bool => $this->areaRefusal($id, $userId) === null);
     }
 
     /**
@@ -1049,6 +1065,8 @@ class PagesModule
         }
         $this->decideStatus($save);
         $refused = $guard !== null ? FieldGuard::targetRefusal($userId, 'page', (int) ($stored['author_id'] ?? $userId), $stored !== [] ? (int) $stored['category_id'] : null, $categoryId, (string) $save->payload['status']) : null;
+        // Ein Wechsel der Kategorie oder zur Adresse der Kontaktseite kann die Seite für mehr Personen lesbar machen (4.6.1, D46-50).
+        $refused ??= $draft || $stored === [] || ((int) $stored['category_id'] === $categoryId && (string) $stored['slug'] === $texts['slug']) ? null : AccessChange::categoryRefusal($userId, 'page', $id, $categoryId, $texts['slug']);
         if ($refused !== null) {
             return $refused;
         }
@@ -1069,6 +1087,13 @@ class PagesModule
         if ($guard !== null) {
             $save->payload = $guard->restoreColumns($save->payload, $stored);
             $save->slug = (string) $save->payload['slug'];
+        }
+        // Blockregeln (4.6.1, D46-50); eine Arbeitsfassung prüft die Lockerung erst beim Veröffentlichen.
+        $refused = $stored !== [] && BlockRules::inUse((string) $stored['content'], (string) $stored['content_en'])
+            ? BlockRules::refusal(RightsSubject::ofRow('page', $stored), !$draft && ContentStatus::isPublishing((string) $stored['status']), $stored, array_intersect_key($save->payload, ['content' => 1, 'content_en' => 1]), $userId)
+            : null;
+        if ($refused !== null) {
+            return $refused;
         }
         $save->logContext = ['page_id' => $id, 'status' => $save->payload['status'], 'category_id' => $categoryId, 'user_id' => $userId];
 
@@ -1281,7 +1306,8 @@ class PagesModule
         $save->submittedForReview = $save->submittedForReview || $filteredDecision['downgraded'];
         $save->privateHeld = $save->privateHeld || isset($filteredDecision['private_held']);
 
-        return FieldGuard::targetRefusal($save->userId, 'page', (int) ($save->existing->author_id ?? $save->userId), $categoryId, (int) $savePayload['category_id'], (string) $savePayload['status']);
+        return FieldGuard::targetRefusal($save->userId, 'page', (int) ($save->existing->author_id ?? $save->userId), $categoryId, (int) $savePayload['category_id'], (string) $savePayload['status'])
+            ?? ($categoryId === (int) $savePayload['category_id'] && $save->slug === (string) $savePayload['slug'] ? null : AccessChange::categoryRefusal($save->userId, 'page', $save->id, (int) $savePayload['category_id'], (string) $savePayload['slug']));
     }
 
     /**
@@ -1302,6 +1328,9 @@ class PagesModule
             if ($id > 0 && $save->existing !== null && $save->currentStatus() !== ContentStatus::PUBLISHED
                 && \cms_post_is_scheduled(['status' => $save->payload['status'], 'published_at' => $save->existing->published_at ?? null])) {
                 $this->db->execute("UPDATE {$this->prefix}pages SET published_at = ? WHERE id = ?", [date('Y-m-d H:i:s'), $id]);
+            }
+            if ($save->isNew()) {
+                AccessEditor::applyNew('page', $id, $save->post, $save->userId);
             }
 
             return $id;
@@ -1366,6 +1395,10 @@ class PagesModule
     /** @return array<string, mixed> */
     private function saveFailed(\Throwable $e, ContentSave $save): array
     {
+        if ($e instanceof AccessRefused) {
+            return $this->rejected($e->getMessage());
+        }
+
         return $this->failResult('pages.save.failed', 'Seite konnte nicht gespeichert werden.', $e, $save->logContext);
     }
 
@@ -1447,6 +1480,8 @@ class PagesModule
             $notes = [...$notes, ...array_filter([$guard->notice()])];
         }
 
+        $notes = [...$notes, ...array_filter([BlockRules::restoreNotice($current, $fields)])];
+
         return (new DraftEditor())->loadRevision($key, $post, $fields, $userId, (string) $revision['created_at'], $notes);
     }
 
@@ -1504,6 +1539,12 @@ class PagesModule
                 return ContentDraftService::getInstance()->hold(new DraftKey('page', $id), $payload, $userId, 'en');
             }
 
+            $refused = BlockRules::inUse((string) ($page['content_en'] ?? ''))
+                ? BlockRules::refusal(RightsSubject::ofRow('page', $page), ContentStatus::isPublishing((string) ($page['status'] ?? '')), $page, ['content_en' => (string) ($payload['content_en'] ?? '')], $userId)
+                : null;
+            if ($refused !== null) {
+                return $refused;
+            }
             if (!$this->pageManager->updatePage($id, $payload)) {
                 return ['success' => false, 'error' => 'Die englischen Seiteninhalte konnten nicht aktualisiert werden.'];
             }
@@ -1829,6 +1870,12 @@ class PagesModule
         }
 
         $ids = $existingIds;
+        if ($action === 'set_access') {
+            // Die Regel gehört nicht zur Arbeitsfassung; wer lockern darf, prüft AccessChange je Seite (4.6.1).
+            $rule = AccessSummary::parse($payload[AccessEditor::FIELD] ?? null);
+
+            return $rule === false ? ['success' => false, 'error' => AccessText::get('bulk.choose')] : AccessChange::assignMany('page', $ids, $rule, $this->currentUserId());
+        }
 
         return ApprovalRunService::exclusive(
             array_map(static fn (int $id): array => ['type' => 'page', 'id' => $id], $ids),
@@ -1888,6 +1935,17 @@ class PagesModule
         $changed = $action === 'publish' ? ContentWorkflow::instance()->withChangedTemplates(ContentWorkflow::TYPE_PAGE, $ids, $this->currentUserId()) : [];
         if ($changed !== []) {
             return $this->bulkWithout($changed, $action, $ids, $payload, ContentDraftService::text(count($changed) === 1 ? 'bulk_template_one' : 'bulk_template_many', count($changed)));
+        }
+
+        // Zugriffsregeln (4.6.1): Ein Kategoriewechsel, der lockert, verlangt dasselbe wie Veröffentlichen.
+        $category = match ($action) {
+            'set_category' => (int) ($payload['bulk_category_id'] ?? 0),
+            'clear_category' => 0,
+            default => null,
+        };
+        $closed = $category === null || ($action === 'set_category' && $category <= 0) ? [] : AccessChange::heldByCategory($this->currentUserId(), 'page', $ids, $category);
+        if ($closed !== []) {
+            return $this->bulkWithout($closed, $action, $ids, $payload, AccessChange::skippedNote(count($closed)));
         }
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));

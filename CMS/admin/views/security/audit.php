@@ -287,6 +287,18 @@ $fileKinds = ['changed' => 'Geändert', 'missing' => 'Fehlt', 'unexpected' => 'G
                                 <?php if (!empty($entry['severity'])): ?>· <?php echo htmlspecialchars((string)$entry['severity']); ?><?php endif; ?>
                             </div>
                         <?php endif; ?>
+                        <?php if (!empty($entry['changes'])): ?>
+                            <details class="small mt-1">
+                                <summary>Vorher und nachher</summary>
+                                <?php foreach ($entry['changes'] as $change): ?>
+                                    <dl class="mb-1 mt-1 text-break">
+                                        <?php if ($change['name'] !== ''): ?><dt><code><?php echo htmlspecialchars($change['name']); ?></code></dt><?php endif; ?>
+                                        <dd class="mb-0">Vorher: <?php echo htmlspecialchars($change['before']); ?></dd>
+                                        <dd class="mb-0">Nachher: <?php echo htmlspecialchars($change['after']); ?></dd>
+                                    </dl>
+                                <?php endforeach; ?>
+                            </details>
+                        <?php endif; ?>
                     </td>
                     <td><code><?php echo htmlspecialchars($entry['ip_address'] ?? '-'); ?></code></td>
                 </tr>

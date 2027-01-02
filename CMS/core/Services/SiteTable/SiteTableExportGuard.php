@@ -12,6 +12,8 @@
  * - aktive wiederverwendbare Blöcke, die in einem dieser Inhalte stehen (4.4.6),
  * - eine Hub-Site (Hub-Sites sind über ihre Adresse immer öffentlich) oder eine andere Tabelle, die selbst öffentlich
  *   ist (Verschachtelung bis {@see self::MAX_DEPTH} Ebenen, Zyklen werden erkannt).
+ * Mit Zugriffsregeln (4.6.1) zählt ein Inhalt nur, wenn die anfragende Person seinen Text lesen darf, und darin nur die Blöcke, die sie
+ * sieht. Felder zählen, soweit der Teaser sie zeigt.
  * Eine Hub-Site selbst gilt als öffentlich. Entwürfe, geplante, private und gelöschte Inhalte zählen nicht.
  *
  * Die Prüfung läuft nur beim Export (selten) und filtert per `LIKE` vor; die genaue Erkennung macht derselbe Ausdruck wie
@@ -24,6 +26,7 @@ namespace CMS\Services\SiteTable;
 
 use CMS\Database;
 use CMS\Json;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\CustomFields\CustomFieldDefinition;
 use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
 use CMS\Services\Content\CustomFields\CustomFieldReferences;
@@ -144,14 +147,18 @@ final class SiteTableExportGuard
         $published = \cms_post_publication_where() . ' AND trashed_at IS NULL';
         if ($type === 'content_entry') {
             $types = array_map(static fn ($definition): int => $definition->id, array_values(ContentTypeRepository::getInstance()->active()));
-
-            return $types !== [] ? $published . ' AND content_type_id IN (' . implode(',', $types) . ')' : '1 = 0';
+            if ($types === []) {
+                return '1 = 0';
+            }
+            $published .= ' AND content_type_id IN (' . implode(',', $types) . ')';
         }
 
-        return match ($type) {
-            'kb_entry' => 'is_active = 1 AND trashed_at IS NULL',
-            default => $published,
-        };
+        if ($type === 'kb_entry') {
+            return 'is_active = 1 AND trashed_at IS NULL';
+        }
+        $readable = ContentAccess::fullTextSql('', $type);
+
+        return $readable === '1 = 1' ? $published : $published . ' AND ' . $readable;
     }
 
     /**
@@ -210,6 +217,7 @@ final class SiteTableExportGuard
         foreach ($rows as $row) {
             $id = (int) $row['id'];
             foreach ([(string) $row['content'], (string) $row['content_en']] as $text) {
+                $text = ContentAccess::filterBlocks($text);
                 if (in_array($tableId, self::embeddedIds($text), true)) {
                     $wanted[$id] = $id;
                 }
@@ -252,8 +260,10 @@ final class SiteTableExportGuard
                 [date('Y-m-d H:i:s')]
             );
             while (($row = $stmt->fetch(\PDO::FETCH_ASSOC)) !== false) {
+                $type = \cms_custom_fields_type($row) ?? 'content_entry';
+                $row = ContentAccess::redact($row, $type);
                 foreach (array_keys($keys) as $key) {
-                    $value = $service->publicValue((string) $row['custom_fields_json'], (string) $key, \cms_custom_fields_type($row), $row);
+                    $value = $service->publicValue((string) $row['custom_fields_json'], (string) $key, $type, $row);
                     if (is_string($value) && CustomFieldReferences::getInstance()->id($value) === $tableId) {
                         $stmt->closeCursor();
 
@@ -275,7 +285,7 @@ final class SiteTableExportGuard
         $stmt = $this->db->execute($sql, $params);
         while (($row = $stmt->fetch(\PDO::FETCH_ASSOC)) !== false) {
             foreach ((array) $row as $value) {
-                if (is_string($value) && $matches($value)) {
+                if (is_string($value) && $matches(ContentAccess::filterBlocks($value))) {
                     $stmt->closeCursor();
 
                     return true;

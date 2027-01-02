@@ -52,7 +52,7 @@ $ctPageUrl = static fn (int $page): string => $archiveUrl . ($page > 1 ? '?page=
                             <a class="cms-entries__media" href="<?php echo $ctE($ctEntry['url']); ?>" tabindex="-1" aria-hidden="true"><img src="<?php echo $ctE($ctImage); ?>" alt="" loading="lazy" decoding="async"></a>
                         <?php endif; ?>
                         <div class="cms-entries__body">
-                            <h2 class="cms-entries__title"><a href="<?php echo $ctE($ctEntry['url']); ?>"><?php echo $ctE($ctEntry['title']); ?></a></h2>
+                            <?php echo cms_content_access_badge($ctEntry, $contentLocale); ?><h2 class="cms-entries__title"><a href="<?php echo $ctE($ctEntry['url']); ?>"><?php echo $ctE($ctEntry['title']); ?></a></h2>
                             <?php if ($type->hasExcerpt && trim((string) ($ctEntry['excerpt'] ?? '')) !== ''): ?>
                                 <p class="cms-entries__excerpt"><?php echo $ctE($ctEntry['excerpt']); ?></p>
                             <?php endif; ?>

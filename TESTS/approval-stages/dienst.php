@@ -79,7 +79,44 @@ Fassung::teil('Einrichtung', static function () use ($db): void {
     Fassung::pruefe(str_contains((string) json_encode($eintrag), 'rechtspruefung') && str_contains((string) json_encode($eintrag), 'min_approvals'), 'das Protokoll nennt alte und neue Stufen', $eintrag);
 });
 
+/** Ein künftiger Termin an einer Seite stammt aus einem Import; der Editor kennt keinen. Freigeben heißt dort sofort (4.6.1). */
+$kuenftig = ['published_at' => date('Y-m-d H:i:s', time() + 5 * 86400), 'expires_at' => date('Y-m-d H:i:s', time() + 2 * 86400)];
+$erschienen = static function (DraftKey $key): array {
+    $zeile = Fassung::zeile($key);
+
+    return [$zeile['status'], $zeile['published_at'] <= date('Y-m-d H:i:s')];
+};
+Fassung::teil('Seite mit künftigem Termin, einfache Freigabe', static function () use ($kuenftig, $erschienen): void {
+    $key = Fassung::inhalt('page', ['status' => 'pending'] + $kuenftig);
+    $antwort = ContentWorkflow::instance()->approve('page', $key->id, Fassung::als('bernd'));
+    Fassung::gleich([true, ['published', true]], [$antwort['success'], $erschienen($key)], 'sofort veröffentlicht, auch wenn sie vor dem alten Termin abläuft');
+    $key = Fassung::inhalt('page', ['status' => 'pending', 'published_at' => '2026-02-03 04:05:06']);
+    ContentWorkflow::instance()->approve('page', $key->id, Fassung::als('bernd'));
+    Fassung::gleich('2026-02-03 04:05:06', Fassung::zeile($key)['published_at'], 'ein früherer Termin bleibt');
+});
+Fassung::teil('Redaktionskalender: Seite mit künftigem Termin', static function () use ($kuenftig): void {
+    $key = Fassung::inhalt('page', ['status' => 'published', 'expires_at' => null] + $kuenftig);
+    $alt = Fassung::inhalt('page', ['status' => 'published', 'published_at' => date('Y-m-d H:i:s', time() - 3600)]);
+    $kalender = EditorialCalendarService::getInstance();
+    $antwort = $kalender->getEvents(date('Y-m-d', time() - 86400), date('Y-m-d', time() + 8 * 86400), EditorialCalendarService::normalizeFilters(['published' => '1'], []));
+    $art = static fn (int $id): array => array_values(array_map(static fn (array $e): array => [$e['kind'], $e['movable']], array_filter($antwort['events'], static fn (array $e): bool => $e['type'] === 'page' && $e['id'] === $id)));
+    Fassung::gleich([['scheduled', false]], $art($key->id), 'geplant statt veröffentlicht, nicht verschiebbar');
+    Fassung::gleich([['published', false]], $art($alt->id), 'erschienene Seite bleibt veröffentlicht');
+    Fassung::pruefe(in_array(['page', $key->id], array_map(static fn (array $e): array => [$e['type'], (int) $e['id']], $kalender->getUpcoming(Fassung::als('admin'), true)), true), 'steht unter „Demnächst geplant“', $kalender->getUpcoming(Fassung::als('admin'), true));
+    $antwort = $kalender->move('page', $key->id, date('Y-m-d', time() + 6 * 86400), false);
+    Fassung::gleich([422, $kuenftig['published_at']], [$antwort['status'], Fassung::zeile($key)['published_at']], 'Verschieben abgelehnt, Termin unverändert');
+});
+
 Stufen::richteEin(Stufen::DREI);
+
+Fassung::teil('Seite mit künftigem Termin, letzte Freigabestufe', static function () use ($kuenftig, $erschienen): void {
+    $key = Stufen::eingereicht('page', 'autor', $kuenftig);
+    foreach (['fach', 'fachzwei', 'recht', 'chef'] as $konto) {
+        $antwort = Stufen::gibFrei($key, $konto);
+        Fassung::pruefe($antwort['success'], "Freigabe {$konto}", $antwort);
+    }
+    Fassung::gleich(['published', true], $erschienen($key), 'sofort veröffentlicht');
+});
 
 foreach (['post', 'page', 'content_entry', 'post/fassung', 'page/fassung', 'content_entry/fassung', 'page/fr', 'post/fr/fassung'] as $fall) {
     Fassung::teil('T451-28 Drei Stufen: ' . $fall, static function () use ($fall, $runs, &$ereignisse): void {

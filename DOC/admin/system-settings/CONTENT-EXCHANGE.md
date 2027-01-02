@@ -88,6 +88,10 @@ Das Ergebnis führt höchstens 20 solcher Hinweise einzeln auf und zählt die ü
 
 Pakete älterer Versionen lassen sich weiter importieren. SEO-Angaben und Termine, die darin fehlen, bleiben beim Überschreiben stehen.
 
+### Zugriffsregeln (seit 4.6.1)
+
+Regeln reisen als eigener Typ mit (Recht `content_access.manage`), Inhalte und Kategorien nennen ihre Regel mit Namen. Fehlt die Regel hier, kommt der Inhalt als Entwurf an, und das Ergebnis nennt beide. Einzelheiten: [ACCESS-RULES.md](../pages-posts/ACCESS-RULES.md#export-und-import).
+
 ### Sicherheit
 
 - Seite und JSON-Endpunkt `/admin/content-exchange-api` verlangen `import_export` und zusätzlich die Capability jedes

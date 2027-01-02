@@ -178,6 +178,20 @@
             return element;
         }
 
+        /** Hinweise zu Zugriffsregeln; sie lassen sich nicht ausblenden. */
+        function showAccess(notes) {
+            var box = card.querySelector('[data-accessibility-access]');
+
+            box.hidden = notes.length === 0;
+            box.querySelector('ul').replaceChildren.apply(box.querySelector('ul'), notes.map(function (note) {
+                var item = document.createElement('li');
+
+                item.textContent = note;
+
+                return item;
+            }));
+        }
+
         function check(before) {
             if (busy) {
                 return;
@@ -192,6 +206,7 @@
                 findings = findings.filter(function (finding) { return !finding.ignored; }).concat(findings.filter(function (finding) { return finding.ignored; }));
                 list.replaceChildren.apply(list, findings.map(row));
                 list.hidden = findings.length === 0;
+                showAccess(data.result.access || []);
                 say((before ? before + ' ' : '') + data.message);
                 if (before) {
                     // Die Schaltfläche, die den Fokus hatte, gibt es nicht mehr.

@@ -58,6 +58,10 @@
         return input && input.value === 'en' ? 'en' : 'de';
     }
 
+    function sameRule(a, b) {
+        return !!a && !!b && a.rule === b.rule && a.mode === b.mode;
+    }
+
     class CmsReusableBlock {
         constructor(options) {
             options = options || {};
@@ -213,6 +217,17 @@
             });
         }
 
+        /** Zugriffsregel am Vorlagen-Block; die Kopie übernimmt sie, sonst stünde ihr Text offen auf der Website (4.6.1). */
+        accessRule() {
+            if (!this.block || typeof this.block.save !== 'function') {
+                return Promise.resolve(null);
+            }
+
+            return Promise.resolve(this.block.save()).then(function (saved) {
+                return saved && saved.tunes && saved.tunes.cmsAccess || null;
+            });
+        }
+
         convertToBlocks() {
             var self = this;
             if (!this.api || !this.data.id) {
@@ -222,7 +237,9 @@
                 return;
             }
             var url = API + '?action=reusable_block_content&id=' + encodeURIComponent(String(this.data.id)) + '&locale=' + editorLocale();
-            getJson(url).then(function (result) {
+            Promise.all([getJson(url), self.accessRule()]).then(function (answers) {
+                var result = answers[0];
+                var rule = answers[1];
                 var blocks = Array.isArray(result.blocks) ? result.blocks : [];
                 var api = self.api.blocks;
                 var index = self.block && typeof api.getBlockIndex === 'function'
@@ -232,9 +249,17 @@
                     throw new Error('Position der Vorlage im Editor nicht gefunden.');
                 }
                 var inserted = 0;
+                // Mit Regel am Vorlagen-Block gelten beide Regeln; ein einzelner Block fasst nur eine (4.6.1).
+                if (rule && JSON.stringify(blocks).split('"cmsAccess":').length - 1 > blocks.filter(function (item) { return item.tunes && sameRule(item.tunes.cmsAccess, rule); }).length) {
+                    throw new Error('Die Vorlage enthält Blöcke mit einer anderen Zugriffsregel. Vereinheitliche die Regeln, dann lässt sie sich umwandeln.');
+                }
                 blocks.forEach(function (item) {
+                    var tunes = Object.assign({}, item.tunes || {}, rule ? { cmsAccess: rule } : {});
                     try {
-                        api.insert(item.type, item.data || {}, {}, index + 1 + inserted, false);
+                        var block = api.insert(item.type, item.data || {}, {}, index + 1 + inserted, false);
+                        if (block && block.id && Object.keys(tunes).length > 0) {
+                            Promise.resolve(api.update(block.id, item.data || {}, tunes)).catch(function () {});
+                        }
                         inserted++;
                     } catch (error) {
                         // Unbekannter Blocktyp in diesem Editor: überspringen statt abbrechen.

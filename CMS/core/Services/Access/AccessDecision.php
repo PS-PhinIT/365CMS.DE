@@ -37,6 +37,8 @@ final readonly class AccessDecision
     public const INVALID_RULE = 'invalid_rule';
     /** Regeln, Kategorien oder der Inhalt lassen sich nicht lesen. */
     public const UNAVAILABLE = 'unavailable';
+    /** Vorschau-Link oder Vorschau der Redaktion, {@see ContentAccess::asPreview()}. */
+    public const PREVIEW = 'preview';
     /** Der Filter `cms_content_access_decision` hat verschärft. */
     public const FILTER = 'filter';
 

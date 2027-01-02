@@ -17,6 +17,7 @@ namespace CMS\Services\FeatureHooks;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
+use CMS\Services\Exchange\AccessRuleExchangeProvider;
 use CMS\Services\Exchange\ContentExchangeService;
 use CMS\Services\Exchange\ContentRowExchangeProvider;
 use CMS\Services\Exchange\CustomFieldGroupExchangeProvider;
@@ -33,6 +34,7 @@ final class ContentExchangeHooks
     public static function register(): void
     {
         Hooks::addAction(ContentTypeRegistry::REGISTER_ACTION, static function (ContentTypeRegistry $registry): void {
+            $registry->register(new AccessRuleExchangeProvider());
             $registry->register(new TaxonomyExchangeProvider('category'));
             $registry->register(new TaxonomyExchangeProvider('tag'));
             $registry->register(new MediaExchangeProvider());

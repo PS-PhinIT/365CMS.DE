@@ -2276,8 +2276,9 @@ T::run('Audit 4.3 TEST-reindex-resume: search:reindex mit --max-seconds abbreche
         return [
             (int) $index->query('SELECT COUNT(*) FROM cms_documents')->fetchColumn(),
             (int) $index->query('SELECT COUNT(DISTINCT id) FROM cms_documents')->fetchColumn(),
-            (int) $index->query("SELECT value FROM info WHERE key = 'total_documents'")->fetchColumn(),
-            (int) $index->query('SELECT COUNT(DISTINCT doc_id) FROM doclist')->fetchColumn(),
+            // Seit 4.6.1 zwei Felder je Dokument: freie Angaben unter der Nummer, der Text unter der negativen.
+            (int) $index->query("SELECT value FROM info WHERE key = 'total_documents'")->fetchColumn() / 2,
+            (int) $index->query('SELECT COUNT(DISTINCT doc_id) FROM doclist')->fetchColumn() / 2,
         ];
     };
     $files = static fn (): array => array_map('basename', glob($root . 'cache/search/doc-*.index') ?: []);

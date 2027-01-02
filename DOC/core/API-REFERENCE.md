@@ -102,6 +102,7 @@ Lesender Zugriff auf Veröffentlichtes für andere Systeme, ohne Konto und ohne 
 | GET | `/api/v1/sitemap` | `content:read` | Adressen eines Typs mit letzter Änderung, ohne „noindex“ |
 
 - **Antworten:** `{"data": …}`, Listen zusätzlich `pagination` (`page`, `per_page`, `total`, `total_pages`). Zeiten nach ISO 8601, Adressen vollständig.
+- **Zugriffsregeln (4.6.1):** Ein Client liest wie ein Gast. Auf Websites mit Zugriffsregeln nennt jeder Inhalt `access`: `full` oder `teaser`. Bei `teaser` ist `content` leer, Felder erscheinen nur mit der Einstellung „Im Teaser zeigen“, und `/media` nennt nur das Beitragsbild. Private Inhalte fehlen wie bisher.
 - **Fehler:** `{"error": "code", "error_description": "Text"}`. Codes: `invalid_request`, `invalid_scope`, `unsupported_grant_type` (400), `invalid_client`, `invalid_token` (401), `insufficient_scope`, `type_not_allowed`, `locale_not_allowed` (403), `not_found` (404), `rate_limited` (429), `server_error` (500), `temporarily_unavailable` (503).
 - **Limit:** Kopfzeilen `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, bei 429 `Retry-After`.
 - **Sprache:** Ohne Angabe Deutsch oder die erste erlaubte Sprache. Inhalte ohne Fassung in der Sprache fehlen; mit `fallback=true` kommt die deutsche, das Feld `locale` nennt sie. Hat eine Fassung keinen eigenen Titel, Auszug oder Text, bleibt die Angabe leer.

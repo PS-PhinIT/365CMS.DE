@@ -1578,7 +1578,25 @@
             }
         });
 
-        return normalized;
+        return Object.assign(normalized, carriedAccessRule(source));
+    }
+
+    /**
+     * Zugriffsregel des Blocks (4.6.1). Sie bleibt in jedem Editor erhalten, auch wo er keine anbietet: Ohne sie stünde der Block offen auf
+     * der Website. Eine unlesbare Angabe bleibt als Regel 0 und verbirgt den Block (wie EditorJsSanitizer).
+     */
+    function carriedAccessRule(tunes) {
+        if (!tunes || tunes.cmsAccess === undefined) {
+            return {};
+        }
+
+        return accessRules() ? accessRules().carry(tunes) : { cmsAccess: tunes.cmsAccess };
+    }
+
+    function accessRules() {
+        var module = window.CmsEditorAccessRules;
+
+        return module && typeof module.create === 'function' ? module : null;
     }
 
     function sanitizeAnchorValue(value) {
@@ -6608,7 +6626,7 @@
         };
     }
 
-    function buildTools(uploadUrl, csrfToken, options, holder) {
+    function buildTools(uploadUrl, csrfToken, options, holder, access) {
         var tools = {};
         var inlineToolbar = false;
         var resolvedOptions = options && typeof options === 'object' ? options : {};
@@ -6658,6 +6676,10 @@
         if (hasNotes(holder)) {
             tools.contentNote = { class: CmsContentNoteTune };
             availableBlockTunes.push('contentNote');
+        }
+        if (access) {
+            tools[access.name] = access.tool;
+            availableBlockTunes.push(access.name);
         }
 
         addTool(tools, 'paragraph', withBlockTunes({
@@ -6902,6 +6924,20 @@
     }
 
     /**
+     * Editor.js gibt bei jedem Speichern dasselbe Objekt mit den Zusatzangaben eines Blocks heraus. Ohne Kopie änderte sich mit der
+     * Zugriffsregel oder Ausrichtung auch jeder frühere Stand, und Rückgängig fände keinen Unterschied (4.6.1).
+     */
+    function keepHistoryCopies(undo) {
+        var save = undo.save;
+
+        if (typeof save === 'function') {
+            undo.save = function (state) {
+                return save.call(undo, JSON.parse(JSON.stringify(state)));
+            };
+        }
+    }
+
+    /**
      * Rückgängig und Wiederholen: Das Plugin setzt Blöcke einzeln wieder ein, ohne ihre Zusatzangaben, und leert dabei Blöcke, die kein
      * Werkzeug kennt. Hier ersetzt der Schritt nur, was sich unterscheidet, oder zeichnet den ganzen Stand neu (4.5.0).
      */
@@ -6972,6 +7008,7 @@
                 if (typeof undoInstance.initialize === 'function') {
                     undoInstance.initialize(normalizedData || { blocks: [] });
                 }
+                keepHistoryCopies(undoInstance);
                 redrawChangedBlocks(undoInstance, holder);
                 editor.cmsPlugins.undo = undoInstance;
             } catch (error) {
@@ -7076,6 +7113,8 @@
         var originalDestroy;
         var cleanupBlockClipboard = function () {};
         var cleanupLinkProperties = function () {};
+        var cleanupAccessRules = function () {};
+        var access;
         var embedCaptionEnterHandler = null;
         var syncEditorChange;
         var runEditorChangeSync;
@@ -7101,7 +7140,14 @@
             keepUnknownBlock(block, true);
         });
         normalizedData = normalizeInitialData(initialData, resolvedOptions.keepUnknownBlocks === true, true, String(holderId).replace(/_editorjs_\d+$/, ''));
-        tools = buildTools(uploadUrl, csrfToken, resolvedOptions, holder);
+        access = accessRules() ? accessRules().create(holder, normalizedData, {
+            readOnly: !!resolvedOptions.readOnly,
+            savedBlock: savedBlock,
+            keepTunes: function (block, tunes) { keepUnknownBlock({ id: block.id, type: block.type, data: block.data, tunes: tunes }, tunes === null); },
+            notifyChanged: notifyToolChanged,
+            notice: function (api, text) { showCmsEditorNotice(api, text, 'error'); }
+        }) : null;
+        tools = buildTools(uploadUrl, csrfToken, resolvedOptions, holder, access);
         holder.dataset.editorState = 'loading';
         holder.setAttribute('role', holder.getAttribute('role') || 'region');
         holder.setAttribute('aria-label', holder.getAttribute('aria-label') || 'Block-Editor');
@@ -7183,6 +7229,8 @@
                 holder: holderId,
                 data: normalizedData,
                 tools: tools,
+                // Auch Platzhalter für Blöcke ohne Werkzeug, etwa Spalten, zeigen ihre Zugriffsregel (4.6.1).
+                tunes: access ? [access.name] : undefined,
                 defaultBlock: 'paragraph',
                 readOnly: !!resolvedOptions.readOnly,
                 logLevel: resolvedOptions.logLevel || 'ERROR',
@@ -7199,6 +7247,7 @@
                     if (!resolvedOptions.readOnly) {
                         cleanupBlockClipboard = bindCmsBlockClipboardBehavior(holder, editor);
                         cleanupLinkProperties = bindLinkProperties(holder, editor);
+                        cleanupAccessRules = access ? access.bind(editor) : cleanupAccessRules;
                     }
                     initializeEditorPlugins(editor, holder, normalizedData);
                     logInfo('Editor ready.', { holderId: holderId, tools: TOOL_NAMES });
@@ -7213,7 +7262,10 @@
                     holder.cmsEditorInstance = editor;
                     holder.dispatchEvent(new CustomEvent('cms-editor-ready', { bubbles: true }));
                 },
-                onChange: function () {
+                onChange: function (api, event) {
+                    if (access) {
+                        access.changed(event);
+                    }
                     syncEditorChange();
                 },
                 onError: function (error) {
@@ -7279,6 +7331,7 @@
             }
             cleanupBlockClipboard();
             cleanupLinkProperties();
+            cleanupAccessRules();
             if (embedCaptionEnterHandler) {
                 holder.removeEventListener('keydown', embedCaptionEnterHandler, true);
                 if (holder.cmsEmbedCaptionEnterHandler === embedCaptionEnterHandler) {

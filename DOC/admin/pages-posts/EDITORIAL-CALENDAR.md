@@ -16,6 +16,7 @@ Monats- und Wochenansicht (höchstens 62 Tage je Abfrage, höchstens 500 Einträ
 | Art (`kind`) | Quelle | Verschiebbar |
 |---|---|---|
 | `scheduled` (geplant) | Beiträge mit `status = published` und `published_at` in der Zukunft | ja: neuer Termin; liegt er nicht mehr in der Zukunft, wird nur nach ausdrücklicher Bestätigung („jetzt veröffentlichen“) sofort veröffentlicht |
+| `scheduled` bei Seiten (seit 4.6.1) | veröffentlichte Seiten mit `published_at` in der Zukunft | nein; den Termin änderst du in der Seite |
 | `planned` (Planung) | Entwürfe und eingereichte Inhalte (`pending`) mit `planned_at` | ja: setzt nur das Planungsdatum, veröffentlicht nichts |
 | `published` | veröffentlichte Beiträge und Seiten (nur mit Filter) | nein |
 | `review` (Wiedervorlage) | Beiträge und Seiten mit `review_due_at`, eigene Farbe | nein (nur Anzeige) |

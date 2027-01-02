@@ -5,6 +5,8 @@ namespace CMS\Services\Access;
 
 use CMS\Database;
 use CMS\Routing\ContentVisibility;
+use CMS\Services\Content\Access\RuleFlags;
+use CMS\Services\CoreModuleService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -12,11 +14,16 @@ if (!defined('ABSPATH')) {
 
 /**
  * Hinweis an der Stelle des gesperrten Textes (4.6.1): Text der Regel, ersatzweise ein allgemeiner Satz, dazu „Anmelden“ für Gäste und der
- * Knopf der Regel. Nur für die Einzelansicht; Listen, SEO, Feed und API verwenden ihn nicht.
+ * Knopf der Regel. Nur für die Einzelansicht; SEO, Feed und API verwenden ihn nicht. Listen zeigen das Kennzeichen aus badge().
  */
 final class AccessNotice
 {
     public const CSS_CLASS = 'cms-access-notice';
+    public const BADGE_CLASS = 'cms-access-badge';
+    /** Übersicht der Pakete für Angemeldete, wenn die Regel kein eigenes Ziel nennt. */
+    private const PLANS_PATH = '/member/subscription';
+    /** Schloss ohne eigene Bedeutung, der Text steht daneben. Maße im Element, damit es auch ohne Stylesheet klein bleibt. */
+    private const LOCK = '<svg class="%s" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 
     private function __construct()
     {
@@ -40,11 +47,35 @@ final class AccessNotice
         if ($guest) {
             $links[] = self::link(ContentVisibility::loginRedirectPath($locale), AccessText::get('notice.login', locale: $locale));
         }
-        if ($rule !== null && $rule->buttonUrl !== '') {
-            $links[] = self::link($rule->buttonUrl, AccessText::get(self::needsPlan($rule) ? 'notice.plans' : 'notice.more', locale: $locale));
+        $plans = $rule !== null && self::needsPlan($rule);
+        $target = $rule !== null && $rule->buttonUrl !== '' ? $rule->buttonUrl : (!$guest && $plans && self::hasPlansPage() ? self::PLANS_PATH : '');
+        if ($target !== '') {
+            $links[] = self::link($target, AccessText::get($plans ? 'notice.plans' : 'notice.more', locale: $locale), $links !== []);
         }
 
-        return '<div class="' . self::CSS_CLASS . '" role="note">' . $html . ($links !== [] ? '<p class="' . self::CSS_CLASS . '__actions">' . implode(' ', $links) . '</p>' : '') . '</div>';
+        return '<div class="' . self::CSS_CLASS . '" role="note">' . sprintf(self::LOCK, self::CSS_CLASS . '__icon') . $html . ($links !== [] ? '<p class="' . self::CSS_CLASS . '__actions">' . implode(' ', $links) . '</p>' : '') . '</div>';
+    }
+
+    /**
+     * Kennzeichen „Für Mitglieder“ mit Schloss für Karten und Listen; leer, wenn die Person alles lesen darf.
+     *
+     * @param array<string, mixed>|object $row Zeile aus ContentAccess::redactRows()
+     */
+    public static function badge(array|object $row, string $locale): string
+    {
+        $row = is_object($row) ? get_object_vars($row) : $row;
+
+        return ($row[ContentAccess::KEY_STATE] ?? AccessDecision::FULL) === AccessDecision::FULL
+            ? ''
+            : '<span class="' . self::BADGE_CLASS . '">' . sprintf(self::LOCK, self::BADGE_CLASS . '__icon') . self::escape(AccessText::get('badge', locale: $locale)) . '</span>';
+    }
+
+    /** Stylesheet für Hinweis und Kennzeichen im `<head>`, nur auf Websites mit Zugriffsregeln. Themes überschreiben es in ihrer eigenen Datei. */
+    public static function printStyles(): void
+    {
+        if (RuleFlags::hasAccessRules()) {
+            echo '<link rel="stylesheet" href="' . self::escape(cms_asset_url('css/content-access.css')) . '">' . "\n";
+        }
     }
 
     private static function standard(?AccessRule $rule, string $locale): string
@@ -69,9 +100,26 @@ final class AccessNotice
         return array_any($rule->conditions, static fn (array $condition): bool => $condition['kind'] === AccessRule::PLAN);
     }
 
-    private static function link(string $url, string $label): string
+    /** Zeigt der Mitgliederbereich die Pakete? */
+    private static function hasPlansPage(): bool
     {
-        return '<a class="' . self::CSS_CLASS . '__button" href="' . self::escape($url) . '">' . self::escape($label) . '</a>';
+        try {
+            return CoreModuleService::getInstance()->isModuleEnabled('subscription_member_area');
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private static function link(string $url, string $label, bool $secondary = false): string
+    {
+        // Eine Website im Unterverzeichnis: Pfade gelten ab der Startseite.
+        $base = rtrim((string) parse_url((string) SITE_URL, PHP_URL_PATH), '/');
+        if ($base !== '' && str_starts_with($url, '/') && !str_starts_with($url, '//') && $url !== $base && !str_starts_with($url, $base . '/')) {
+            $url = $base . $url;
+        }
+        $class = self::CSS_CLASS . '__button';
+
+        return '<a class="' . $class . ($secondary ? ' ' . $class . '--secondary' : '') . '" href="' . self::escape($url) . '">' . self::escape($label) . '</a>';
     }
 
     private static function escape(string $text): string

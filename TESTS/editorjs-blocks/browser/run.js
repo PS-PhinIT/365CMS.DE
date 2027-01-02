@@ -15,6 +15,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const harness = require('./harness-server.js');
+const accessRules = require('./access-rules.js');
 
 function loadPlaywright() {
     const candidates = [process.env.PLAYWRIGHT_MODULE, 'playwright', '/opt/node-tools/node_modules/playwright'].filter(Boolean);
@@ -1075,6 +1076,8 @@ async function openLinkEditor(browser, base, url, holder, initScript) {
             check(page.errors.length === 0, 'keine JavaScript-Fehler (Alternativtext)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
             await page.close();
         }
+
+        await accessRules({ browser, base, check, shot, openLinkEditor, closeInserter });
 
         console.log('\n== Layouts');
         page = await browser.newPage({ viewport: { width: 900, height: 1200 }, deviceScaleFactor: 2 });

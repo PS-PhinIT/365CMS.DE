@@ -5,6 +5,7 @@
  * Es gilt dieselbe Sichtbarkeit wie in Blog, Archiven und Feed (`cms_post_publication_where()` und die Sprachbedingung aus
  * ContentLocalizationService). Abgelaufene Beiträge fehlen auch dann, wenn die Website sie nur kennzeichnet. Zwei Abfragen für Anzahl
  * und Nummern, dann die Zeilen in Blöcken; der Umfang der Tabelle spielt dabei über die Indizes von `posts` kaum eine Rolle.
+ * Beiträge mit Zugriffsregel erscheinen mit Titel und eigenem Auszug, nie mit Text, egal wer die Kampagne anlegt (4.6.1).
  *
  * Filter: `cms_newsletter_digest_posts` (Liste der Beiträge, Auswahl).
  *
@@ -18,6 +19,7 @@ namespace CMS\Services\Newsletter;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Routing\ThemeArchiveRepository;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\SponsoredContentService;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\PermalinkService;
@@ -235,10 +237,13 @@ final class NewsletterDigestPosts
                 "SELECT p.*, c.name AS category_name, c.sort_order AS category_order, {$flags} FROM {$this->p}posts p LEFT JOIN {$this->p}post_categories c ON c.id = p.category_id WHERE p.id IN (" . self::marks($chunk) . ')',
                 $chunk
             )->fetchAll(\PDO::FETCH_ASSOC) ?: [];
-            foreach ($rows as $row) {
-                $locale = array_values(array_filter($locales, static fn (string $candidate): bool => (int) $row['in_' . $candidate] === 1))[0] ?? $locales[0];
-                $posts[(int) $row['id']] = $this->item($row, $locale, $config);
-            }
+            // Der Text einer Kampagne geht an alle Empfänger und gilt deshalb wie für Gäste.
+            ContentAccess::asGuest(function () use ($rows, $locales, $config, &$posts): void {
+                foreach (ContentAccess::redactRows($rows, 'post') as $row) {
+                    $locale = array_values(array_filter($locales, static fn (string $candidate): bool => (int) $row['in_' . $candidate] === 1))[0] ?? $locales[0];
+                    $posts[(int) $row['id']] = $this->item($row, $locale, $config);
+                }
+            });
         }
         $posts = array_values(array_filter(array_map(static fn (int $id): ?array => $posts[$id] ?? null, $ids)));
 
@@ -251,7 +256,8 @@ final class NewsletterDigestPosts
      */
     private function item(array $row, string $locale, array $config): array
     {
-        $post = $this->localization->localizePost($row, $locale);
+        // Die Sprachfassung bringt ihren Text mit.
+        $post = ContentAccess::redact($this->localization->localizePost($row, $locale), 'post');
         $excerpt = $config['mode'] === 'excerpt' ? $this->excerpt($row, $post, $locale) : '';
         $title = trim((string) $post['title']);
         $sponsorship = SponsoredContentService::getInstance()->fromRow($row, 'post');
@@ -284,7 +290,7 @@ final class NewsletterDigestPosts
             $own = [$post['excerpt'] ?? '', $post['content'] ?? ''];
         }
         foreach ($own as $source) {
-            $text = trim((string) preg_replace('/\s+/u', ' ', SiteSearchService::plainText((string) $source, $locale)));
+            $text = trim((string) preg_replace('/\s+/u', ' ', SiteSearchService::plainText(ContentAccess::filterBlocks((string) $source), $locale)));
             if ($text !== '') {
                 return NewsletterDigest::shorten($text, self::EXCERPT_LENGTH);
             }

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\Database;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Http\Client as HttpClient;
 use CMS\Logger;
@@ -847,14 +848,14 @@ final class IndexingService
         try {
             $row = $contentType === 'post'
                 ? $this->db->get_row(
-                    "SELECT id, slug, slug_en, status, published_at, created_at, " . $this->buildHasEnglishSql() . " AS has_en
+                    "SELECT id, slug, slug_en, status, published_at, created_at, " . $this->buildHasEnglishSql() . " AS has_en" . ContentAccess::columnsSql('', 'post') . "
                      FROM {$this->prefix}posts
                      WHERE id = ?
                      LIMIT 1",
                     [$contentId]
                 )
                 : $this->db->get_row(
-                    "SELECT id, slug, slug_en, status, published_at, " . $this->buildHasEnglishSql() . " AS has_en
+                    "SELECT id, slug, slug_en, status, published_at, " . $this->buildHasEnglishSql() . " AS has_en" . ContentAccess::columnsSql('', 'page') . "
                      FROM {$this->prefix}pages
                      WHERE id = ?
                      LIMIT 1",
@@ -894,7 +895,8 @@ final class IndexingService
         $hasEnglish = (int) ($row->has_en ?? 0) === 1;
         $urls = [];
 
-        if (!\cms_post_is_publicly_visible($row)) {
+        // 4.6.1: Teaser nur, wenn die Zugriffsregel sie in Suchmaschinen zulässt.
+        if (!\cms_post_is_publicly_visible($row) || ContentAccess::indexedRows([$row], $contentType) === []) {
             return [];
         }
 
@@ -998,7 +1000,7 @@ final class IndexingService
 
         try {
             $pageRows = $this->db->get_results(
-                "SELECT p.id, p.slug, p.slug_en, p.status, p.published_at, " . $this->buildHasEnglishSql('p') . " AS has_en
+                "SELECT p.id, p.slug, p.slug_en, p.status, p.published_at, " . $this->buildHasEnglishSql('p') . " AS has_en" . ContentAccess::columnsSql('p', 'page') . "
                  FROM {$this->prefix}pages p
                  LEFT JOIN {$this->prefix}seo_meta sm ON sm.content_type = 'page' AND sm.content_id = p.id
                  WHERE " . \cms_post_publication_where('p') . " AND GREATEST(p.updated_at, COALESCE(p.published_at, p.updated_at)) >= ? AND COALESCE(sm.robots_index, 1) = 1
@@ -1012,7 +1014,7 @@ final class IndexingService
             }
 
             $postRows = $this->db->get_results(
-                "SELECT p.id, p.slug, p.slug_en, p.status, p.published_at, p.created_at, " . $this->buildHasEnglishSql('p') . " AS has_en
+                "SELECT p.id, p.slug, p.slug_en, p.status, p.published_at, p.created_at, " . $this->buildHasEnglishSql('p') . " AS has_en" . ContentAccess::columnsSql('p', 'post') . "
                  FROM {$this->prefix}posts p
                  LEFT JOIN {$this->prefix}seo_meta sm ON sm.content_type = 'post' AND sm.content_id = p.id
                  WHERE " . \cms_post_publication_where('p') . "

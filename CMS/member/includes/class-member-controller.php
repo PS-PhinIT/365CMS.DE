@@ -1407,6 +1407,8 @@ final class MemberController
             return '';
         }
 
+        // Ein Profil kennt keine Blockregeln: Ein kopierter Block mit Regel bleibt weg, statt für alle sichtbar zu werden (4.6.1).
+        $value = \CMS\Services\Access\ContentAccess::withoutRuledBlocks($value);
         $sanitized = \CMS\Services\EditorJs\EditorJsSanitizer::withoutRegisteredBlocks(\CMS\Services\EditorJs\EditorJsBlockIdentity::stripJson(\CMS\Services\EditorService::getInstance()->sanitize($value)));
         if (trim($sanitized) === '') {
             return '';

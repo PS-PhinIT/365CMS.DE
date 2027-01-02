@@ -9,6 +9,9 @@ declare(strict_types=1);
  * Ohne `accessibility_action` prüft die Seite den Text, wie er im Formular steht: Die Felder des Editor-Formulars kommen unverändert mit,
  * gespeichert wird nichts. Mit `ignore` (finding_id, reason) und `restore` (finding_id) blendet sie einen Fund aus oder zeigt ihn wieder.
  *
+ * Dazu kommen seit 4.6.1 Hinweise zu Zugriffsregeln (`result.access`): Sprachfassungen mit anderen Blockregeln und Dateien, die auch im
+ * gesperrten Text öffentlich bleiben.
+ *
  * Mit `Accept: application/json` kommt JSON für js/admin-accessibility.js zurück, sonst eine Ergebnisseite. Inhalt unbekannt oder ohne
  * Recht: immer 404 ohne Grund.
  */
@@ -20,16 +23,22 @@ if (!defined('ABSPATH')) {
 use CMS\Auth;
 use CMS\Database;
 use CMS\Security;
+use CMS\Services\Access\AccessChange;
+use CMS\Services\Access\AccessEditor;
+use CMS\Services\Access\AccessSummary;
+use CMS\Services\Access\BlockRules;
 use CMS\Services\Accessibility\AccessibilityReportService;
 use CMS\Services\Accessibility\AccessibilityRules;
 use CMS\Services\AdminMenu\DelegatedAdminAccess;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\CustomFields\CustomFieldValueBag;
 use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\Content\Access\RightsSubject;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\ContentEditPermission;
 
 require_once __DIR__ . '/modules/content/AccessibilityModule.php';
@@ -132,5 +141,22 @@ foreach ($locales as $locale) {
         ];
     }
 }
+
+// Zugriffsregeln: alle Fassungen miteinander vergleichen, auch die weiteren Sprachen, die nicht in diesem Formular stehen.
+$texts = [];
+foreach (['de', 'en'] as $locale) {
+    $name = $locale === 'de' ? 'content' : 'content_' . $locale;
+    $texts[$locale] = in_array($locale, $locales, true) ? $text($_POST, $name) : (string) ($row[$name] ?? '');
+}
+if ($id > 0 && (RuleFlags::hasAccessRules() || BlockRules::inUse(...array_values($texts)))) {
+    foreach (TranslationRepository::localesOf($type) as $locale) {
+        if (!in_array($locale, $locales, true)) {
+            $texts[$locale] = (string) (TranslationRepository::getInstance()->find($type, $id, $locale)['content_json'] ?? '');
+        }
+    }
+}
+$chosen = AccessSummary::parse($_POST[AccessEditor::FIELD] ?? null);
+$origin = AccessChange::origin($type, ($chosen === false ? [] : ['access_rule_id' => $chosen]) + (isset($_POST['category_id']) ? ['category_id' => $number($_POST, 'category_id')] : []) + $row);
+$result['access'] = BlockRules::findings($texts, ($origin['rule'] ?? 0) > 0 || $origin['source'] === 'unavailable', array_combine(array_keys($texts), array_map(LocaleRegistry::label(...), array_keys($texts))));
 
 $answer(200, ['success' => true, 'message' => AccessibilityModule::resultText($result), 'result' => $result]);

@@ -17,6 +17,8 @@ declare(strict_types=1);
 namespace CMS\Services\FeatureHooks;
 
 use CMS\Hooks;
+use CMS\Services\Access\ContentAccess;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Logger;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
@@ -24,6 +26,7 @@ use CMS\Services\ContentTypes\SearchDocument;
 use CMS\Services\DataRetentionService;
 use CMS\Services\Search\PageSearchProvider;
 use CMS\Services\Search\PostSearchProvider;
+use CMS\Services\Search\ReadsForViewer;
 use CMS\Services\Search\RendersOwnSearchResults;
 use CMS\Services\Search\SearchIndexService;
 use CMS\Services\Search\SearchTermStatsService;
@@ -40,6 +43,8 @@ final class SearchIndexHooks
     private const MAX_RESULTS_PER_PROVIDER = 20;
     /** Verwaltete API (`$context['paged']`): Sie blättert durch die Treffer. */
     private const MAX_RESULTS_PAGED = 100;
+    /** Texte, die der Abgleich mit Zugriffsregeln auf einmal liest. */
+    private const VIEWER_BATCH = 50;
 
     public static function register(): void
     {
@@ -110,6 +115,9 @@ final class SearchIndexHooks
      *
      * Jeder Indextreffer wird beim Provider neu geladen (nur öffentlich sichtbare Inhalte) und muss alle
      * Suchbegriffe enthalten – exakt oder in der Grundform der Indexsprache.
+     *
+     * 4.6.1: Mit Zugriffsregeln zählt nur, was die Person lesen darf. Verborgene Inhalte stehen in keinem Index; Berechtigte finden sie
+     * über den Abgleich ihrer Texte.
      */
     public static function appendIndexResults(mixed $results, mixed $query = '', mixed $limit = 20, mixed $context = []): mixed
     {
@@ -139,12 +147,25 @@ final class SearchIndexHooks
                 }
 
                 $added = 0;
-                foreach (SearchService::getInstance()->searchDocumentIndex($type, $locale, $parsed['words'], $max * 3) as $id => $score) {
+                $viewer = $provider instanceof ReadsForViewer && RuleFlags::hasAccessRules() ? $provider : null;
+                $ids = array_keys(SearchService::getInstance()->searchDocumentIndex(
+                    $type,
+                    $locale,
+                    $parsed['words'],
+                    $max * 3,
+                    $viewer !== null ? static fn (array $ids): array => ContentAccess::readableIds($ids, $type) : null
+                ));
+                $ids = $viewer !== null ? [...$ids, ...array_diff(ContentAccess::readableHidden($type), $ids)] : $ids;
+                $documents = [];
+                foreach ($ids as $position => $id) {
                     if ($added >= $max) {
                         break;
                     }
+                    if ($viewer !== null && $position % self::VIEWER_BATCH === 0) {
+                        $documents = $viewer->documentsForViewer(array_map(intval(...), array_slice($ids, $position, self::VIEWER_BATCH)), $locale);
+                    }
 
-                    $document = $provider->document((int) $id, $locale);
+                    $document = $viewer !== null ? ($documents[(int) $id] ?? null) : $provider->document((int) $id, $locale);
                     if (!$document instanceof SearchDocument || $document->url === '' || isset($seen[$document->url])) {
                         continue;
                     }

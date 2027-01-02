@@ -32,6 +32,8 @@ namespace CMS\Services\Exchange;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\PageManager;
+use CMS\Services\Access\AccessChange;
+use CMS\Services\Access\AccessExchange;
 use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\PostRevisionService;
@@ -51,6 +53,7 @@ use CMS\Services\ContentTypes\ImportPreview;
 use CMS\Services\ContentTypes\ImportResult;
 use CMS\Services\ContentTypes\PreviewsInBatches;
 use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\FeatureHooks\SponsoredContentHooks;
 use CMS\Services\SEO\SeoMetaRepository;
 
@@ -236,6 +239,26 @@ final class ContentRowExchangeProvider implements ExchangeProvider, PreviewsInBa
             $values['slug_en'] = null;
         }
         $notices = $this->resolveCategory($values, $record, $context);
+        // Zugriffsregeln (4.6.1, D46-50): Ersetzt das Paket die Kategorie, darf der Inhalt dadurch nicht ohne das Recht dazu offener werden.
+        $opened = $targetId > 0 && array_key_exists('category_id', $values) ? AccessChange::categoryRefusal($context->userId, $this->type, $targetId, (int) $values['category_id'], $slug) : null;
+        if ($opened !== null) {
+            $context->map($this->type, $oldId, $targetId);
+
+            return new ImportResult(ImportResult::FAILED, $targetId, $opened['error']);
+        }
+        $blocks = $targetId > 0 && RuleFlags::hasAccessRules()
+            ? AccessExchange::blockRefusal($this->type, (array) $this->db->get_row("SELECT * FROM {$this->table()} WHERE id = ?", [$targetId]), $values, $context) : null;
+        if ($blocks !== null) {
+            $context->map($this->type, $oldId, $targetId);
+
+            return new ImportResult(ImportResult::FAILED, $targetId, $blocks);
+        }
+        $row = ($targetId > 0 && isset($record[AccessExchange::KEY]) ? AccessChange::row($this->type, $targetId) ?? [] : []) + ['author_id' => (int) ($values['author_id'] ?? 0)];
+        $access = AccessExchange::forContent($this->type, $record, $context, array_intersect_key(['slug' => $slug] + $values, ['slug' => 1, 'category_id' => 1]) + $row);
+        $values = $access['values'] + $values;
+        if ($access['draft']) {
+            $values['status'] = ContentStatus::DRAFT;
+        }
         $sponsorship = $this->reconcileSponsorship($values, $targetId, $context);
         if (array_key_exists('custom_fields_json', $values)) {
             $stored = $targetId > 0 ? $this->db->get_var("SELECT custom_fields_json FROM {$this->table()} WHERE id = ? LIMIT 1", [$targetId]) : null;
@@ -297,7 +320,7 @@ final class ContentRowExchangeProvider implements ExchangeProvider, PreviewsInBa
             Hooks::doAction($this->type === 'page' ? 'cms_after_page_save' : 'cms_after_post_save', $newId, $values, []);
         } catch (\Throwable) {
         }
-        TranslationExchange::import($this->type, $newId, $record['translations'] ?? null, $context);
+        $translationNotice = TranslationExchange::import($this->type, $newId, $record['translations'] ?? null, $context);
         ApprovalRunService::getInstance()->afterImport($this->type, $newId, max(0, $context->userId));
 
         $messages = array_filter([
@@ -313,6 +336,8 @@ final class ContentRowExchangeProvider implements ExchangeProvider, PreviewsInBa
                 $notices !== [] ? sprintf((string) __('exchange.notice.terms_missing'), implode(', ', array_unique($notices))) : '',
                 $longUrls ? (string) __('exchange.notice.long_urls') : '',
                 $held ? (string) __('exchange.notice.held') : '',
+                $access['notice'],
+                $translationNotice,
             ]))
         );
     }

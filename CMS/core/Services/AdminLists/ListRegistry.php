@@ -8,6 +8,7 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Http\ListPagination;
 use CMS\Logger;
+use CMS\Services\Access\AccessSummary;
 use CMS\Services\AdminMenu\DelegatedAdminAccess;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\Types\ContentEntryService;
@@ -61,11 +62,11 @@ final class ListRegistry
         switch ($key) {
             case 'posts':
                 return $content($key, '/admin/posts', [
-                    'status' => $status('published', 'scheduled', 'pending', 'draft', 'private', 'trash'), 'category' => $category, 'sponsored' => $status('1'), 'q' => ['search' => 120],
+                    'status' => $status('published', 'scheduled', 'pending', 'draft', 'private', 'trash'), 'category' => $category, 'sponsored' => $status('1'), 'access' => self::access(), 'q' => ['search' => 120],
                 ], static fn (): bool => $admin('edit_all_posts', 'edit_own_posts', 'posts.view') || DelegatedAdminAccess::opensEditor('posts'));
             case 'pages':
                 return $content($key, '/admin/pages', [
-                    'status' => $status('published', 'pending', 'draft', 'private', 'trash'), 'category' => $category, 'q' => ['search' => 120],
+                    'status' => $status('published', 'pending', 'draft', 'private', 'trash'), 'category' => $category, 'access' => self::access(), 'q' => ['search' => 120],
                 ], static fn (): bool => $admin('manage_pages') || DelegatedAdminAccess::opensEditor('pages'));
             case 'users':
                 return new ListDefinition(
@@ -158,12 +159,18 @@ final class ListRegistry
         return $args === [] ? $text : vsprintf($text, $args);
     }
 
+    /** Filter „Zugriff“ (4.6.1): öffentlich, mit Regel oder eine bestimmte Regel. @return array<string, mixed> */
+    private static function access(): array
+    {
+        return ['pattern' => AccessSummary::FILTER_PATTERN, 'known' => static fn (string $value): bool => isset(AccessSummary::filterOptions()[$value])];
+    }
+
     /** @param \Closure(): bool $access */
     private static function entries(string $type, \Closure $access): ListDefinition
     {
         return new ListDefinition(
             self::CONTENT_ENTRIES . ':' . $type, '/admin/content-entries', ['type' => $type],
-            ['status' => ['values' => [...ContentStatus::EDITABLE, ContentStatus::TRASH]], 'q' => ['search' => 100]],
+            ['status' => ['values' => [...ContentStatus::EDITABLE, ContentStatus::TRASH]], 'access' => self::access(), 'q' => ['search' => 100]],
             ['updated' => ['column' => 'e.updated_at', 'type' => 'date'], 'title' => ['column' => 'e.title', 'type' => 'text'], 'status' => ['column' => 'e.status', 'type' => 'code']],
             'e.id', '-updated', ['status', 'author', 'updated'], ListPagination::PAGE_SIZES, 'e.trashed_at', $access,
         );

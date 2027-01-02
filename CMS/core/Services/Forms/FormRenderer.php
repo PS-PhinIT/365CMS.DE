@@ -266,7 +266,7 @@ final class FormRenderer
      */
     public static function richText(string $text): string
     {
-        $trimmed = trim($text);
+        $trimmed = trim(\CMS\Services\Access\ContentAccess::filterBlocks($text));
         if ($trimmed !== '' && $trimmed[0] === '{') {
             $decoded = json_decode($trimmed, true);
             if (is_array($decoded) && isset($decoded['blocks']) && is_array($decoded['blocks'])) {

@@ -317,12 +317,12 @@ T::run('Downloads: übernommene Dateien werden geprüft in den privaten Speicher
 });
 
 T::run('Unveröffentlichte Inhalte: 404 statt Login-Redirect für Anonyme', static function () use ($faSlice): void {
-    $blog = $faSlice('core/Routing/ThemeRouter.php', "\$postStatus = (string) (\$postRow->status ?? '');", '$this->sendDraftPreviewHeaders();');
+    $blog = $faSlice('core/Routing/ThemeRouter.php', "\$verdict = ContentGate::decide(\$postRow, 'edit_all_posts', 'post');", '$this->sendDraftPreviewHeaders();');
     T::check($blog !== '', 'Statusprüfung in renderBlogSingle() gefunden');
     T::same(1, substr_count($blog, 'buildLocalizedLoginRedirectPath()'), 'Beitrag: Login-Redirect nur noch im Zweig „private“');
-    $draftBranch = substr($blog, (int) strpos($blog, 'cms_post_is_publicly_visible'));
+    $draftBranch = substr($blog, (int) strpos($blog, '=== ContentVisibility::DENY'));
     T::check(!str_contains($draftBranch, 'redirect('), 'Beitrag (Entwurf/geplant): kein Redirect');
-    T::check(str_contains($draftBranch, 'canCurrentViewerAccessUnpublishedContent') && str_contains($draftBranch, 'render404()'), 'Beitrag (Entwurf/geplant): Berechtigungsprüfung mit 404');
+    T::check($draftBranch !== $blog && str_contains($draftBranch, 'render404()'), 'Beitrag (Entwurf/geplant): 404');
 
     $page = $faSlice('core/Routing/ThemeRouter.php', 'private function renderPageFallback(', '$this->sendDraftPreviewHeaders();');
     T::same(1, substr_count($page, 'buildLocalizedLoginRedirectPath()'), 'Seite: Login-Redirect nur noch im Zweig „private“');
@@ -330,14 +330,15 @@ T::run('Unveröffentlichte Inhalte: 404 statt Login-Redirect für Anonyme', stat
     T::check(!str_contains($draftBranch, 'redirect(') && str_contains($draftBranch, 'return false;'), 'Seite (Entwurf): kein Redirect, Aufrufer rendert 404');
 
     // Audit 4.3.6 CORE-02: die Berechtigungsprüfung liegt zentral in ContentVisibility (ThemeRouter und Router::dispatchDynamicPage).
-    T::check(str_contains($faSlice('core/Routing/ThemeRouter.php', 'private function canCurrentViewerAccessUnpublishedContent(', 'private function sendDraftPreviewHeaders('), 'ContentVisibility::canViewUnpublished($content, $capability)'), 'ThemeRouter nutzt die zentrale Prüfung');
+    // 4.6.1: Alle Einzelansichten fragen ContentGate; das prüft zuerst ContentVisibility, dann die Zugriffsregel.
+    T::check(str_contains($faSlice('core/Routing/ContentGate.php', 'public static function decide(', '$access = '), '$visibility = ContentVisibility::decide($row, $capability);'), 'ContentGate nutzt die zentrale Prüfung');
     $viewer = $faSlice('core/Routing/ContentVisibility.php', 'public static function canViewUnpublished(', 'public static function sendPreviewHeaders(');
     T::check(preg_match('/if \(\$viewerId <= 0\) \{\s+return false;/', $viewer) === 1, 'Anonyme gelten als nicht berechtigt');
     T::check(str_contains($viewer, '$authorId === $viewerId') && str_contains($viewer, 'hasCapability($capability)'), 'Vorschau für Autor und Berechtigte bleibt erhalten');
     $decide = $faSlice('core/Routing/ContentVisibility.php', 'public static function decide(', 'public static function canViewUnpublished(');
     T::check(str_contains($decide, 'self::canViewUnpublished($content, $capability) ? self::PREVIEW : self::DENY'), 'Entwurf/geplant: Vorschau nur mit Berechtigung, sonst 404 (DENY)');
     $dynamic = $faSlice('core/Router.php', 'private function dispatchDynamicPage(', 'public static function isDatabaseFailure(');
-    T::check(str_contains($dynamic, "ContentVisibility::decide(\$page, 'manage_pages')") && str_contains($dynamic, '$visibility !== Routing\ContentVisibility::DENY'), 'Router::dispatchDynamicPage() nutzt dieselbe Entscheidung');
+    T::check(str_contains($dynamic, "ContentGate::decide(\$page, 'manage_pages', 'page')") && str_contains($dynamic, '$visibility !== Routing\ContentVisibility::DENY'), 'Router::dispatchDynamicPage() nutzt dieselbe Entscheidung');
 });
 
 T::run('JSON-LD: Ausgaben maskieren <, >, & (kein Ausbruch aus dem Script-Block)', static function (): void {

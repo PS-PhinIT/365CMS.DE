@@ -168,7 +168,7 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
                     <?php if (!empty($rArr['category_name'])): ?>
                     <div class="rcat"><?php echo htmlspecialchars($rArr['category_name']); ?></div>
                     <?php endif; ?>
-                    <a href="<?php echo htmlspecialchars(meridian_post_url($rArr), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($rArr['title']); ?></a>
+                    <?php echo meridian_access_badge($rArr); ?><a href="<?php echo htmlspecialchars(meridian_post_url($rArr), ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($rArr['title']); ?></a>
                     <time<?php echo meridian_time_datetime_attribute((string) ($rArr['published_at'] ?? $rArr['created_at'] ?? '')); ?>><?php echo time_ago($rArr['published_at'] ?? $rArr['created_at'] ?? '', meridian_current_request_locale()); ?></time>
                 </div>
             </div>

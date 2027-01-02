@@ -163,6 +163,7 @@ Seit 4.4.0, für Beiträge und Seiten. Der Schalter **Live-Vorschau** in der Kop
 - Es sind dieselben Theme-Vorlagen und derselbe Renderer wie auf der Website und beim [Vorschau-Link](REVIEW.md#vorschau-link).
 - Die Vorschau speichert nichts: keine Revision, kein Autosave, kein Hook, kein Seitenaufruf in der Statistik. Dateien werden nicht verschoben.
 - Skripte, Links, Formulare und Inhalte fremder Websites sind in der Vorschau aus (Links öffnet nur Strg+Klick in einem neuen Tab). Bilder von fremden Adressen fehlen dort also, Videos zeigen nur ihre Klickfläche. Elemente, die das Theme erst per Skript einblendet, erscheinen ohne diese Wirkung.
+- Mit [Zugriffsregeln](ACCESS-RULES.md#vorschau-als-gast-oder-mit-zugang) wählst du seit 4.6.1, ob die Vorschau die Ansicht der Redaktion, eines Gastes oder einer Person mit Zugang zeigt.
 - Schlägt der Aufbau fehl, steht der Grund im Vorschaubereich; die letzte Vorschau und der Text im Editor bleiben.
 - Grenzen: 2 MB Text, 1.000 Blöcke, 20 Sekunden.
 

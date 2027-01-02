@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 namespace CMS;
 
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentStatus;
@@ -367,7 +368,8 @@ class PageManager
     }
     
     /**
-     * Search Pages
+     * Öffentliche Seiten zu einem Suchbegriff. Zugriffsregeln (4.6.1) gelten wie für Gäste, auch für Angemeldete: Gesperrter Text wird
+     * nicht durchsucht und kommt leer zurück.
      */
     public function search(string $query): array
     {
@@ -378,11 +380,22 @@ class PageManager
 
         // Platzhalter im Suchbegriff wörtlich nehmen („%“ lieferte sonst alle Seiten).
         $term = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $query) . '%';
+        $readable = ContentAccess::asGuest(static fn (): string => ContentAccess::fullTextSql('', 'page'));
+        $readable = $readable === '1 = 1' ? '' : $readable . ' AND ';
+        $access = $readable === '' ? '' : ContentAccess::columnsSql('', 'page');
         // Öffentliche Suche: geplante Seiten (published_at in der Zukunft) und interne Spalten
         // wie page_meta_json/author_id nicht ausliefern.
-        $stmt = $this->db->prepare("SELECT id, slug, slug_en, title, title_en, excerpt, content, content_en, featured_image, meta_title, meta_description, status, created_at, updated_at, published_at FROM {$this->prefix}pages WHERE (title LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!' OR title_en LIKE ? ESCAPE '!' OR content_en LIKE ? ESCAPE '!') AND " . \cms_post_publication_where() . ' ORDER BY created_at DESC LIMIT 20');
+        $stmt = $this->db->prepare("SELECT id, slug, slug_en, title, title_en, excerpt, content, content_en, featured_image, meta_title, meta_description, status, created_at, updated_at, published_at{$access} FROM {$this->prefix}pages WHERE (title LIKE ? ESCAPE '!' OR ({$readable}content LIKE ? ESCAPE '!') OR title_en LIKE ? ESCAPE '!' OR ({$readable}content_en LIKE ? ESCAPE '!')) AND " . \cms_post_publication_where() . ' ORDER BY created_at DESC LIMIT 20');
         $stmt->execute([$term, $term, $term, $term]);
-        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        if ($readable === '') {
+            return $rows;
+        }
+
+        return array_map(
+            static fn (array $row): array => array_diff_key($row, ['access_rule_id' => true, 'author_id' => true, 'category_id' => true, ContentAccess::KEY_RULE => true]),
+            ContentAccess::asGuest(static fn (): array => ContentAccess::redactRows($rows, 'page'))
+        );
     }
 
     /** Gespeicherten Stand einer Seite als Revision sichern, bevor sie auf anderem Weg überschrieben wird (Import, 4.4.6). */

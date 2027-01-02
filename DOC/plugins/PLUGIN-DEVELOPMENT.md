@@ -331,6 +331,17 @@ Permissions, sanitizing, unique slugs, revisions and the save hooks remain the t
 
 365CMS reports queries of plugins and themes that name these columns: one line per location and day in the log channel `schema.deprecated` and an overview under `/admin/diagnose` (up to 200 locations, removed after 30 days without access), both without query text and values. The location is the line that calls `CMS\Database`. Not detected: `SELECT *`, queries through `Database::getPdo()` or `Database::getConnection()`, and column names in upper case. Search the code for `_en` as well.
 
+#### Content access rules (since 4.6.1)
+
+An access rule can lock the text of posts, pages and custom entries. Plugins that read this text themselves pass their rows through the core helpers, in the same function and with `id` among the columns:
+
+```php
+$rows = $db->fetchAll("SELECT p.id, p.title, p.content FROM {$prefix}posts p WHERE " . cms_content_access_list_sql('p'));
+$rows = cms_content_access_rows($rows);
+```
+
+Searches in the text add `cms_content_access_sql()`. As soon as a rule exists, 365CMS reports queries without these helpers under `/admin/access-rules` and in the log channel `content.access`. Not detected: pages nobody visits, queries through `Database::getPdo()` or `Database::getConnection()`, and copies of the text in tables, files or caches of the plugin. Details: [CONTENT-ACCESS.md](../core/CONTENT-ACCESS.md#themes-und-plugins).
+
 #### REST, AJAX, and routes
 
 Expose an endpoint only when the feature requires it. Use the core router or the established CMS endpoint registration, restrict methods, require authentication for member data, require a capability for admin data, and validate CSRF for browser state changes. Return explicit JSON errors with appropriate status codes. Never use an unrestricted public permission callback for private plugin data.
@@ -707,6 +718,17 @@ EnglishTextWriter::update('post', $id, ['excerpt' => 'Short text']);
 Rechte, Bereinigung, eindeutige Adressen, Revisionen und die Speicher-Hooks bleiben Aufgabe des Aufrufers. Rufen Sie bei Listen in weiteren Sprachen zuerst `$localization->primeTranslations('post', $ids, $locale)` auf, dann kommen alle Fassungen aus einer Abfrage.
 
 365CMS meldet Abfragen aus Plugins und Themes, die diese Spalten nennen: eine Zeile je Stelle und Tag im Protokollkanal `schema.deprecated` und eine Übersicht unter `/admin/diagnose` (höchstens 200 Stellen, nach 30 Tagen ohne Zugriff entfernt), beides ohne Abfragetext und Werte. Als Stelle gilt die Zeile, die `CMS\Database` aufruft. Nicht erkannt werden `SELECT *`, Abfragen über `Database::getPdo()` oder `Database::getConnection()` und groß geschriebene Spaltennamen. Durchsuchen Sie den Code deshalb zusätzlich nach `_en`.
+
+#### Zugriffsregeln für Inhalte (seit 4.6.1)
+
+Eine Zugriffsregel kann den Text von Beiträgen, Seiten und eigenen Einträgen sperren. Liest Ihr Plugin diesen Text selbst, geben Sie die Zeilen in derselben Funktion durch die Helfer des Kerns und lesen `id` mit:
+
+```php
+$rows = $db->fetchAll("SELECT p.id, p.title, p.content FROM {$prefix}posts p WHERE " . cms_content_access_list_sql('p'));
+$rows = cms_content_access_rows($rows);
+```
+
+Suchen im Text ergänzen `cms_content_access_sql()`. Sobald es eine Regel gibt, meldet 365CMS Abfragen ohne diese Helfer unter `/admin/access-rules` und im Protokollkanal `content.access`. Nicht erkannt werden Seiten, die niemand aufruft, Abfragen über `Database::getPdo()` oder `Database::getConnection()` und Kopien des Textes in Tabellen, Dateien oder Zwischenspeichern des Plugins. Einzelheiten: [CONTENT-ACCESS.md](../core/CONTENT-ACCESS.md#themes-und-plugins).
 
 #### REST, AJAX und Routen
 

@@ -6,6 +6,7 @@ namespace CMS\Services\SEO;
 use CMS\Contracts\DatabaseInterface;
 use CMS\Contracts\LoggerInterface;
 use CMS\Hooks;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Http\Client as HttpClient;
@@ -839,11 +840,13 @@ final class SeoSitemapService
     /**
      * Audit 4.3.6 PERF-01: Zeilen blockweise per Keyset (absteigende ID) statt aller Zeilen in einem Array.
      *
+     * 4.6.1: Inhalte, die nach ihrer Zugriffsregel nicht in Suchmaschinen gehören, fehlen; es gilt immer der Stand für Gäste.
+     *
      * @param string $sql SELECT … WHERE … ohne ORDER BY/LIMIT; die ID-Bedingung wird angehängt
      * @param list<mixed> $params
      * @return \Generator<int, list<object>>
      */
-    private function iterateRowsByIdDesc(string $sql, string $idColumn, array $params = []): \Generator
+    private function iterateRowsByIdDesc(string $type, string $sql, string $idColumn, array $params = []): \Generator
     {
         $lastId = null;
         while (true) {
@@ -855,7 +858,7 @@ final class SeoSitemapService
                 return;
             }
 
-            yield $rows;
+            yield ContentAccess::indexedRows($rows, $type);
 
             if (count($rows) < self::SITEMAP_QUERY_BATCH) {
                 return;
@@ -882,7 +885,8 @@ final class SeoSitemapService
 
         $seoMetaMap = null;
         foreach ($this->iterateRowsByIdDesc(
-            "SELECT id, slug, title, updated_at
+            'page',
+            "SELECT id, slug, title, updated_at" . ContentAccess::columnsSql('', 'page') . "
              FROM {$this->prefix}pages
              WHERE " . \cms_post_publication_where() . "
                AND (CHAR_LENGTH(TRIM(COALESCE(title, ''))) > 0
@@ -919,7 +923,8 @@ final class SeoSitemapService
         $settings = $this->metaService->getSitemapSettings();
         $seoMetaMap = null;
         foreach ($this->iterateRowsByIdDesc(
-            "SELECT id, slug, updated_at, published_at, created_at
+            'post',
+            "SELECT id, slug, updated_at, published_at, created_at" . ContentAccess::columnsSql('', 'post') . "
              FROM {$this->prefix}posts
                WHERE " . \cms_post_publication_where() . "
                  AND (CHAR_LENGTH(TRIM(COALESCE(title, ''))) > 0
@@ -971,9 +976,10 @@ final class SeoSitemapService
         $seoMetaMap = null;
         $canonicals = null;
         foreach ($this->iterateRowsByIdDesc(
+            'page',
             // Release-Prüfung 4.1.0 (PERF, batch:6): ohne content_en, die Bedingung im WHERE genügt (gleiche Zeilen,
             // aber keine EN-Seiteninhalte mehr im Speicher). 4.4.0: dieselbe Bedingung wie Auslieferung und hreflang.
-            "SELECT id, slug, slug_en, title_en, updated_at
+            "SELECT id, slug, slug_en, title_en, updated_at" . ContentAccess::columnsSql('', 'page') . "
              FROM {$this->prefix}pages
              WHERE " . \cms_post_publication_where() . "
                AND (CHAR_LENGTH(TRIM(COALESCE(title_en, ''))) > 0
@@ -1018,8 +1024,9 @@ final class SeoSitemapService
         $seoMetaMap = null;
         $canonicals = null;
         foreach ($this->iterateRowsByIdDesc(
+            'post',
             // Release-Prüfung 4.1.0 (PERF, batch:6): ohne content_en/excerpt_en, für Slug und Pfad genügen Titel, Slugs und Datum.
-            "SELECT id, slug, slug_en, title_en, updated_at, published_at, created_at
+            "SELECT id, slug, slug_en, title_en, updated_at, published_at, created_at" . ContentAccess::columnsSql('', 'post') . "
              FROM {$this->prefix}posts
              WHERE " . \cms_post_publication_where() . "
                AND (CHAR_LENGTH(TRIM(COALESCE(title_en, ''))) > 0
@@ -1075,7 +1082,8 @@ final class SeoSitemapService
         $seoMetaMap = null;
         $canonicals = null;
         foreach ($this->iterateRowsByIdDesc(
-            "SELECT e.id, e.slug, tr.slug AS localized_slug, GREATEST(e.updated_at, tr.updated_at) AS updated_at, e.published_at, e.created_at
+            $type,
+            "SELECT e.id, e.slug, tr.slug AS localized_slug, GREATEST(e.updated_at, tr.updated_at) AS updated_at, e.published_at, e.created_at" . ContentAccess::columnsSql('e', $type) . "
              FROM {$this->prefix}{$group} e
              INNER JOIN {$this->prefix}" . TranslationRepository::TABLE . " tr ON tr.site_id = ? AND tr.entity_type = ? AND tr.entity_id = e.id AND tr.locale = ? AND tr.status = ?
              WHERE " . \cms_post_publication_where('e'),
@@ -1218,7 +1226,8 @@ final class SeoSitemapService
     private function getImageSitemapEntries(): \Generator
     {
         foreach ($this->iterateRowsByIdDesc(
-            "SELECT p.id, p.slug, p.updated_at, p.title, p.featured_image, sm.og_image
+            'page',
+            "SELECT p.id, p.slug, p.updated_at, p.title, p.featured_image, sm.og_image" . ContentAccess::columnsSql('p', 'page') . "
              FROM {$this->prefix}pages p
              LEFT JOIN {$this->prefix}seo_meta sm ON sm.content_type = 'page' AND sm.content_id = p.id
              WHERE " . \cms_post_publication_where('p') . ' AND COALESCE(sm.robots_index, 1) = 1',
@@ -1246,7 +1255,8 @@ final class SeoSitemapService
         }
 
         foreach ($this->iterateRowsByIdDesc(
-            "SELECT p.id, p.slug, p.updated_at, p.published_at, p.created_at, p.title, p.featured_image, sm.og_image
+            'post',
+            "SELECT p.id, p.slug, p.updated_at, p.published_at, p.created_at, p.title, p.featured_image, sm.og_image" . ContentAccess::columnsSql('p', 'post') . "
              FROM {$this->prefix}posts p
              LEFT JOIN {$this->prefix}seo_meta sm ON sm.content_type = 'post' AND sm.content_id = p.id
                WHERE " . \cms_post_publication_where('p') . " AND COALESCE(sm.robots_index, 1) = 1",
@@ -1284,7 +1294,7 @@ final class SeoSitemapService
     private function getNewsSitemapEntries(): array
     {
         $rows = $this->db->get_results(
-            "SELECT p.slug, p.title, p.updated_at, p.published_at, p.created_at, p.post_meta_json
+            "SELECT p.id, p.slug, p.title, p.updated_at, p.published_at, p.created_at, p.post_meta_json" . ContentAccess::columnsSql('p', 'post') . "
              FROM {$this->prefix}posts p
              LEFT JOIN {$this->prefix}seo_meta sm ON sm.content_type = 'post' AND sm.content_id = p.id
                WHERE " . \cms_post_publication_where('p') . " AND COALESCE(sm.robots_index, 1) = 1
@@ -1301,7 +1311,7 @@ final class SeoSitemapService
         $sponsoredService = \CMS\Services\Content\SponsoredContentService::getInstance();
 
         $entries = [];
-        foreach ($rows as $row) {
+        foreach (ContentAccess::indexedRows($rows, 'post') as $row) {
             $slug = trim((string) ($row->slug ?? ''));
             $title = trim((string) ($row->title ?? ''));
             if ($slug === '' || $title === '') {

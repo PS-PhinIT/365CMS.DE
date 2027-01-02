@@ -16,7 +16,7 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 | Schema | `v37` seit 4.6.1 (158 Tabellen: 90 bis `v26`, 28 des Community-Moduls aus `v27`, `FEATURE_TABLES_V27`, `alert_state` aus `FEATURE_TABLES_V28` sowie `spam_blacklist` und `monitoring_trends` aus `FEATURE_TABLES_V29`, zwölf aus `FEATURE_TABLES_V30`, `content_drafts` aus `FEATURE_TABLES_V31`, sieben aus `FEATURE_TABLES_V32`, drei aus `FEATURE_TABLES_V33`, fünf aus `FEATURE_TABLES_V34`, fünf aus `FEATURE_TABLES_V35`, vier aus `FEATURE_TABLES_V37`) | `SchemaManager::SCHEMA_VERSION`, `MigrationManager::SCHEMA_VERSION`, `SchemaManager::FEATURE_TABLES_V26`, `SchemaManager::FEATURE_TABLES_V27`, `SchemaManager::FEATURE_TABLES_V28`, `SchemaManager::FEATURE_TABLES_V29`, `SchemaManager::FEATURE_TABLES_V30`, `SchemaManager::FEATURE_TABLES_V31`, `SchemaManager::FEATURE_TABLES_V32`, `SchemaManager::FEATURE_TABLES_V33`, `SchemaManager::FEATURE_TABLES_V34`, `SchemaManager::FEATURE_TABLES_V35`, `SchemaManager::FEATURE_TABLES_V37`, [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md) |
 | PHP | ≥ 8.4.1 | `CMS_MIN_PHP_VERSION` in `CMS/config.php` und `CMS\Version::MIN_PHP` (es zählt das Maximum, `Version::minimumPhp()`), `min_php` in `update.json` |
 | Datenbank | MySQL ≥ 5.7 / MariaDB (empfohlen MySQL 8.0+ / MariaDB 10.6+) | Update-Preflight |
-| Standard-Theme | `cms-default` 1.3.5 („Meridian CMS Default“) | `CMS/themes/cms-default/theme.json` |
+| Standard-Theme | `cms-default` 1.3.6 („Meridian CMS Default“) | `CMS/themes/cms-default/theme.json` |
 | Mitgeliefertes Plugin | `cms-importer` 3.2.6 | `CMS/plugins/cms-importer/cms-importer.php` |
 | Änderungshistorie | alle Releases | [../../Changelog.md](../../Changelog.md) |
 

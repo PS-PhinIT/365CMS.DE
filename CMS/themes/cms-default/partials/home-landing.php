@@ -442,7 +442,7 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
     // Audit 4.3.6 (CORE-04): unter /en nur Beiträge mit englischer Fassung, Titel, Auszug und Slug lokalisiert (wie home.php).
     // Deutsche Seiten behalten die bisherige Abfrage.
     $lpLocale = meridian_current_request_locale();
-    $lpPostsWhere = cms_post_publication_where('p');
+    $lpPostsWhere = meridian_post_list_where('p');
     if ($lpLocale !== 'de') {
         $lpPostsWhere .= ' AND ' . meridian_post_locale_availability_expression('p', $lpLocale);
     }
@@ -498,7 +498,7 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
                     <p><?php echo htmlspecialchars(meridian_excerpt((string)($post->excerpt ?: $post->content), 100), ENT_QUOTES, 'UTF-8'); ?></p>
                     <div class="card-footer">
                         <time<?php echo meridian_time_datetime_attribute((string) ($post->published_at ?? $post->created_at ?? '')); ?>><?php echo meridian_format_date($post->published_at ?? $post->created_at, true); ?></time>
-                        <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
+                        <?php echo meridian_access_badge($post), meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
                         <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="read-link"><?php echo esc_html(meridian_t('theme.list.read')); ?></a>
                     </div>
                 </div>

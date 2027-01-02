@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace CMS\Services\Exchange;
 
 use CMS\Database;
+use CMS\Services\Access\AccessExchange;
+use CMS\Services\Access\AccessText;
 use CMS\Services\Content\Translation\TermTranslationService;
 use CMS\Services\ContentTypes\ExchangeFilter;
 use CMS\Services\ContentTypes\ExchangeProvider;
@@ -156,14 +158,19 @@ final class TaxonomyExchangeProvider implements ExchangeProvider, PreviewsInBatc
                 return new ImportResult(ImportResult::SKIPPED, (int) $existing['id'], $preview->message);
             }
             if ($existing !== null && $context->conflictStrategy === ImportContext::STRATEGY_OVERWRITE) {
+                // Unter einer anderen Oberkategorie könnten Inhalte ihre geerbte Zugriffsregel verlieren (4.6.1).
+                $parentHeld = array_key_exists('parent_id', $values) && AccessExchange::parentOpens((int) $existing['id'], (int) $values['parent_id']);
+                if ($parentHeld) {
+                    unset($values['parent_id']);
+                }
                 $this->db->update($this->shortTable(), $values, ['id' => (int) $existing['id']]);
                 TermTranslationService::getInstance()->import($this->type, (int) $existing['id'], $record['translations'] ?? null, $context->userId);
                 \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_term_save', $this->type, (int) $existing['id']);
                 $context->map($this->type, $oldId, (int) $existing['id']);
                 $this->rememberPendingParent($context, (int) $existing['id'], $pendingParent ?? 0);
-                $this->applyPendingParents($context, $oldId, (int) $existing['id']);
+                $parentHeld = $this->applyPendingParents($context, $oldId, (int) $existing['id']) || $parentHeld;
 
-                return new ImportResult(ImportResult::UPDATED, (int) $existing['id']);
+                return new ImportResult(ImportResult::UPDATED, (int) $existing['id'], '', $this->accessNotice((int) $existing['id'], $record, $context, $parentHeld));
             }
             $slug = $this->freeSlug($slug);
             $status = ImportResult::RENAMED;
@@ -178,9 +185,19 @@ final class TaxonomyExchangeProvider implements ExchangeProvider, PreviewsInBatc
         \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_term_save', $this->type, $newId);
         $context->map($this->type, $oldId, $newId);
         $this->rememberPendingParent($context, $newId, $pendingParent ?? 0);
-        $this->applyPendingParents($context, $oldId, $newId);
+        $parentHeld = $this->applyPendingParents($context, $oldId, $newId);
 
-        return new ImportResult($status, $newId, $status === ImportResult::RENAMED ? sprintf((string) __('exchange.result.renamed'), $slug) : '');
+        return new ImportResult($status, $newId, $status === ImportResult::RENAMED ? sprintf((string) __('exchange.result.renamed'), $slug) : '', $this->accessNotice($newId, $record, $context, $parentHeld));
+    }
+
+    /** Vorgabe der Kategorie für den Zugriff übernehmen; der Hinweis nennt, was beim alten Stand blieb. @param array<string, mixed> $record */
+    private function accessNotice(int $categoryId, array $record, ImportContext $context, bool $parentHeld): string
+    {
+        if ($this->type !== 'category') {
+            return '';
+        }
+
+        return trim(($parentHeld ? AccessText::get('exchange.parent_refused') : '') . ' ' . AccessExchange::applyDefault('category', $categoryId, $record, $context));
     }
 
     private function rememberPendingParent(ImportContext $context, int $categoryId, int $oldParentId): void
@@ -192,17 +209,26 @@ final class TaxonomyExchangeProvider implements ExchangeProvider, PreviewsInBatc
 
     /**
      * Trägt die gerade importierte Kategorie bei allen Unterkategorien nach, die vor ihr im Archiv standen.
+     *
+     * @return bool true: Eine Unterkategorie behält ihre Oberkategorie, sonst läsen mehr Personen ihre Inhalte
      */
-    private function applyPendingParents(ImportContext $context, int $oldId, int $targetId): void
+    private function applyPendingParents(ImportContext $context, int $oldId, int $targetId): bool
     {
         if ($this->type !== 'category') {
-            return;
+            return false;
         }
 
+        $held = false;
         foreach (self::pendingChildrenOf($context->mapOf(self::PENDING_PARENTS), $oldId, $targetId) as $childId) {
-            $this->db->update($this->shortTable(), ['parent_id' => $targetId], ['id' => $childId]);
+            if (AccessExchange::parentOpens($childId, $targetId)) {
+                $held = true;
+            } else {
+                $this->db->update($this->shortTable(), ['parent_id' => $targetId], ['id' => $childId]);
+            }
             $context->map(self::PENDING_PARENTS, $childId, 0);
         }
+
+        return $held;
     }
 
     /**

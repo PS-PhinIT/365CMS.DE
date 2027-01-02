@@ -25,6 +25,9 @@ $pages   = is_array($listData['pages'] ?? null) ? $listData['pages'] : [];
 $categories = $listData['categories'] ?? [];
 $filter  = (string)($listData['filter'] ?? '');
 $catFilter = (int)($listData['catFilter'] ?? 0);
+$accessFilter = (string) ($listData['accessFilter'] ?? '');
+$accessOptions = (array) ($listData['accessOptions'] ?? []);
+$accessLabels = (array) ($listData['access'] ?? []);
 $search  = (string)($listData['search'] ?? '');
 $trashData = is_array($listData['trash'] ?? null) ? $listData['trash'] : [];
 $isTrashView = !empty($trashData['is_view']);
@@ -43,7 +46,7 @@ $pagination = is_array($listData['pagination'] ?? null) ? $listData['pagination'
 $editorActions = \CMS\Services\Content\Access\EditorActions::anywhere('page');
 $rowIcon = static fn (string $name): string => \CMS\Services\AdminListIcons::icon($name);
 
-$pagesHasActiveFilters = ($filter !== '') || ($catFilter > 0) || ($search !== '');
+$pagesHasActiveFilters = ($filter !== '') || ($catFilter > 0) || ($search !== '') || $accessFilter !== '';
 $pagesAuthorKeys = [];
 foreach ($pages as $pageAuthorRow) {
     $pageAuthorKey = strtolower(trim((string)($pageAuthorRow->author ?? '')));
@@ -140,6 +143,16 @@ $extraColumns = $listState->extraColumns(array_column($pages, 'id'));
                             <?php endforeach; ?>
                         </select>
                     </div>
+                    <?php if ($accessOptions !== []): ?>
+                    <div class="content-listing-filters__group">
+                        <label for="accessFilter" class="form-label mb-0 small text-secondary"><?php echo htmlspecialchars(\CMS\Services\Access\AccessText::get('list.filter'), ENT_QUOTES, 'UTF-8'); ?></label>
+                        <select id="accessFilter" name="access" form="pagesFilterForm" class="form-select form-select-sm js-pages-filter-submit">
+                            <?php foreach ($accessOptions as $accessValue => $accessLabel): ?>
+                                <option value="<?php echo htmlspecialchars((string) $accessValue, ENT_QUOTES, 'UTF-8'); ?>"<?php echo (string) $accessValue === $accessFilter ? ' selected' : ''; ?>><?php echo htmlspecialchars($accessLabel, ENT_QUOTES, 'UTF-8'); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <?php endif; ?>
                     <div class="content-listing-filters__search">
                         <label for="pagesSearchInput" class="form-label mb-0 small text-secondary">Suche</label>
                         <div class="input-group input-group-sm">
@@ -156,7 +169,7 @@ $extraColumns = $listState->extraColumns(array_column($pages, 'id'));
                         <?php endif; ?>
                     </div>
                 </div>
-                <form method="get" action="<?= $pagesAdminBaseUrl ?>" id="pagesFilterForm" class="js-pages-filter-form"><?= $listState->hiddenFields(['status', 'category', 'q']) ?></form>
+                <form method="get" action="<?= $pagesAdminBaseUrl ?>" id="pagesFilterForm" class="js-pages-filter-form"><?= $listState->hiddenFields(['status', 'category', 'access', 'q']) ?></form>
             </div>
 
             <?php if ($isTrashView): ?>
@@ -212,6 +225,9 @@ $extraColumns = $listState->extraColumns(array_column($pages, 'id'));
                         <?php endif; ?>
                         <?php if ($editorActions['category']): ?>
                         <option value="clear_category">Kategorie entfernen</option>
+                        <?php endif; ?>
+                        <?php if (\CMS\Services\Access\AccessBulk::isOffered()): ?>
+                            <option value="set_access"><?php echo htmlspecialchars(\CMS\Services\Access\AccessText::get('bulk.action'), ENT_QUOTES, 'UTF-8'); ?></option>
                         <?php endif; ?>
                         <?php if (\CMS\Services\Content\Releases\ReleaseService::isOffered()): ?>
                             <option value="add_to_release"><?= htmlspecialchars(\CMS\Services\Content\Releases\ReleaseService::text('add_to'), ENT_QUOTES, 'UTF-8') ?></option>
@@ -383,6 +399,9 @@ $extraColumns = $listState->extraColumns(array_column($pages, 'id'));
                                     <span class="badge <?= htmlspecialchars($pageStatusClass) ?>"><?= htmlspecialchars($pageStatusLabel) ?></span>
                                     <?php if (!$isTrashView && cms_post_is_scheduled($page)): ?>
                                         <div class="small text-secondary mt-1">Erscheint am <?= htmlspecialchars(date('d.m.Y · H:i', (int) strtotime((string) $page->published_at))) ?></div>
+                                    <?php endif; ?>
+                                    <?php if (isset($accessLabels[$pageId])): ?>
+                                        <div class="small text-secondary mt-1"><?php echo htmlspecialchars($accessLabels[$pageId], ENT_QUOTES, 'UTF-8'); ?></div>
                                     <?php endif; ?>
                                     <?php if ($isTrashView && isset($statusLabels[$pagePreviousStatus])): ?>
                                         <div class="small text-secondary mt-1"><?= $tt('trash.list.previous_status', $statusLabels[$pagePreviousStatus][0]) ?></div>

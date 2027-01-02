@@ -23,6 +23,7 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\PlainText;
+use CMS\Services\Access\BlockRules;
 use CMS\Services\Content\Access\ContentRights;
 use CMS\Services\Content\Access\FieldGuard;
 use CMS\Services\Content\Access\RightsActor;
@@ -256,6 +257,14 @@ final class TranslationEditorService
             if ($inRelease !== null) {
                 return self::error($inRelease);
             }
+        }
+        // Blockregeln (4.6.1, D46-50)
+        $stored = $change['meta_only'] || $change['existing'] === null ? '' : (string) (self::snapshot($change['existing'])['content'] ?? '');
+        $refused = BlockRules::inUse($stored)
+            ? BlockRules::refusal(self::subject($type, $change['entity']), $change['existing']['status'] === TranslationRepository::PUBLISHED, ['content' => $stored], ['content' => (string) $change['values']['content']], $userId)
+            : null;
+        if ($refused !== null) {
+            return $refused;
         }
         $change = $this->prepare($change);
         try {
@@ -544,6 +553,10 @@ final class TranslationEditorService
         $result = $this->save($type, $id, $locale, ['status' => $existing['status']] + $snapshot, $userId, 'restore', (string) ($snapshot['source_version'] ?? ''));
         if ($result['success'] && empty($result['held'])) {
             $result['message'] = 'Version wiederhergestellt.';
+        }
+        $notice = $result['success'] ? BlockRules::restoreNotice(self::snapshot($existing), ['content' => $snapshot['content'] ?? '']) : '';
+        if ($notice !== '') {
+            $result['message'] = trim(($result['message'] ?? '') . ' ' . $notice);
         }
 
         return $result;

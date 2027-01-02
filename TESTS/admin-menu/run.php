@@ -957,7 +957,7 @@ T::run('Teil 4: Profile', static function () use ($catalogList, $tabler, $option
     T::same('tools', $classicPositions['seo.redirects'] ?? null, 'classic: Weiterleitungen unter Werkzeuge');
     T::same('tools', $classicPositions['seo.not-found'] ?? null, 'classic: 404-Monitor unter Werkzeuge');
     T::same('Alle Beiträge', am_node($classic, 'content.posts')['label'] ?? null, 'classic: Beschriftung „Alle Beiträge“');
-    T::same(['content.reusable-blocks', 'content.knowledgebase', 'content.hub-sites', 'content.site-tables', 'content.toc', 'content.content-types', 'content.custom-fields'],
+    T::same(['content.reusable-blocks', 'content.knowledgebase', 'content.hub-sites', 'content.site-tables', 'content.toc', 'content.content-types', 'content.access-rules', 'content.custom-fields'],
         am_group_items($classic, 'building-blocks'), 'classic: Bausteine mit Vorlagen, Knowledgebase, Hub-Sites, Tabellen, Inhaltsverzeichnis, eigenen Feldern');
     T::same('Bausteine', am_node($classic, 'building-blocks')['label'] ?? null, 'classic: Gruppe heißt „Bausteine“');
     T::same(['content.posts', 'content.pages', 'content.post-categories', 'content.post-tags', 'content.reviews', 'content.releases', 'content.editorial-calendar', 'content.accessibility'],
@@ -986,7 +986,7 @@ T::run('Teil 4: Profile', static function () use ($catalogList, $tabler, $option
     T::same(array_search('editorial', $structuredTop, true) + 1, array_search('ai', $structuredTop, true), 'structured: KI-Dienste direkt nach Redaktion');
     T::same(['design.menus', 'content.post-categories', 'content.post-tags', 'content.hub-sites', 'content.site-tables', 'content.toc', 'seo.redirects', 'seo.not-found'],
         am_group_items($structured, 'structure'), 'structured: Struktur');
-    T::same(['people.users', 'people.groups', 'people.roles', 'people.settings', 'people.profile'], am_group_items($structured, 'people'), 'structured: Personen');
+    T::same(['people.users', 'people.groups', 'people.roles', 'content.access-rules', 'people.settings', 'people.profile'], am_group_items($structured, 'people'), 'structured: Personen');
 
     $structuredLean = $withoutOptional->build($registry, ProfileLayouts::get(ProfileLayouts::STRUCTURED), ProfileLayouts::STRUCTURED);
     T::same(['dashboard', 'system.updates', 'content', 'media', 'editorial', 'structure', 'design', 'extend', 'people', 'configuration', 'reports'],

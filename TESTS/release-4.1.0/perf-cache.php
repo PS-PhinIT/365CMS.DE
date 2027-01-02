@@ -49,7 +49,7 @@ T::run('PERF cache:1: Seiten-Validatoren hängen an der seitenweiten Inhaltsvers
 
     $cache = $src('core/CacheManager.php');
     T::check(substr_count($cache, 'self::bumpSiteContentVersion();') === 2, 'clear() und clearAll() erhöhen die Inhaltsversion');
-    T::check(str_contains($cache, "ON DUPLICATE KEY UPDATE option_value = IF(CAST(option_value AS UNSIGNED) < ?, ?, option_value)"), 'Version steigt nur (Autoload-Option)');
+    T::check(str_contains($cache, "ON DUPLICATE KEY UPDATE option_value = IF(CAST(option_value AS UNSIGNED) < ?, ?, CAST(option_value AS UNSIGNED) + 1)"), 'Version steigt bei jeder Änderung, auch in derselben Sekunde (Autoload-Option)');
 
     $boot = $src('core/Bootstrap.php');
     T::check(preg_match("/\\\$this->mode === 'admin'\s*&& !in_array\(strtoupper\(\(string\) \(\\\$_SERVER\['REQUEST_METHOD'\] \?\? 'GET'\)\), \['GET', 'HEAD', 'OPTIONS'\], true\)\)/", $boot) === 1

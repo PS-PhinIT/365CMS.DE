@@ -100,7 +100,7 @@ Die Core-Dokumente beschreiben Bootstrap, Routing, Schema, Services, Hooks, APIs
 | [core/API-REFERENCE.md](core/API-REFERENCE.md) | Technical interfaces |
 | [core/SERVICES.md](core/SERVICES.md) | Service layer |
 | [core/CONTENT-TYPE-PROVIDERS.md](core/CONTENT-TYPE-PROVIDERS.md) | Content type providers for trash, export/import and search |
-| [core/CONTENT-ACCESS.md](core/CONTENT-ACCESS.md) | Access rules for content: service, output paths, filter |
+| [core/CONTENT-ACCESS.md](core/CONTENT-ACCESS.md) | Access rules for content: service, output paths, helpers for themes and plugins, filter |
 | [core/SECURITY.md](core/SECURITY.md) | Core security model |
 | [core/STATUS.md](core/STATUS.md) | Implementation and operations status, open items |
 | [core/STRUCTURE.md](core/STRUCTURE.md) | Core structure notes |
@@ -150,6 +150,7 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | Security | [admin/security/README.md](admin/security/README.md) |
 | Login thresholds and lockout | [admin/security/LOGIN-THRESHOLDS.md](admin/security/LOGIN-THRESHOLDS.md) |
 | Sign-in with Microsoft Entra ID (SSO, 4.1.0) | [admin/security/SSO-ENTRA.md](admin/security/SSO-ENTRA.md) |
+| Access rules: who may read content, preview as guest, limits (4.6.1) / Zugriffsregeln für Inhalte | [admin/pages-posts/ACCESS-RULES.md](admin/pages-posts/ACCESS-RULES.md) |
 | Four-eyes review, preview links | [admin/pages-posts/REVIEW.md](admin/pages-posts/REVIEW.md) |
 | EditorJS block templates | [admin/pages-posts/BLOCK-TEMPLATES.md](admin/pages-posts/BLOCK-TEMPLATES.md) |
 | Content types | [admin/pages-posts/CONTENT-TYPES.md](admin/pages-posts/CONTENT-TYPES.md) |

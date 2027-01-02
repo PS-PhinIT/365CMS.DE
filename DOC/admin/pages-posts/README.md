@@ -24,6 +24,7 @@ This folder documents the sidebar entry **Pages & Posts** (*Seiten & Beiträge*,
 | Notizen und Aufgaben (4.5.1) | im Beitrags-, Seiten-, Eintrags- und Übersetzungseditor | Bearbeitungsrecht am Inhalt | [NOTES.md](NOTES.md) |
 | Freigaben und Aufgaben (4.5.1) | `/admin/content-reviews` | `content.review` | [REVIEWS.md](REVIEWS.md) |
 | Release-Pakete (4.5.1) | `/admin/content-releases` | `content.releases` | [RELEASES.md](RELEASES.md) |
+| Zugriffsregeln (4.6.1) | `/admin/access-rules`, Karte „Zugriff“ im Beitrags-, Seiten- und Eintragseditor | `content_access.manage`, am Inhalt das Bearbeitungsrecht | [ACCESS-RULES.md](ACCESS-RULES.md) |
 | Barrierefreiheit prüfen (4.5.4) | `/admin/accessibility-report`, Karte im Beitrags-, Seiten- und Eintragseditor | Bearbeitungsrecht am Inhalt | [ACCESSIBILITY-CHECK.md](ACCESSIBILITY-CHECK.md) |
 | Kategorien | `/admin/post-categories` | `edit_all_posts` | [POSTS.md](POSTS.md#kategorien-adminpost-categories) |
 | Tags | `/admin/post-tags` | `edit_all_posts` | [POSTS.md](POSTS.md#tags-adminpost-tags) |
