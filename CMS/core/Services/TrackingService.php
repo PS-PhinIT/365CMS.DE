@@ -90,6 +90,9 @@ class TrackingService
         string $pageTitle,
         ?int $userId = null
     ): bool {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return false;
+        }
         // Ein Vorabruf ist noch kein Besuch.
         if (\CMS\Http\PrefetchRequest::isPrefetch()) {
             return false;

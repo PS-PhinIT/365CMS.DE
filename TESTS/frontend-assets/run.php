@@ -16,6 +16,7 @@ define('SITE_URL', 'https://example.test');
 $core = dirname(__DIR__, 2) . '/CMS/core/';
 require_once dirname(__DIR__) . '/lib/TestRunner.php';
 require_once dirname(__DIR__) . '/lib/LiveSite.php';
+require_once $core . 'Http/ReadOnlyMode.php';
 require_once $core . 'Services/AdminAssetMinifier.php';
 require_once $core . 'Services/AssetOptimizerService.php';
 

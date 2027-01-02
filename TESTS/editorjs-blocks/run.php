@@ -614,6 +614,45 @@ T::run('Kopfzeile der Tabelle mit scope, Dateiname als Bildunterschrift (4.5.0)'
     }
 });
 
+T::run('Eigener Alternativtext bei Bild und Karussell, Titel der Datei (4.5.4, T454-28)', static function (): void {
+    $save = static fn (string $type, array $data): array => (array) (json_decode((new \CMS\Services\EditorJs\EditorJsSanitizer())->sanitize((string) json_encode(['blocks' => [['type' => $type, 'data' => $data]]])), true)['blocks'][0]['data'] ?? []);
+    $show = static fn (string $type, array $data): string => \CMS\Services\EditorService::getInstance()->renderContent((string) json_encode(['blocks' => [['type' => $type, 'data' => $data]]]));
+    $image = ['file' => ['url' => '/uploads/sofa.jpg'], 'caption' => 'Unser <b>Sofa</b>'];
+
+    T::check(str_contains($show('image', $image), 'alt="Unser Sofa"'), 'ohne Angabe gilt die Bildunterschrift');
+    T::check(!array_key_exists('alt', $save('image', $image)) && !array_key_exists('alt', $save('image', $image + ['alt' => "  \n "])), 'ohne Angabe entsteht kein Feld');
+    $own = $save('image', $image + ['alt' => " Graues \n Sofa & <i>Tisch</i> unter <5 Lampen "]);
+    T::same('Graues Sofa & Tisch unter <5 Lampen', $own['alt'] ?? null, 'gespeichert wird reiner Text in einer Zeile');
+    $html = $show('image', $own);
+    T::check(str_contains($html, 'alt="Graues Sofa &amp; Tisch unter &lt;5 Lampen"') && str_contains($html, '<figcaption>Unser <b>Sofa</b></figcaption>'), 'eigener Alternativtext, Unterschrift bleibt', $html);
+    T::check(str_contains($show('image', ['file' => ['url' => '/uploads/sofa.jpg'], 'caption' => 'sofa.jpg', 'alt' => 'Sofa']), 'alt="Sofa"'), 'auch wenn die Unterschrift der Dateiname ist');
+    T::check(str_contains($show('image', ['file' => ['url' => '/uploads/sofa.jpg'], 'caption' => '', 'alt' => 'x"><script>']), 'alt="x&quot;&gt;&lt;script&gt;"'), 'Sonderzeichen sind maskiert');
+    T::same(500, mb_strlen((string) ($save('image', $image + ['alt' => str_repeat('ä', 900)])['alt'] ?? '')), 'höchstens 500 Zeichen');
+    T::same('Nur alt', $save('image', ['file' => ['url' => '/uploads/a.jpg'], 'caption' => '', 'alt' => 'Nur alt'])['alt'] ?? null, 'Speichern behält das Feld auch bei leerer Unterschrift');
+    $old = $save('image', ['file' => ['url' => '/uploads/a.jpg'], 'alt' => 'Nur alt']);
+    T::same(['Nur alt', null], [$old['caption'] ?? null, $old['alt'] ?? null], 'übernommene Blöcke ohne das Feld „caption“ behalten ihre Unterschrift');
+    $plain = \CMS\Services\EditorService::getInstance()->renderContent('<p>a</p><img src="/uploads/a.jpg" alt="Aus HTML">');
+    T::check(str_contains($plain, 'alt="Aus HTML"') && str_contains($plain, '<figcaption>Aus HTML</figcaption>'), 'Bilder aus HTML erscheinen wie bisher', $plain);
+
+    $slides = [['url' => '/uploads/a.jpg', 'caption' => 'Eins'], ['url' => '/uploads/b.jpg', 'caption' => '', 'alt' => 'Zwei & mehr']];
+    T::same($slides, $save('carousel', $slides), 'Karussell: gespeichert wird der Alternativtext nur, wo er angegeben ist');
+    $html = $show('carousel', $slides);
+    T::check(str_contains($html, 'src="/uploads/a.jpg" alt=""') && str_contains($html, 'src="/uploads/b.jpg" alt="Zwei &amp; mehr"'), 'Karussell: Ausgabe mit und ohne Angabe', $html);
+
+    $file = ['file' => ['url' => '/uploads/plan.pdf', 'name' => 'plan.pdf']];
+    T::check(str_contains($show('attaches', $file + ['title' => '']), '>plan.pdf</a>'), 'Datei ohne Titel zeigt ihren Namen');
+    T::check(str_contains($show('attaches', ['file' => ['url' => '/uploads/plan.pdf'], 'title' => ' ']), '>Download</a>'), 'sonst „Download“');
+    T::check(str_contains($show('attaches', $file + ['title' => 'Der Plan']), '>Der Plan</a>'), 'Titel wie bisher');
+
+    $texts = [];
+    \CMS\Services\Content\Translation\EditorJsTextMap::map(['blocks' => [['type' => 'image', 'data' => $own], ['type' => 'carousel', 'data' => $slides]]], static function (string $text, bool $html) use (&$texts): string {
+        $texts[] = [$text, $html];
+
+        return $text;
+    });
+    T::same([['Unser <b>Sofa</b>', true], ['Graues Sofa & Tisch unter <5 Lampen', false], ['Eins', true], ['Zwei & mehr', false]], $texts, 'Übersetzung erfasst den Alternativtext als reinen Text');
+});
+
 T::run('Ausgabe ist mit und ohne Block-Kennungen gleich (4.5.0)', static function (): void {
     $text = static fn (string $value): array => ['type' => 'paragraph', 'data' => ['text' => $value]];
     $blocks = [

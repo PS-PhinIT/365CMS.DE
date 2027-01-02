@@ -1239,6 +1239,8 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
         <?php $workflowPanel = $postWorkflowPanel; $workflowFormAction = '/admin/posts'; $workflowFormCsrfToken = $csrfToken; require __DIR__ . '/../partials/content-workflow-form.php'; ?>
         <?php require __DIR__ . '/../partials/content-draft-preview-form.php'; ?>
         <?php
+        $accessibilityCard = ['type' => 'post', 'id' => $isNew ? 0 : (int) ($post['id'] ?? 0), 'form' => 'postForm', 'editors' => $isEnglishEditorView ? ['en' => '#editorjsEn_wrap'] : ['de' => '#editorjs_wrap']];
+        require __DIR__ . '/../partials/accessibility-card.php';
         $contentNotes = ['type' => 'post', 'id' => $isNew ? 0 : (int) ($post['id'] ?? 0), 'author_id' => (int) ($post['author_id'] ?? 0), 'locales' => [
             $isEnglishEditorView ? 'en' : 'de' => ['content' => $isEnglishEditorView ? $postContentEnValue : $postContentValue, 'editor' => $isEnglishEditorView ? '#editorjsEn_wrap' : '#editorjs_wrap'],
         ]];

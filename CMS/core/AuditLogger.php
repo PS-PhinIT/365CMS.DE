@@ -72,6 +72,10 @@ class AuditLogger
         array   $metadata    = [],
         string  $severity    = 'info'
     ): void {
+        // „Als Benutzer ansehen“ (4.5.4): Die Anfrage schreibt nichts; ihren Aufruf hält `view_as_requests` fest.
+        if (Http\ReadOnlyMode::active()) {
+            return;
+        }
         try {
             $db = Database::instance();
 

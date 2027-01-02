@@ -28,6 +28,9 @@ $canEdit = (bool)($data['canEdit'] ?? false);
 $canBulkActions = $canModerate || $canDelete;
 $showActionColumn = $canModerate || $canDelete || $canEdit;
 $commentsBaseUrl = '/admin/comments';
+/** @var \CMS\Services\AdminLists\ListState $listState */
+$listState = $data['listState'];
+$extraColumns = $listState->extraColumns(array_column($comments, 'id'));
 
 // Audit 4.3.6 (PERF-13): Symbole einmal als Sprite, die Zeilen verweisen per <use> darauf (vorher je Aktion ein Inline-SVG).
 $renderCommentIcon = static fn (string $icon, string $class = 'icon'): string => \CMS\Services\AdminListIcons::icon($icon === 'edit' ? 'pencil' : $icon, $class);
@@ -87,7 +90,7 @@ $actionClass = static function (string $variant): string {
                         <?php
                         $tabStatus = (string)($tab['status'] ?? 'all');
                         $tabCount = (int)($tab['count'] ?? 0);
-                        $tabUrl = (string)($tab['url'] ?? $commentsBaseUrl);
+                        $tabUrl = $listState->url(['status' => $tabStatus === 'all' ? '' : $tabStatus]);
                         $tabBadgeClass = (string)($tab['badge_class'] ?? 'bg-secondary');
                         ?>
                         <li class="nav-item">
@@ -167,9 +170,8 @@ $actionClass = static function (string $variant): string {
                         </select>
                     </div>
                     <div class="content-listing-filters__actions">
-                        <?php if ($status !== 'all'): ?>
-                            <input type="hidden" name="status" value="<?php echo htmlspecialchars((string) $status, ENT_QUOTES); ?>">
-                        <?php endif; ?>
+                        <?= $listState->hiddenFields(['q', 'author_scope', 'link_scope', 'content_view']) ?>
+
                         <button type="submit" class="btn btn-sm btn-primary">Filtern</button>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
@@ -178,7 +180,7 @@ $actionClass = static function (string $variant): string {
                             <?php foreach ($activeFilters as $activeFilter): ?>
                                 <span class="badge bg-secondary-lt text-secondary-emphasis"><?php echo htmlspecialchars((string) ($activeFilter['label'] ?? 'Filter')); ?>: <?php echo htmlspecialchars((string) ($activeFilter['value'] ?? '')); ?></span>
                             <?php endforeach; ?>
-                            <a class="btn btn-sm btn-outline-secondary" href="<?php echo htmlspecialchars($status === 'all' ? $commentsBaseUrl : $commentsBaseUrl . '?status=' . rawurlencode((string) $status), ENT_QUOTES); ?>">Filter zurücksetzen</a>
+                            <a class="btn btn-sm btn-outline-secondary" href="<?php echo htmlspecialchars($listState->url(['q' => '', 'author_scope' => '', 'link_scope' => '', 'content_view' => '']), ENT_QUOTES); ?>">Filter zurücksetzen</a>
                         <?php else: ?>
                             <span class="text-secondary small">Keine zusätzlichen Filter aktiv. Status-Tabs und Schnellfilter lassen sich kombinieren.</span>
                         <?php endif; ?>
@@ -215,6 +217,12 @@ $actionClass = static function (string $variant): string {
                 </div>
             <?php endif; ?>
 
+            <?php
+            $listColumnLabels = ['post' => 'Beitrag', 'status' => 'Status', 'date' => 'Datum'];
+            $listSortLabels = ['date' => 'Datum'];
+            require __DIR__ . '/../partials/list-views.php';
+            ?>
+
             <!-- Tabelle -->
             <div class="table-responsive comments-table-responsive">
                 <table class="table table-vcenter card-table content-listing-table">
@@ -225,9 +233,12 @@ $actionClass = static function (string $variant): string {
                             <?php endif; ?>
                             <th>Autor</th>
                             <th>Kommentar</th>
-                            <th>Beitrag</th>
-                            <th>Status</th>
-                            <th>Datum</th>
+                            <?php foreach ($listColumnLabels as $listColumn => $listColumnLabel): ?>
+                                <?= $listState->shows($listColumn) ? $listState->header($listColumn, $listColumnLabel) : '' ?>
+
+                            <?php endforeach; ?>
+                            <?= $listState::extraHeaders($extraColumns) ?>
+
                             <?php if ($showActionColumn): ?>
                                 <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                             <?php endif; ?>
@@ -236,7 +247,7 @@ $actionClass = static function (string $variant): string {
                     <tbody>
                     <?php if (empty($comments)): ?>
                         <?php
-                        $emptyStateColspan = 5 + ($canBulkActions ? 1 : 0) + ($showActionColumn ? 1 : 0);
+                        $emptyStateColspan = 2 + count(array_filter($listState->list->columns, $listState->shows(...))) + count($extraColumns) + ($canBulkActions ? 1 : 0) + ($showActionColumn ? 1 : 0);
                         $emptyStateMessage = 'Keine Kommentare in dieser Ansicht.';
                         $emptyStateSubtitle = 'Passen Sie den Statusfilter an oder warten Sie auf neue Moderationsfälle.';
                         $emptyStateIcon = 'comments';
@@ -257,10 +268,18 @@ $cPostUrl = (string)($c['post_url'] ?? '');
 <td><div class="d-flex align-items-center"><span class="avatar avatar-sm me-2"><?php echo htmlspecialchars((string)($c['author_initials'] ?? 'KO')); ?></span><div><div class="font-weight-medium"><?php echo htmlspecialchars($cAuthor); ?></div><div class="text-secondary small"><?php echo htmlspecialchars($cEmail); ?></div><div class="text-secondary small"><?php echo htmlspecialchars((string) ($c['author_scope_label'] ?? '')); ?></div></div></div></td>
 <td><?php if ($showFullCommentContent): ?><div class="small text-wrap" style="max-width: 420px; white-space: pre-wrap; overflow-wrap: anywhere;"><?php echo nl2br(htmlspecialchars((string)($c['content'] ?? ''), ENT_QUOTES, 'UTF-8')); ?></div><?php else: ?><div class="text-truncate" style="max-width:300px;"><?php echo htmlspecialchars((string)($c['excerpt'] ?? '')); ?></div><?php endif; ?>
 <?php if (!empty($c['is_edited'])): ?><div class="text-secondary small fst-italic mt-1">Bearbeitet vom Administrator<?php echo (string) ($c['formatted_edited_at'] ?? '') !== '' ? ' · ' . htmlspecialchars((string) $c['formatted_edited_at']) : ''; ?></div><?php endif; ?></td>
+<?php if ($listState->shows('post')): ?>
 <td><?php if ($cPostTitle && !empty($c['has_post_link'])): ?><a href="<?php echo htmlspecialchars($cPostUrl); ?>" class="text-reset" target="_blank" rel="noopener noreferrer"><?php echo htmlspecialchars($cPostTitle); ?></a><?php elseif ($cPostTitle): ?><span class="text-reset"><?php echo htmlspecialchars($cPostTitle); ?></span><?php else: ?><span class="text-secondary">–</span><?php endif; ?>
 <?php if (empty($c['has_linked_post'])): ?><div class="text-warning small"><?php echo $cPostTitle ? 'Beitragsdatensatz fehlt' : 'verwaist'; ?></div><?php endif; ?></td>
+<?php endif; ?>
+<?php if ($listState->shows('status')): ?>
 <td><span class="badge <?php echo htmlspecialchars((string)($c['status_badge'] ?? 'bg-secondary-lt')); ?>"><?php echo htmlspecialchars((string)($c['status_label'] ?? $cStatus)); ?></span></td>
+<?php endif; ?>
+<?php if ($listState->shows('date')): ?>
 <td class="text-secondary"><?php echo htmlspecialchars((string)($c['formatted_date'] ?? '–')); ?></td>
+<?php endif; ?>
+<?= $listState::extraCells($extraColumns, $cId) ?>
+
 <?php if ($showActionColumn): ?>
 <td class="table-actions content-listing-table__actions-cell"><div class="dropdown"><button type="button" class="btn btn-ghost-secondary btn-icon btn-sm comment-row-menu-trigger" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Aktionen öffnen"><?php echo $renderCommentIcon('dots'); ?></button><div class="dropdown-menu dropdown-menu-end">
 <?php foreach ((array) ($c['actions'] ?? []) as $action): ?>
@@ -287,13 +306,8 @@ $actionCommentId = (int) ($action['comment_id'] ?? $cId);
             <?php
             $listPagination = $pagination;
             $listPaginationUrl = $commentsBaseUrl;
-            $listPaginationQuery = [
-                'status' => $status === 'all' ? '' : $status,
-                'q' => (string) ($filters['query'] ?? ''),
-                'author_scope' => ($filters['author_scope'] ?? 'all') === 'all' ? '' : (string) $filters['author_scope'],
-                'link_scope' => ($filters['link_scope'] ?? 'all') === 'all' ? '' : (string) $filters['link_scope'],
-                'content_view' => $contentView === 'excerpt' ? '' : $contentView,
-            ];
+            $listPaginationQuery = $listState->paginationQuery();
+            $listPaginationDefaultSize = $listState->defaultPerPage();
             $listPaginationSizes = \CMS\Http\ListPagination::PAGE_SIZES;
             $listPaginationLabel = 'Kommentaren';
             require __DIR__ . '/../partials/list-pagination.php';

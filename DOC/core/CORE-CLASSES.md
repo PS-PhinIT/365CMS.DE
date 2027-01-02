@@ -53,6 +53,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Services\Retention\PrivacyRequestRetention` | `core/Services/Retention/` | 4.4.4: erledigte DSGVO-Anträge ohne Angaben zur Person behalten |
 | `Services\AI\AiRetention` | `core/Services/AI/` | 4.4.4: tägliche Aufbewahrung für KI-Protokoll und Kontingentzähler |
 | `PluginGuard` | `core/PluginGuard.php` | 4.4.3: Fehlerschutz: Abstürze einem Plugin zuordnen und es pausieren (`paused()`, `incidents()`); `ownerFromPath()` ordnet eine Datei einem Plugin oder Theme zu (4.5.0) |
+| `Http\ReadOnlyMode` | `core/Http/ReadOnlyMode.php` | 4.5.4: Diese Anfrage darf nur lesen („Als Benutzer ansehen“). `active()` fragen, bevor Code nebenbei schreibt; `guard()` wirft `Db\ReadOnlyException`. Einschalten geht, ausschalten nicht |
 | `Services\Security\EmergencyAccessService`, `EmergencyAccessPage` | `core/Services/Security/` | 4.4.3: abgesicherter Modus ohne Plugins und Einmal-Link per Mail (`/cms-emergency`) |
 | `Services\Security\FileIntegrityService` | `core/Services/Security/` | 4.4.3: Dateien gegen `core/checksums.sha256` prüfen: `scan()`, `run()`, `accept()`, `verifyList()` |
 | `Services\Update\OwnFileKeeper` | `core/Services/Update/` | 4.5.1: eigene und geänderte Dateien bei Updates nach `backups/update-dateien/` sichern: `collect()`, `store()`, `folders()` |

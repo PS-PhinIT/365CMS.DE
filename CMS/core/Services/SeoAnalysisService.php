@@ -5,6 +5,7 @@ namespace CMS\Services;
 
 use CMS\Database;
 use CMS\Json;
+use CMS\Services\Accessibility\AccessibilityChecker;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -200,7 +201,7 @@ final class SeoAnalysisService
         $passiveHits = $this->countPassiveVoiceMatches($plainText);
         $longSentenceCount = $this->countLongSentences($sentences, (int)$settings['analysis_sentence_words']);
         $longParagraphCount = $this->countLongParagraphs($paragraphs, (int)$settings['analysis_paragraph_words']);
-        $missingAltCount = $this->countMissingAltTexts($images);
+        $missingAltCount = $images['missing'];
 
         $addRule($rules, 'meta_title', 'Meta-Titel gepflegt', $titleLength >= 30 && $titleLength <= 60, $titleLength === 0 ? 'Meta-Titel fehlt' : 'Aktuell ' . $titleLength . ' Zeichen', 10);
         $addRule($rules, 'meta_description', 'Meta-Beschreibung gepflegt', $descLength >= 120 && $descLength <= 155, $descLength === 0 ? 'Meta-Beschreibung fehlt' : 'Aktuell ' . $descLength . ' Zeichen', 10);
@@ -347,31 +348,18 @@ final class SeoAnalysisService
         return ['internal' => $internal, 'external' => $external];
     }
 
+    /**
+     * Bilder der Ausgabe und davon ohne brauchbaren Alternativtext, nach denselben Regeln wie Editor und Bericht (4.5.4).
+     *
+     * @return array{count: int, missing: int}
+     */
     private function extractImages(string $content): array
     {
-        $images = [];
-        if (preg_match_all('/<img\b[^>]*>/i', $content, $matches) !== 1 && empty($matches[0])) {
-            return ['count' => 0, 'images' => []];
+        try {
+            return (new AccessibilityChecker())->images($content);
+        } catch (\Throwable) {
+            return ['count' => 0, 'missing' => 0];
         }
-
-        foreach ($matches[0] as $tag) {
-            preg_match('/alt=["\']([^"\']*)["\']/i', $tag, $altMatch);
-            $images[] = ['alt' => trim((string)($altMatch[1] ?? ''))];
-        }
-
-        return ['count' => count($images), 'images' => $images];
-    }
-
-    private function countMissingAltTexts(array $images): int
-    {
-        $missing = 0;
-        foreach ($images['images'] ?? [] as $image) {
-            if (trim((string)($image['alt'] ?? '')) === '') {
-                $missing++;
-            }
-        }
-
-        return $missing;
     }
 
     private function countWords(string $plainText): int

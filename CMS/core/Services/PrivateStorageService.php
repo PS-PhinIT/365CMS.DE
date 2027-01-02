@@ -102,6 +102,10 @@ final class PrivateStorageService
 
     private function ensureDirectory(string $path): void
     {
+        // „Als Benutzer ansehen“ (4.5.4): nichts anlegen, auch keine Schutzdateien.
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return;
+        }
         if (!is_dir($path) && !@mkdir($path, 0750, true) && !is_dir($path)) {
             throw new \RuntimeException('Privates Verzeichnis konnte nicht angelegt werden (CMS_PRIVATE_PATH prüfen).');
         }

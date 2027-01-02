@@ -8,7 +8,8 @@
  *
  * Aktivitäts- und Audit-Protokoll werden standardmäßig nicht gelöscht (Nachweispflicht). Eine Frist
  * lässt sich unter Website-Zustand → Sicherheits-Audit setzen (Optionen `data_retention_activity_log_days`
- * und `data_retention_audit_log_days`); der Filter hat Vorrang.
+ * und `data_retention_audit_log_days`); der Filter hat Vorrang. Dort steht seit 4.5.4 auch die Frist für das Protokoll
+ * „Als Benutzer ansehen“ (`data_retention_view_as_days`, 180 Tage).
  *
  * @package CMSv2\Core\Services
  */
@@ -51,6 +52,8 @@ final class DataRetentionService
         'password_resets' => 1,
         'login_attempts' => 2,
         'email_tokens' => 1,
+        // 4.5.4 (D45-62): Ansichten samt ihren Aufrufen (`view_as_requests` löscht die Datenbank mit).
+        'view_as_sessions' => 180,
     ];
 
     /**
@@ -87,6 +90,7 @@ final class DataRetentionService
     public const OPTION_KEYS = [
         'activity_log' => 'data_retention_activity_log_days',
         'audit_log' => 'data_retention_audit_log_days',
+        'view_as_sessions' => 'data_retention_view_as_days',
     ];
 
     /** Mindestfrist für Protokolle, die als Nachweis dienen. */
@@ -100,6 +104,7 @@ final class DataRetentionService
         'audit_log' => 'created_at',
         'security_log' => 'created_at',
         'alert_state' => 'resolved_at',
+        'view_as_sessions' => 'started_at',
     ];
 
     public const DELETE_BATCH_SIZE = 5000;
@@ -506,6 +511,7 @@ final class DataRetentionService
             'lock_files' => ['Freie Sperrdateien', '', ''],
             'activity_log' => ['Aktivitätsprotokoll', '', $securityAuditUrl],
             'audit_log' => ['Audit-Protokoll', '', $securityAuditUrl],
+            'view_as_sessions' => ['Protokoll „Als Benutzer ansehen“', 'Ansichten mit Grund und aufgerufenen Wegen.', $securityAuditUrl],
             'security_log' => ['Sicherheitsprotokoll (Firewall, Spam-Abweisungen)', '', ''],
             'alert_state' => ['Entwarnte Alarme', '', ''],
             'sessions' => ['Abgelaufene Sitzungen', 'Sitzungsregister mit IP-Adresse und Browserkennung; Frist ab Ablauf der Sitzung.', ''],
@@ -661,7 +667,7 @@ final class DataRetentionService
     }
 
     /**
-     * Speichert die im Admin gepflegten Protokollfristen (0 = nie löschen).
+     * Speichert die im Admin gepflegten Protokollfristen (0 = nie löschen). Seit 4.5.4 bleibt eine nicht übergebene Frist unverändert.
      *
      * @param array<string, int> $days
      * @return array<string, int> gespeicherte Werte
@@ -670,7 +676,10 @@ final class DataRetentionService
     {
         $saved = [];
         foreach (self::OPTION_KEYS as $key => $optionName) {
-            $value = (int) ($days[$key] ?? 0);
+            if (!isset($days[$key])) {
+                continue;
+            }
+            $value = (int) $days[$key];
             $value = $value <= 0 ? 0 : max(self::MIN_LOG_RETENTION_DAYS, min(3650, $value));
             $existing = $this->db->get_var(
                 "SELECT COUNT(*) FROM {$this->prefix}settings WHERE option_name = ?",

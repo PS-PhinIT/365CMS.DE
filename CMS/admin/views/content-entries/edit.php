@@ -216,6 +216,8 @@ $workflowFormCsrfToken = $csrfToken;
 require __DIR__ . '/../partials/content-workflow-form.php';
 require __DIR__ . '/../partials/content-draft-preview-form.php';
 if (!$ceIsTrash && $ceType->hasContent) {
+    $accessibilityCard = ['type' => $ceType->key, 'id' => $ceId, 'form' => 'entryForm', 'editors' => ['de' => '#entryContent', 'en' => '#entryContent_en']];
+    require __DIR__ . '/../partials/accessibility-card.php';
     $contentNotes = ['type' => $ceType->key, 'id' => $ceId, 'author_id' => (int) ($ceEntry['author_id'] ?? 0), 'locales' => []];
     foreach (['de' => '', 'en' => '_en'] as $ceLocale => $ceSuffix) {
         $contentNotes['locales'][$ceLocale] = ['content' => (string) ($ceEntry['content' . $ceSuffix] ?? ''), 'editor' => '#entryContent' . $ceSuffix, 'label' => $ceLocales[$ceSuffix]];

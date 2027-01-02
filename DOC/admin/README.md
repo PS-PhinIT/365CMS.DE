@@ -56,6 +56,7 @@ Von oben nach unten folgen Site-Umschalter, Menübaum und Benutzerbereich.
 | [plugins/](plugins/README.md) | *Plugins* (Plugins verwalten, Plugin-Marktplatz, Plugin-Zuweisung, Module) | *Erweitern* |
 | [seo/](seo/README.md) | *SEO* (optional); Weiterleitungen und 404-Monitor unter *Werkzeuge* | *SEO & Marketing* (optional); Weiterleitungen und 404-Monitor unter *Struktur* |
 | [users-groups/](users-groups/README.md) | *Benutzer* | *Personen* |
+| [Als Benutzer ansehen](users-groups/VIEW-AS.md) | *Benutzer*; Protokoll unter *Website-Zustand* | *Personen*; Protokoll unter *Berichte* |
 | [member/](member/README.md) | *Mitgliederbereich* (optional, Kachelseite) | *Mitgliederbereich* (optional, Kachelseite) |
 | [community/](community/README.md) | *Community* und *Community-Verwaltung* (optional) | *Community* und *Community-Verwaltung* (optional) |
 | [subscription/](subscription/README.md) | *Abos* (optional) | *Abos* (optional) |
@@ -108,6 +109,8 @@ Technik:
 | Bedienleitfaden für Administratoren | [GUIDE.md](GUIDE.md) |
 | Admin-Menü: Profile, Katalog, Editor, Kachelseiten, Plugin-Plätze | [ADMIN-MENU.md](ADMIN-MENU.md) |
 | Mehrfachauswahl in Listen und der Baustein dafür (4.5.1) | [BULK-ACTIONS.md](BULK-ACTIONS.md) |
+| Listenansichten: sortieren, Spalten wählen, Ansichten speichern und teilen (4.5.4) | [LIST-VIEWS.md](LIST-VIEWS.md) |
+| Barrierefreiheit prüfen: Karte im Editor und Bericht (4.5.4) | [pages-posts/ACCESSIBILITY-CHECK.md](pages-posts/ACCESSIBILITY-CHECK.md) |
 | MultiSites (Admin-Kontext je Domain) | [system-settings/MULTISITES.md](system-settings/MULTISITES.md) |
 | Dateistruktur `CMS/admin/` | [FILESTRUCTURE.md](FILESTRUCTURE.md) |
 | Eigene Adminseiten (Core und Plugin) | [PANEL-INTEGRATION.md](PANEL-INTEGRATION.md) |

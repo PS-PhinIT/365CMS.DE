@@ -161,7 +161,7 @@ final class RedirectService
             return null;
         }
 
-        if ($countHit && !\CMS\Http\PrefetchRequest::isPrefetch()) {
+        if ($countHit && !\CMS\Http\PrefetchRequest::isPrefetch() && !\CMS\Http\ReadOnlyMode::active()) {
             $this->db->execute(
                 "UPDATE {$this->prefix}redirect_rules SET hits = hits + 1, last_hit_at = NOW(), updated_at = updated_at WHERE id = ?",
                 [(int)$bestMatch->id]
@@ -179,6 +179,10 @@ final class RedirectService
 
     public function logNotFound(string $path, array $context = []): void
     {
+        // „Als Benutzer ansehen“ (4.5.4) hinterlässt keine Spuren im 404-Monitor.
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return;
+        }
         $normalized = $this->normalizePath($path);
         if ($this->shouldIgnorePath($normalized) || \CMS\Http\PrefetchRequest::isPrefetch()) {
             return;

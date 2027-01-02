@@ -39,6 +39,9 @@ final class AssetOptimizerService
         }
 
         if (!is_file($optimizedPath) || (int)filemtime($optimizedPath) < (int)filemtime($absolutePath)) {
+            if (\CMS\Http\ReadOnlyMode::active()) {
+                return $this->appendVersion($publicUrl, $this->resolveVersion($absolutePath, $fallbackVersion));
+            }
             $source = (string)file_get_contents($absolutePath);
             // ES-Module bleiben im Original: Ihre relativen import-Pfade stimmen nur neben der Quelldatei.
             if ($type === 'js' && preg_match('/^\s*(?:import\b(?!\s*\()|export\b)/m', $source) === 1) {

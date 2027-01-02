@@ -67,6 +67,9 @@ T::run('AP-17 / 17.1: Selbstauskunft sammelt die Kern-Tabellen des Kontos ohne G
         } elseif ($table === 'upload_invitations') {
             $owner = ['created_by'];
             $extra = ['token_hash', 'email'];
+        } elseif ($table === 'view_as_sessions') {
+            $owner = ['admin_id'];
+            $extra = ['reason', 'admin_name', 'target_id'];
         } elseif ($table === 'upload_submissions') {
             $extra = ['consent_text_hash'];
         }

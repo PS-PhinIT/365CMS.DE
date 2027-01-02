@@ -406,6 +406,10 @@ class Bootstrap
 
         if ($this->mode !== 'cli') {
             Services\SecurityRuntimeService::getInstance()->handleRequest();
+            // 4.5.4 „Als Benutzer ansehen“: vor Plugins und Theme das Konto tauschen und das Schreiben sperren. Ohne Vermerk nichts.
+            if (isset($_SESSION['view_as'])) {
+                Services\ViewAs\ViewAsService::handleRequest();
+            }
         }
 
         // Logger – immer verfügbar
@@ -594,7 +598,9 @@ class Bootstrap
             }, PHP_INT_MIN);
 
             Hooks::addAction('body_end', static function (): void {
-                Services\CoreWebVitalsService::getInstance()->renderTrackingScript();
+                if (!Http\ReadOnlyMode::active()) {
+                    Services\CoreWebVitalsService::getInstance()->renderTrackingScript();
+                }
             }, 15);
 
             // CookieConsentService – reiner Frontend-Consent-Banner
@@ -1045,7 +1051,7 @@ class Bootstrap
 
         // Warmup erst nach der Antwort: opcache_compile_file() darf weder bereits geladene noch im
         // weiteren Request noch einzubindende Klassen-Dateien ein zweites Mal deklarieren.
-        register_shutdown_function(static function (): void {
+        Http\ReadOnlyMode::active() || register_shutdown_function(static function (): void {
             try {
                 Services\OpcacheWarmupService::getInstance()->maybeWarmAfterDeploy(30);
             } catch (\Throwable $e) {
@@ -1059,6 +1065,14 @@ class Bootstrap
 
         // Core-Funktionsbereiche (Routen, Cron, Inhalts-Hooks, Aufbewahrungsregeln, Systemhinweise).
         Services\FeatureHooks\Registry::register();
+
+        // 4.5.4: Ende einer Ansicht erst melden, wenn die Plugins geladen sind.
+        if (isset($_SESSION['view_as_ended']) || class_exists(Services\ViewAs\ViewAsService::class, false)) {
+            Hooks::addAction('cms_init', static fn () => Services\ViewAs\ViewAsService::announceEnd(), 99);
+        }
+        if (isset($_SESSION['view_as_notice']) && $this->mode !== 'cli') {
+            Services\ViewAs\ViewAsBar::startNotice($this->mode === 'admin');
+        }
 
         Hooks::doAction('cms_init');
         Hooks::doAction('cms_init_' . $this->mode); // H-12: Modus-spezifischer Hook
@@ -1125,7 +1139,14 @@ class Bootstrap
         }
 
         // Handle routing
-        $this->router->dispatch();
+        try {
+            $this->router->dispatch();
+        } catch (Db\ReadOnlyException $e) {
+            if (!Http\ReadOnlyMode::active()) {
+                throw $e;
+            }
+            Services\ViewAs\ViewAsService::block();
+        }
         Debug::checkpoint('bootstrap.run.after_dispatch', ['mode' => $this->mode]);
         
         // Post-routing hook

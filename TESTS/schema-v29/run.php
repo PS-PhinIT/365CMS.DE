@@ -54,7 +54,7 @@ T::run('Versionsstand', static function () use ($src): void {
 T::run('Neue Tabellen spam_blacklist und monitoring_trends (RACE-06, REFS-25)', static function () use ($queries): void {
     T::same(['spam_blacklist', 'monitoring_trends'], SchemaManager::FEATURE_TABLES_V29, 'FEATURE_TABLES_V29 enthält genau die zwei Tabellen');
     // Seit 4.4.0 (v30) folgen custom_field_groups und custom_fields (Suite schema-v30), seit 4.5.0 (v31) content_drafts (schema-v31), seit 4.5.1 (v32) sieben Tabellen (schema-v32).
-    $after = count(SchemaManager::FEATURE_TABLES_V30) + count(SchemaManager::FEATURE_TABLES_V31) + count(SchemaManager::FEATURE_TABLES_V32) + count(SchemaManager::FEATURE_TABLES_V33) + count(SchemaManager::FEATURE_TABLES_V34);
+    $after = count(SchemaManager::FEATURE_TABLES_V30) + count(SchemaManager::FEATURE_TABLES_V31) + count(SchemaManager::FEATURE_TABLES_V32) + count(SchemaManager::FEATURE_TABLES_V33) + count(SchemaManager::FEATURE_TABLES_V34) + count(SchemaManager::FEATURE_TABLES_V35);
     T::same(121 + $after, count($queries), '121 Tabellendefinitionen bis v29 (119 bis v28 + 2), dazu die Tabellen ab v30');
     T::same(SchemaManager::FEATURE_TABLES_V29, array_slice(array_keys($queries), -2 - $after, 2), 'Definitionen stehen hinter v28 und vor v30');
     $expected = [
@@ -125,9 +125,9 @@ T::run('Einbindung (Quelltext)', static function () use ($src): void {
     $migration = $src('core/MigrationManager.php');
     $schema = $src('core/SchemaManager.php');
     $runner = $src('core/DatabaseUpdateRunner.php');
-    T::check(str_contains($migration, 'SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30, SchemaManager::FEATURE_TABLES_V31, SchemaManager::FEATURE_TABLES_V32, SchemaManager::FEATURE_TABLES_V33, SchemaManager::FEATURE_TABLES_V34) as $featureTable'), 'Update legt die v29-Tabellen über dieselbe Definition an');
-    T::check(str_contains($schema, 'self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31, self::FEATURE_TABLES_V32, self::FEATURE_TABLES_V33, self::FEATURE_TABLES_V34) as $table'), 'Laufzeitprüfung legt die v29-Tabellen an');
-    T::check(str_contains($runner, 'SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30, SchemaManager::FEATURE_TABLES_V31, SchemaManager::FEATURE_TABLES_V32, SchemaManager::FEATURE_TABLES_V33, SchemaManager::FEATURE_TABLES_V34, array_keys(SchemaManager::REQUIRED_COLUMNS)'), 'Datenbank-Update prüft die v29-Tabellen');
+    T::check(str_contains($migration, 'SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30, SchemaManager::FEATURE_TABLES_V31, SchemaManager::FEATURE_TABLES_V32, SchemaManager::FEATURE_TABLES_V33, SchemaManager::FEATURE_TABLES_V34, SchemaManager::FEATURE_TABLES_V35) as $featureTable'), 'Update legt die v29-Tabellen über dieselbe Definition an');
+    T::check(str_contains($schema, 'self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31, self::FEATURE_TABLES_V32, self::FEATURE_TABLES_V33, self::FEATURE_TABLES_V34, self::FEATURE_TABLES_V35) as $table'), 'Laufzeitprüfung legt die v29-Tabellen an');
+    T::check(str_contains($runner, 'SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30, SchemaManager::FEATURE_TABLES_V31, SchemaManager::FEATURE_TABLES_V32, SchemaManager::FEATURE_TABLES_V33, SchemaManager::FEATURE_TABLES_V34, SchemaManager::FEATURE_TABLES_V35, array_keys(SchemaManager::REQUIRED_COLUMNS)'), 'Datenbank-Update prüft die v29-Tabellen');
     T::check(str_contains($runner, 'SchemaV29::pendingMarkers($this->db) as $marker'), 'Datenbank-Update meldet offene Datenübernahmen');
     T::check(str_contains($migration, '$this->migrate($force);') && str_contains($migration, 'private function migrate(bool $explicit = false): void'), 'MigrationManager reicht „ausdrücklich“ (Reparatur, Datenbank-Update) durch');
     T::check(str_contains($migration, 'SchemaV29::ensureIndexes($this->db, $explicit) + \\CMS\\Services\\Schema\\SchemaV29::migrate($this->db, $explicit)'), 'MigrationManager: Indizes und Übernahmen von v29');

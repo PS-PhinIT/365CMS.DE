@@ -76,6 +76,9 @@ final class FeedService
      */
     public static function invalidatePublicFeedCache(): void
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return;
+        }
         if (!defined('ABSPATH')) {
             return;
         }
@@ -357,7 +360,7 @@ final class FeedService
         }
 
         $xml .= "</channel>\n</rss>";
-        if ((is_dir($cacheDir) || @mkdir($cacheDir, 0755, true)) && is_writable($cacheDir)) {
+        if (!\CMS\Http\ReadOnlyMode::active() && (is_dir($cacheDir) || @mkdir($cacheDir, 0755, true)) && is_writable($cacheDir)) {
             $tmp = $cacheFile . '.' . bin2hex(random_bytes(4)) . '.tmp';
             // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Cache-Dateiname ist ein SHA-256-Hash
             if (@file_put_contents($tmp, $xml, LOCK_EX) !== false && !@rename($tmp, $cacheFile)) {
@@ -1307,6 +1310,9 @@ final class FeedService
     {
         if (is_dir($path)) {
             return is_writable($path);
+        }
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return false;
         }
 
         if (!mkdir($path, 0755, true) && !is_dir($path)) {

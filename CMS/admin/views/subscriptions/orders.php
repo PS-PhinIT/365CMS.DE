@@ -13,6 +13,9 @@ $ordersBaseUrl = '/admin/orders';
 $orders       = $data['orders'] ?? [];
 $stats        = $data['stats'] ?? [];
 $statusFilter = $data['filter'] ?? '';
+/** @var \CMS\Services\AdminLists\ListState $listState */
+$listState    = $data['list_state'];
+$extraColumns = $listState->extraColumns(array_column($orders, 'id'));
 $ordersPagination = is_array($data['pagination'] ?? null) ? $data['pagination'] : \CMS\Http\ListPagination::resolve(count($orders), 1, \CMS\Http\ListPagination::PAGE_SIZES[0]);
 $ordersExportUrl = $ordersBaseUrl . '?export=orders' . ($statusFilter !== '' ? '&status=' . rawurlencode((string) $statusFilter) : '');
 $usageExportUrl = $ordersBaseUrl . '?export=usage';
@@ -321,10 +324,10 @@ $assignCycleOptions = array_map(
         <div class="card mb-3">
             <div class="card-body py-2">
                 <div class="d-flex gap-2 flex-wrap">
-                    <a href="<?= htmlspecialchars($ordersBaseUrl, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-sm <?= $filterButtonClass('') ?>">Alle</a>
+                    <a href="<?= htmlspecialchars($listState->url(['status' => '']), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-sm <?= $filterButtonClass('') ?>">Alle</a>
                     <?php foreach ($filterStatuses as $key): ?>
                         <?php $s = $statusLabels[$key] ?? ['label' => $key, 'class' => 'bg-secondary']; ?>
-                        <a href="<?= htmlspecialchars($ordersBaseUrl . '?status=' . rawurlencode($key), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-sm <?= $filterButtonClass($key) ?>">
+                        <a href="<?= htmlspecialchars($listState->url(['status' => $key]), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-sm <?= $filterButtonClass($key) ?>">
                             <?= htmlspecialchars($s['label'], ENT_QUOTES, 'UTF-8') ?>
                         </a>
                     <?php endforeach; ?>
@@ -459,6 +462,9 @@ $assignCycleOptions = array_map(
             if (array_diff(array_column($orders, 'status'), ['paid', 'refunded', 'cancelled']) !== []) {
                 require __DIR__ . '/../partials/bulk-bar.php';
             }
+            $listColumnLabels = ['customer' => 'Kunde', 'amount' => 'Betrag', 'status' => 'Status', 'payment' => 'Zahlung', 'date' => 'Datum'];
+            $listSortLabels = ['created' => 'Datum', 'amount' => 'Betrag', 'status' => 'Status'];
+            require __DIR__ . '/../partials/list-views.php';
             ?>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">
@@ -466,17 +472,18 @@ $assignCycleOptions = array_map(
                         <tr>
                             <th class="w-1"><?= $bulkBar->headCheckbox() ?></th>
                             <th>Bestellung</th>
-                            <th>Kunde</th>
-                            <th>Betrag</th>
-                            <th>Status</th>
-                            <th>Zahlung</th>
-                            <th>Datum</th>
+                            <?php foreach ($listColumnLabels as $listColumn => $listColumnLabel): ?>
+                                <?= $listState->shows($listColumn) ? $listState->header($listColumn === 'date' ? 'created' : $listColumn, $listColumnLabel) : '' ?>
+
+                            <?php endforeach; ?>
+                            <?= $listState::extraHeaders($extraColumns) ?>
+
                             <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if (empty($orders)): ?>
-                            <?php $renderEmptyTableRow(8, 'Keine Bestellungen gefunden.'); ?>
+                            <?php $renderEmptyTableRow(3 + count(array_filter($listState->list->columns, $listState->shows(...))) + count($extraColumns), 'Keine Bestellungen gefunden.'); ?>
                         <?php else: ?>
                             <?php foreach ($orders as $order): ?>
                                 <?php
@@ -496,20 +503,32 @@ $assignCycleOptions = array_map(
                                         <?php endif; ?>
                                         <strong><?= htmlspecialchars($orderNumberLabel($order), ENT_QUOTES, 'UTF-8') ?></strong>
                                     </td>
+                                    <?php if ($listState->shows('customer')): ?>
                                     <td>
                                         <?php $renderPrimarySecondaryText($customerName($order), $customerEmail($order)); ?>
                                     </td>
+                                    <?php endif; ?>
+                                    <?php if ($listState->shows('amount')): ?>
                                     <td>
                                         <strong><?= $formatAmount($order['total_amount'] ?? 0) ?> <?= htmlspecialchars((string) ($order['currency'] ?? 'EUR'), ENT_QUOTES, 'UTF-8') ?></strong>
                                         <?php if ((float)($order['tax_amount'] ?? 0) > 0): ?>
                                             <div class="text-secondary small">inkl. <?= $formatAmount($order['tax_amount']) ?> MwSt.</div>
                                         <?php endif; ?>
                                     </td>
+                                    <?php endif; ?>
+                                    <?php if ($listState->shows('status')): ?>
                                     <td>
                                         <?php $renderStatusBadge((string) $statusMeta['label'], (string) $statusMeta['class']); ?>
                                     </td>
+                                    <?php endif; ?>
+                                    <?php if ($listState->shows('payment')): ?>
                                     <td class="text-secondary"><?= htmlspecialchars((string) ($order['payment_method'] ?? '–'), ENT_QUOTES, 'UTF-8') ?></td>
+                                    <?php endif; ?>
+                                    <?php if ($listState->shows('date')): ?>
                                     <td class="text-secondary"><?= htmlspecialchars($formatDateTime(isset($order['created_at']) ? (string) $order['created_at'] : null), ENT_QUOTES, 'UTF-8') ?></td>
+                                    <?php endif; ?>
+                                    <?= $listState::extraCells($extraColumns, (int) ($order['id'] ?? 0)) ?>
+
                                     <td>
                                         <?php $renderOrderActionsMenu($csrfToken, $order, $availableTransitions, $statusLabels, $deleteFormId); ?>
                                         <?php $renderOrderDeleteForm($csrfToken, (int) ($order['id'] ?? 0), $deleteFormId); ?>
@@ -524,7 +543,8 @@ $assignCycleOptions = array_map(
             // Audit 4.3.6 (PERF-03, PERF-13): serverseitig blättern statt fest der neuesten 200 Bestellungen.
             $listPagination = $ordersPagination;
             $listPaginationUrl = $ordersBaseUrl;
-            $listPaginationQuery = ['status' => (string) $statusFilter, 'assignments_page' => (int) $assignmentsPagination['page'] > 1 ? (int) $assignmentsPagination['page'] : ''];
+            $listPaginationQuery = $listState->paginationQuery() + ((int) $assignmentsPagination['page'] > 1 ? ['assignments_page' => (int) $assignmentsPagination['page']] : []);
+            $listPaginationDefaultSize = $listState->defaultPerPage();
             $listPaginationSizes = \CMS\Http\ListPagination::PAGE_SIZES;
             $listPaginationLabel = 'Bestellungen';
             require __DIR__ . '/../partials/list-pagination.php';
@@ -580,11 +600,7 @@ $assignCycleOptions = array_map(
             <?php
             $listPagination = $assignmentsPagination;
             $listPaginationUrl = $ordersBaseUrl;
-            $listPaginationQuery = [
-                'status' => (string) $statusFilter,
-                'per_page' => (int) $ordersPagination['per_page'] !== \CMS\Http\ListPagination::PAGE_SIZES[0] ? (int) $ordersPagination['per_page'] : '',
-                'page' => (int) $ordersPagination['page'] > 1 ? (int) $ordersPagination['page'] : '',
-            ];
+            $listPaginationQuery = $listState->query() + ((int) $ordersPagination['page'] > 1 ? ['page' => (int) $ordersPagination['page']] : []);
             $listPaginationSizes = [];
             $listPaginationLabel = 'Zuweisungen';
             $listPaginationParam = 'assignments_page';

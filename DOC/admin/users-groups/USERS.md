@@ -80,6 +80,10 @@ Umgesetzt in `CMS/core/Services/EmailChangeService.php`.
 
 **Überall abmelden** (`action=revoke_sessions`) meldet den Benutzer auf allen Geräten ab und macht ausgestellte API-Tokens (Access und Refresh) ungültig, ohne das Passwort zu ändern, etwa bei Verdacht auf eine übernommene Sitzung. `Auth::revokeAllSessions()` erhöht dazu die Token-Version (`user_meta` `auth_token_version`) und löscht die Sitzungszeilen; Audit-Eintrag `sessions_revoked`. Ein neues Passwort beendet die anderen Sitzungen weiterhin automatisch.
 
+### Als Benutzer ansehen (seit 4.5.4)
+
+Ist die Funktion eingeschaltet, steht bei aktiven Mitgliedern *Ansehen* in der Liste und *Als Benutzer ansehen* im Konto. Du siehst die Website dann 15 Minuten lang wie das Mitglied, ohne etwas ändern zu können. Einzelheiten und Datenschutz: [VIEW-AS.md](VIEW-AS.md).
+
 ### Löschen
 
 Seit 4.4.6 beendet das endgültige Löschen zuerst die Abos des Kontos bei Stripe und Mollie. Gelingt das nicht, wird trotzdem gelöscht; die Meldung und der Alarm `payment.recurring_open:<abo>` nennen das Abo, das beim Anbieter von Hand zu beenden ist.

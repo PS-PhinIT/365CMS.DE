@@ -17,7 +17,8 @@ if (!defined('ABSPATH')) {
  *   $listPaginationLabel   Bezeichnung der Einträge für den Bereichstext, z. B. 'Beiträge'
  *   $listPaginationParam   optional: Name des Seitenparameters für eine zweite Liste auf derselben Seite (Standard `page`)
  *   $listPaginationAnchor  optional: Sprungziel der Liste ohne `#`
- * Beide optionalen Angaben gelten nur für diesen Aufruf.
+ *   $listPaginationDefaultSize  optional: Seitengröße ohne Angabe in der Adresse (Standard: die erste)
+ * Die optionalen Angaben gelten nur für diesen Aufruf.
  */
 
 $lpData = is_array($listPagination ?? null) ? $listPagination : [];
@@ -26,13 +27,15 @@ $lpPages = max(1, (int) ($lpData['pages'] ?? 1));
 $lpPerPage = max(1, (int) ($lpData['per_page'] ?? 50));
 $lpTotal = max(0, (int) ($lpData['total'] ?? 0));
 $lpBase = (string) ($listPaginationUrl ?? '');
-$lpQuery = array_filter(is_array($listPaginationQuery ?? null) ? $listPaginationQuery : [], static fn (mixed $value): bool => $value !== '' && $value !== null && $value !== 0 && $value !== '0' && $value !== false);
+$lpQuery = is_array($listPaginationQuery ?? null) ? $listPaginationQuery : [];
+// Neben einer Ansicht (`view`, 4.5.4) heißt ein leerer Wert „ohne diesen Filter“ und bleibt stehen.
+$lpQuery = array_filter($lpQuery, static fn (mixed $value): bool => isset($lpQuery['view']) || ($value !== '' && $value !== null && $value !== 0 && $value !== '0' && $value !== false));
 $lpSizes = is_array($listPaginationSizes ?? null) ? array_values(array_map('intval', $listPaginationSizes)) : [];
 $lpLabel = (string) ($listPaginationLabel ?? 'Einträge');
-$lpDefaultSize = $lpSizes[0] ?? $lpPerPage;
+$lpDefaultSize = is_int($listPaginationDefaultSize ?? null) ? $listPaginationDefaultSize : ($lpSizes[0] ?? $lpPerPage);
 $lpParam = is_string($listPaginationParam ?? null) && $listPaginationParam !== '' ? $listPaginationParam : 'page';
 $lpAnchor = is_string($listPaginationAnchor ?? null) && $listPaginationAnchor !== '' ? '#' . $listPaginationAnchor : '';
-unset($listPaginationParam, $listPaginationAnchor);
+unset($listPaginationParam, $listPaginationAnchor, $listPaginationDefaultSize);
 $lpUrl = static function (int $page, ?int $perPage = null) use ($lpBase, $lpQuery, $lpPerPage, $lpDefaultSize, $lpParam, $lpAnchor): string {
     $query = $lpQuery;
     $size = $perPage ?? $lpPerPage;

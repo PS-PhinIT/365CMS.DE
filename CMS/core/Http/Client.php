@@ -151,6 +151,10 @@ final class Client
 
     private function request(string $method, string $url, array $options = []): array
     {
+        // „Als Benutzer ansehen“ (4.5.4): Auch ein Abruf kann beim Empfänger etwas auslösen.
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return $this->failure('In dieser Anfrage gehen keine Verbindungen nach außen.');
+        }
         if (!filter_var($url, FILTER_VALIDATE_URL)) {
             return $this->failure('Ungültige URL.');
         }

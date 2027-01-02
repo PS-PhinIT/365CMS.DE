@@ -27,6 +27,10 @@ Both use a 30-day deadline with a warning 7 days before it expires. Members can 
 - Zwei Bereiche (Scope `privacy` und `deletion`) mit Kennzahlen: offen, in Bearbeitung, abgeschlossen, abgelehnt, **überfällig** bzw. **bald fällig** (7 Tage vor Ablauf der 30-Tage-Frist).
 - Je Anfrage: Name, E-Mail, verknüpfter Benutzer, Eingang, Frist, Status.
 
+### Protokoll „Als Benutzer ansehen“ (seit 4.5.4)
+
+Sehen Administratoren die Website als ein Mitglied an, stehen Zeit, Grund und aufgerufene Seiten in der Selbstauskunft des Mitglieds. Was in die Datenschutzerklärung gehört, beschreibt [VIEW-AS.md](../users-groups/VIEW-AS.md#datenschutz).
+
 ### Status
 
 `pending` → `processing` → `completed` oder `rejected`; gelöschte Einträge werden als `deleted` protokolliert.

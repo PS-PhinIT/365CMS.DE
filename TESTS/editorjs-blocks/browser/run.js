@@ -1044,6 +1044,36 @@ async function openLinkEditor(browser, base, url, holder, initScript) {
             check(blocks.some((block) => block.id === 'kennung-02' && block.type === 'wetterPlugin'), 'der vorhandene Block bleibt samt Kennung');
             check(page.errors.length === 0, 'keine JavaScript-Fehler (Spalten)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
             await page.close();
+
+            console.log('\n== Alternativtext bei Bild und Karussell (4.5.4)');
+            const picture = (data, id) => ({ id, type: 'image', data: Object.assign({ file: { url: '/uploads/demo-1.svg' } }, data) });
+            const slides = [{ url: '/uploads/demo-1.svg', caption: 'Erstes <b>Bild</b>', alt: 'Alt & gut' }, { url: '/uploads/demo-2.svg', caption: '' }];
+            page = await openLinkEditor(browser, base, url([paragraph('Text', 'kennung-01'), picture({ caption: 'Unterschrift' }, 'kennung-02'), picture({ caption: 'Zweite', alt: 'Hund & Katze' }, 'kennung-03'), { id: 'kennung-04', type: 'carousel', data: slides }]));
+            const imageAlt = page.locator('.cms-editorjs-tool--image .cms-editorjs-image-alt');
+            const slideAlt = page.locator('.cms-editorjs-carousel .cms-editorjs-image-alt');
+            check(await imageAlt.count() === 2 && await imageAlt.nth(0).inputValue() === '' && await imageAlt.nth(1).inputValue() === 'Hund & Katze', 'Bilder zeigen ihr Feld für den Alternativtext');
+            check(await page.getByLabel('Alternativtext').count() === 4, 'alle Felder haben eine Beschriftung');
+            check(await slideAlt.count() === 2 && await slideAlt.nth(0).inputValue() === 'Alt & gut' && await page.locator('.cms-editorjs-carousel .form-hint').innerText() === 'Erstes Bild', 'Karussell zeigt Bilder, Unterschrift und Alternativtexte');
+            check(!(await blockChoices(page)).panel.includes('carousel'), 'das Karussell steht nicht in der Blockauswahl');
+            await typeInto(page, 0, '!');
+            blocks = await fieldBlocks(page, '#contentInput');
+            check(blocks[1].data.caption === 'Unterschrift' && !('alt' in blocks[1].data), 'ohne Angabe fehlt das Feld im Gespeicherten');
+            check(blocks[2].data.alt === 'Hund & Katze', 'Sonderzeichen bleiben im Alternativtext');
+            check(blocks[3].id === 'kennung-04' && JSON.stringify(blocks[3].data) === JSON.stringify(slides), 'Karussell bleibt unverändert');
+            await imageAlt.nth(0).fill('Ein Sofa');
+            await slideAlt.nth(1).fill('Zweites Bild');
+            await slideAlt.nth(0).fill('');
+            await page.waitForTimeout(700);
+            blocks = await fieldBlocks(page, '#contentInput');
+            check(blocks[1].data.alt === 'Ein Sofa' && blocks[1].data.caption === 'Unterschrift', 'Alternativtext des Bildes gespeichert');
+            check(blocks[3].data[1].alt === 'Zweites Bild' && !('alt' in blocks[3].data[0]) && blocks[3].data[0].caption === slides[0].caption, 'Alternativtexte des Karussells gespeichert');
+            await shot(page.locator('.cms-editorjs-carousel'), '04-karussell-alternativtext');
+            await shot(page.locator('.cms-editorjs-tool--image').first(), '04-bild-alternativtext');
+            await page.locator('.cms-editorjs-tool--image').nth(1).locator('input[type="file"]').setInputFiles({ name: 'neu.svg', mimeType: 'image/png', buffer: Buffer.from('x') });
+            await page.waitForFunction(() => document.querySelectorAll('.cms-editorjs-tool--image input[type="hidden"]')[1].value.includes('demo-2'));
+            check(await imageAlt.nth(1).inputValue() === '', 'ein anderes Bild übernimmt den alten Alternativtext nicht');
+            check(page.errors.length === 0, 'keine JavaScript-Fehler (Alternativtext)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
+            await page.close();
         }
 
         console.log('\n== Layouts');

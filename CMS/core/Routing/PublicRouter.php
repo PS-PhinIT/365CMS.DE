@@ -74,6 +74,8 @@ final class PublicRouter
         $this->router->addYieldingRoute('GET', UploadPage::PATH, [$this, 'renderUploadPage'], static fn (): bool => !UploadPage::isEnabled());
         $this->router->addYieldingRoute('POST', UploadPage::PATH, [$this, 'handleUploadPage'], static fn (): bool => !UploadPage::isEnabled());
         $this->router->addRoute('GET', '/health', [$this, 'renderHealth']);
+        // „Als Benutzer ansehen“ (4.5.4): Die Ansicht beendet schon der Bootstrap; hier bleibt nur der Weg zurück.
+        $this->router->addRoute('POST', '/view-as/end', fn () => $this->router->redirect(Auth::isAdmin() ? '/admin/users' : '/', 303));
     }
 
     /**

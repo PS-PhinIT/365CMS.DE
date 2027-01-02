@@ -35,6 +35,13 @@ if ($requestPath === '') {
 }
 $currentRequestUri = $requestPath . ($requestQuery !== '' ? '?' . $requestQuery : '');
 
+// 4.5.4 „Als Benutzer ansehen“: Formular nur mit eingeschalteter Funktion und nicht am eigenen Konto.
+$viewAsRefusal = null;
+if (!$isNew && \CMS\Services\ViewAs\ViewAsService::mayStart() && \CMS\Services\ViewAs\ViewAsService::isAvailable()) {
+    $viewAsRefusal = \CMS\Services\ViewAs\ViewAsService::refusal($userId);
+}
+$viewAsOffered = $viewAsRefusal !== null && $viewAsRefusal !== 'self';
+
 $roleColors = [
     'admin' => 'red',
     'editor' => 'blue',
@@ -63,6 +70,9 @@ $roleColors = [
                     <?php endif; ?>
                 </div>
             </div>
+            <?php if ($viewAsOffered && $viewAsRefusal === ''): ?>
+                <a href="#view-as" class="btn btn-outline-primary"><?= htmlspecialchars(\CMS\Services\ViewAs\ViewAsPage::text('start.title')) ?></a>
+            <?php endif; ?>
         </div>
     </div>
 </div>
@@ -342,6 +352,8 @@ $roleColors = [
                 </div>
             </div>
         </form>
+
+        <?php if ($viewAsOffered) { require __DIR__ . '/view-as-start.php'; } ?>
 
         <?php if (!$isNew): ?>
             <form id="deleteUserForm" method="post" action="<?php echo htmlspecialchars($usersAdminPath, ENT_QUOTES); ?>" class="d-none">

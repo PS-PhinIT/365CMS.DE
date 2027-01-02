@@ -75,6 +75,10 @@ final class UserDataExporter
         'upload_submissions' => ['upload_submissions', ['reference', 'sender_name', 'sender_email', 'message', 'status', 'created_at', 'handled_at'], 'user_id = ?', 'sender_email = ?', 'id'],
         // Angelegte und über die bestätigte Adresse erhaltene Einladungen, ohne Adresse und Link: Sie können eine andere Person betreffen.
         'upload_invitations' => ['upload_invitations', ['label', 'max_submissions', 'used_submissions', 'expires_at', 'revoked_at', 'created_at'], 'created_by = ?', 'email = ?', 'id'],
+        // 4.5.4: eigene Listenansichten mit ihren Filtern.
+        'admin_list_views' => ['admin_list_views', ['list_key', 'name', 'is_shared', 'state_json', 'created_at', 'updated_at'], 'user_id = ?', null, 'id'],
+        // Selbst gestartete Ansichten fremder Konten nur mit Zeit: Grund und Wege betreffen die andere Person.
+        'view_as_started' => ['view_as_sessions', ['started_at', 'ended_at'], 'admin_id = ?', null, 'id'],
     ];
 
     /**
@@ -177,10 +181,53 @@ final class UserDataExporter
             $export[$section] = $rows;
         }
 
+        if ($userId > 0) {
+            try {
+                [$export['view_as_sessions'], $cut] = self::viewsOfAccount($pdo, $prefix, $userId, $maxRows);
+                if ($cut) {
+                    $truncated[] = 'view_as_sessions';
+                }
+            } catch (\PDOException) {
+                unset($export['view_as_sessions']);
+            }
+        }
+
         if ($truncated !== []) {
             $export['_truncated'] = $truncated;
         }
 
         return $export;
+    }
+
+    /**
+     * 4.5.4 (D45-61): Wann jemand aus der Verwaltung die Website als dieses Konto angesehen hat, mit Grund und aufgerufenen Wegen. Wer es war,
+     * steht nicht dabei. Die Zeilengrenze gilt für Ansichten und für alle Aufrufe zusammen.
+     *
+     * @return array{0: list<array<string, mixed>>, 1: bool} Ansichten, gekürzt
+     */
+    private static function viewsOfAccount(\PDO $pdo, string $prefix, int $userId, int $maxRows): array
+    {
+        $read = static function (string $sql) use ($pdo, $userId, $maxRows, &$cut): array {
+            $statement = $pdo->prepare($sql . ' LIMIT ' . ($maxRows + 1));
+            $statement->execute([$userId]);
+            $rows = $statement->fetchAll(\PDO::FETCH_ASSOC);
+            $cut = $cut || count($rows) > $maxRows;
+
+            return array_slice($rows, 0, $maxRows);
+        };
+        $cut = false;
+        $views = [];
+        foreach ($read("SELECT id, started_at, ended_at, reason FROM {$prefix}view_as_sessions WHERE target_id = ? ORDER BY id DESC") as $row) {
+            $views[(int) $row['id']] = ['viewed_by' => 'Administrator', 'started_at' => $row['started_at'], 'ended_at' => $row['ended_at'], 'reason' => $row['reason'], 'requests' => []];
+        }
+        foreach ($views === [] ? [] : $read("SELECT r.view_id, r.requested_at, r.path, r.result FROM {$prefix}view_as_requests r INNER JOIN {$prefix}view_as_sessions s ON s.id = r.view_id WHERE s.target_id = ? ORDER BY r.id DESC") as $row) {
+            $view = (int) $row['view_id'];
+            unset($row['view_id']);
+            if (isset($views[$view])) {
+                $views[$view]['requests'][] = $row;
+            }
+        }
+
+        return [array_values($views), $cut];
     }
 }

@@ -6,7 +6,7 @@
  *   Datenschutz-Exportdateien der Person löschen (Konto, Rechnungen, Formulare, Newsletter, Community). Priorität 90, also
  *   nach den Bereichen, die beim Löschen selbst noch nichts exportieren.
  * - `cms_cron_daily`: Konto- und Rechnungsexporte nach 30 Tagen löschen (Formulare, Newsletter und Community haben eigene
- *   Aufräumläufe an diesem Hook).
+ *   Aufräumläufe an diesem Hook). Dazu (4.5.4) abgelaufene Ansichten schließen, nach denen niemand mehr etwas aufgerufen hat.
  *
  * @package CMSv2\Core\Services
  */
@@ -18,6 +18,7 @@ namespace CMS\Services\FeatureHooks;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\PrivacyExportFiles;
+use CMS\Services\ViewAs\ViewAsLog;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -36,6 +37,7 @@ final class PrivacyHooks
 
         Hooks::addAction('cms_cron_daily', static function (): void {
             self::guard('Aufräumen der Konto- und Rechnungsexporte', static fn () => PrivacyExportFiles::pruneCoreExports());
+            self::guard('Schließen abgelaufener Ansichten als Benutzer', static fn () => ViewAsLog::ready() && ViewAsLog::closeExpired());
         }, 47);
     }
 

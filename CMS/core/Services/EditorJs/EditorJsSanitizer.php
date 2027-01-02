@@ -26,6 +26,8 @@ final class EditorJsSanitizer
         'callout', 'terminal', 'codeTabs', 'mermaid', 'apiEndpoint', 'changelog', 'prosCons', 'details', 'button',
     ];
 
+    private const ALT_MAX_LENGTH = 500;
+
     /** @var list<array<string, mixed>> Blöcke unbekannter Art, die `sanitizeKeeping()` stehen lässt */
     private array $kept = [];
 
@@ -328,6 +330,11 @@ final class EditorJsSanitizer
                 $data['stretched'] = $size === 'full' || !empty($data['stretched']);
                 $data['rounded'] = array_key_exists('rounded', $data) ? !empty($data['rounded']) : true;
                 $data['shadow'] = !empty($data['shadow']);
+                $alt = $this->cleanAltText($data['alt'] ?? '');
+                unset($data['alt']);
+                if ($alt !== '') {
+                    $data['alt'] = $alt;
+                }
                 break;
 
             case 'attaches':
@@ -568,10 +575,12 @@ final class EditorJsSanitizer
                         return null;
                     }
 
+                    $alt = $this->cleanAltText($item['alt'] ?? '');
+
                     return [
                         'url' => $url,
                         'caption' => $cleanInline($item['caption'] ?? ''),
-                    ];
+                    ] + ($alt !== '' ? ['alt' => $alt] : []);
                 }, $data)));
                 break;
 
@@ -916,6 +925,15 @@ final class EditorJsSanitizer
         }
 
         return $closest;
+    }
+
+    /** Alternativtext von Bild und Karussell (4.5.4): reiner Text in einer Zeile. */
+    private function cleanAltText(mixed $value): string
+    {
+        // Nur echte Tags entfernen: „unter <5 °C“ bleibt stehen, die Ausgabe maskiert.
+        $text = is_scalar($value) ? (string) preg_replace('~</?[a-z][^>]*>~iu', '', (string) $value) : '';
+
+        return $this->truncatePlainText(trim((string) preg_replace('/\s+/u', ' ', $text)), self::ALT_MAX_LENGTH);
     }
 
     private function truncatePlainText(string $value, int $maxLength): string

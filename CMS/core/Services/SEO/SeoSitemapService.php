@@ -127,7 +127,7 @@ final class SeoSitemapService
         }
 
         $bundleDir = self::savedBundleDirectory();
-        if ($bundleDir === null && $this->bundleTargetDirectory() !== null && $this->getSitemapFailureBackoff() === 0) {
+        if ($bundleDir === null && !\CMS\Http\ReadOnlyMode::active() && $this->bundleTargetDirectory() !== null && $this->getSitemapFailureBackoff() === 0) {
             // Release-Prüfung 4.1.0 (PERF, cache:5): nur ein Request erzeugt das Bundle, parallele Anfragen warten
             // kurz auf dessen Ergebnis.
             $this->saveSitemapBundleOnce();
@@ -145,7 +145,7 @@ final class SeoSitemapService
         }
 
         $retryAfter = $this->getSitemapFailureBackoff();
-        if ($retryAfter === 0 && $this->bundleTargetDirectory() === null) {
+        if ($retryAfter === 0 && ($this->bundleTargetDirectory() === null || \CMS\Http\ReadOnlyMode::active())) {
             // Notbetrieb: weder Web-Root noch cache/ beschreibbar, kein Speicherort für das Bundle. Wie bisher dynamisch
             // rendern (jeder Abruf baut neu auf); cache/ muss für den Regelbetrieb beschreibbar sein.
             $content = $this->renderSitemapFile($fileName);
@@ -355,6 +355,9 @@ final class SeoSitemapService
 
     private function writeFailureMarker(string $state, string $error = ''): void
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return;
+        }
         [$cachePath, $webRootPath] = $this->failureMarkerPaths();
         $cacheDir = ABSPATH . 'cache';
         if (is_dir($cacheDir) && is_writable($cacheDir)) {

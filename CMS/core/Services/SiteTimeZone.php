@@ -24,6 +24,9 @@ final class SiteTimeZone
 
     /** DATETIME-Spalten in Ortszeit. Neue Spalten gehören hierher oder nach OTHER_COLUMNS (Test `site-timezone`). */
     public const LOCAL_COLUMNS = [
+        'accessibility_checks' => ['checked_at', 'seen_at'],
+        'accessibility_findings' => ['first_seen_at', 'ignored_at'],
+        'admin_list_views' => ['created_at', 'updated_at'],
         'admin_menu_layouts' => ['created_at', 'updated_at'],
         'backup_offsite_uploads' => ['created_at', 'updated_at', 'uploaded_at'],
         'batch_jobs' => ['created_at', 'finished_at', 'locked_until', 'updated_at'],
@@ -86,6 +89,8 @@ final class SiteTimeZone
         'upload_submissions' => ['created_at', 'handled_at', 'updated_at'],
         'user_identities' => ['last_login_at', 'linked_at'],
         'user_subscriptions' => ['cancelled_at', 'end_date', 'next_billing_date', 'start_date'],
+        'view_as_requests' => ['requested_at'],
+        'view_as_sessions' => ['ended_at', 'expires_at', 'started_at'],
         'webhook_deliveries' => ['created_at', 'delivered_at', 'next_attempt_at'],
         'webhook_endpoints' => ['created_at', 'updated_at'],
     ];

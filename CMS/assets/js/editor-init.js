@@ -20,7 +20,8 @@
         'accordion',
         'imageGallery',
         'mediaText',
-        'button'
+        'button',
+        'carousel'
     ];
     // Zusätzliche Core-Blöcke (EditorJsBlockRegistry): Skripte laden vor dieser Datei und melden sich
     // per window.CMS_EDITORJS_BLOCKS.push({ name, toolClass, definition }) an.
@@ -36,7 +37,9 @@
     });
     // Arten ohne Werkzeug, die jedes Speichern annimmt: gleiche Liste wie EditorJsSanitizer::ALLOWED_TYPES (PHP) ohne BLOCK_TOOL_NAMES; ein Test
     // vergleicht beide. Der Editor zeigt sie als Platzhalter, auch wo er sonst keine unbekannten Blöcke behält (4.5.1).
-    var SAVED_TYPES_WITHOUT_TOOL = ['carousel', 'columns', 'drawingTool', 'callout', 'terminal', 'codeTabs', 'mermaid', 'apiEndpoint', 'changelog', 'prosCons', 'details'];
+    var SAVED_TYPES_WITHOUT_TOOL = ['columns', 'drawingTool', 'callout', 'terminal', 'codeTabs', 'mermaid', 'apiEndpoint', 'changelog', 'prosCons', 'details'];
+    // Wie EditorJsSanitizer::ALT_MAX_LENGTH (PHP).
+    var IMAGE_ALT_MAX_LENGTH = 500;
     var BLOCK_ID_PATTERN = /^[A-Za-z0-9_-]{6,32}$/;
     var INLINE_TOOL_NAMES = ['inlineCode', 'underline', 'strikethrough', 'cmsLink', 'marker', 'spoiler', 'textColor'];
     var TUNE_TOOL_NAMES = ['anchor', 'alignmentTune', 'indentTune', 'textVariant', 'blockClipboard'];
@@ -247,6 +250,7 @@
         imageGallery: ['CmsImageGalleryTool'],
         mediaText: ['CmsMediaTextTool'],
         button: ['CmsButtonTool'],
+        carousel: ['CmsCarouselTool'],
         inlineCode: ['InlineCode'],
         underline: ['Underline'],
         strikethrough: ['Strikethrough'],
@@ -1419,6 +1423,11 @@
             return appendNormalizedTunes(block, normalizedBlock);
         }
 
+        if (type === 'carousel') {
+            // Die Daten sind eine Liste; sie bleibt, wie sie ist (4.5.4).
+            return appendNormalizedTunes(block, { type: type, data: data });
+        }
+
         if (type === 'imageGallery') {
             normalizedBlock = {
                 type: type,
@@ -1969,6 +1978,19 @@
             rounded: imageData.rounded !== false,
             shadow: !!imageData.shadow
         });
+    }
+
+    /** Bild mit eigenem Alternativtext; ohne Text entfällt das Feld, damit alte Inhalte gleich bleiben (4.5.4). */
+    function withAlt(image, value) {
+        var result = Object.assign({}, image);
+        var alt = String(value || '').trim();
+
+        delete result.alt;
+        if (alt !== '') {
+            result.alt = alt;
+        }
+
+        return result;
     }
 
     function normalizeImageFitValue(value, fallback) {
@@ -3817,6 +3839,8 @@
             return {
                 url: false,
                 caption: false,
+                // Reiner Text: Das Bereinigen machte aus „&“ sonst „&amp;“.
+                alt: true,
                 alignment: false,
                 size: false,
                 widthPreset: false,
@@ -3851,6 +3875,8 @@
             var wrapper = createElement('div', 'cms-editorjs-tool cms-editorjs-tool--image');
             var url = createInput('hidden', '', (this.data.file && this.data.file.url) || this.data.url || '', '');
             var caption = createInput('text', 'form-control mb-2', this.data.caption || '', 'Bildunterschrift');
+            var alt = createInput('text', 'form-control mb-2', this.data.alt || '', 'Ohne Angabe gilt die Bildunterschrift');
+            var altField = createElement('label', 'cms-editorjs-image-source-field');
             var sourceUrl = createInput('url', 'form-control mb-2', this.data.sourceUrl || '', 'https://quelle.example');
             var sourceField = createElement('label', 'cms-editorjs-image-source-field');
             var upload = createInput('file', 'form-control form-control-sm', '', '');
@@ -3882,7 +3908,7 @@
             var rounded = this.createCheckbox('Ecken abrunden', this.data.rounded !== false);
             var shadow = this.createCheckbox('Leichter Schatten', !!this.data.shadow);
             var status = createElement('div', 'form-hint mt-1');
-            var updatePreview = this.updatePreview.bind(this, wrapper, preview, previewImage, url, caption, alignment, size, borderStyle, imageFit, maxHeight, withBackground.input, rounded.input, shadow.input);
+            var updatePreview = this.updatePreview.bind(this, wrapper, preview, previewImage, url, caption, alignment, size, borderStyle, imageFit, maxHeight, withBackground.input, rounded.input, shadow.input, alt);
             var self = this;
 
             bindToolKeyboardIsolation(wrapper);
@@ -3900,6 +3926,11 @@
             caption.classList.add('cms-editorjs-image-caption');
             caption.setAttribute('aria-label', 'Bildunterschrift');
             caption.readOnly = this.readOnly;
+            alt.classList.add('cms-editorjs-image-source', 'cms-editorjs-image-alt');
+            alt.maxLength = IMAGE_ALT_MAX_LENGTH;
+            alt.readOnly = this.readOnly;
+            altField.appendChild(createElement('span', '', 'Alternativtext'));
+            altField.appendChild(alt);
             sourceUrl.classList.add('cms-editorjs-image-source');
             sourceUrl.setAttribute('aria-label', 'Quellwebsite des Bildes');
             sourceUrl.readOnly = this.readOnly;
@@ -3920,7 +3951,7 @@
             settings.appendChild(shadow.wrapper);
 
             preview.appendChild(previewImage);
-            [url, caption, sourceUrl, alignment, size, borderStyle, imageFit, maxHeight, withBackground.input, rounded.input, shadow.input].forEach(function (element) {
+            [url, caption, alt, sourceUrl, alignment, size, borderStyle, imageFit, maxHeight, withBackground.input, rounded.input, shadow.input].forEach(function (element) {
                 var handleControlChange = function () {
                     updatePreview();
                     if (self.block && typeof self.block.dispatchChange === 'function') {
@@ -3936,6 +3967,7 @@
             wrapper.appendChild(url);
             wrapper.appendChild(preview);
             wrapper.appendChild(caption);
+            wrapper.appendChild(altField);
             wrapper.appendChild(sourceField);
             optionsPanel.appendChild(optionsLabel);
             optionsPanel.appendChild(upload);
@@ -3947,6 +3979,7 @@
                 wrapper: wrapper,
                 url: url,
                 caption: caption,
+                alt: alt,
                 sourceUrl: sourceUrl,
                 upload: upload,
                 libraryButton: libraryButton,
@@ -4015,9 +4048,9 @@
                 ['1000', '1000 px']
             ];
         }
-        updatePreview(wrapper, preview, image, urlInput, captionInput, alignmentInput, sizeInput, borderInput, imageFitInput, maxHeightInput, backgroundInput, roundedInput, shadowInput) {
+        updatePreview(wrapper, preview, image, urlInput, captionInput, alignmentInput, sizeInput, borderInput, imageFitInput, maxHeightInput, backgroundInput, roundedInput, shadowInput, altInput) {
             var url = String(urlInput.value || '').trim();
-            var caption = String(captionInput.value || '').trim();
+            var caption = String(altInput.value || captionInput.value || '').trim();
             var alignment = alignmentInput.value || 'center';
             var size = sizeInput.value || 'normal';
             var borderStyle = borderInput.value || 'none';
@@ -4054,6 +4087,7 @@
         uploadSelectedFile(urlInput, status, event) {
             var file = event.target.files && event.target.files[0] ? event.target.files[0] : null;
             var validationError = validateEditorImageFile(file);
+            var self = this;
 
             if (validationError !== '') {
                 status.textContent = validationError;
@@ -4066,6 +4100,7 @@
 
             status.textContent = 'Upload läuft ...';
             this.uploadImageFile(file).then(function (filePayload) {
+                self.forgetAlt(filePayload.url || '');
                 urlInput.value = filePayload.url || '';
                 urlInput.dispatchEvent(new Event('input', { bubbles: true }));
                 status.textContent = 'Upload abgeschlossen.';
@@ -4131,12 +4166,19 @@
                 return normalizeImageResponse(payload).file;
             });
         }
+        /** Der Alternativtext beschreibt das alte Bild und gilt nicht für ein anderes (4.5.4). */
+        forgetAlt(nextUrl) {
+            if (this.nodes.alt && this.nodes.url && this.nodes.url.value !== '' && this.nodes.url.value !== nextUrl) {
+                this.nodes.alt.value = '';
+            }
+        }
         setImageUrl(url, caption) {
             var cleanUrl = sanitizeEditableUrl(url);
 
             if (cleanUrl === '') {
                 return;
             }
+            this.forgetAlt(cleanUrl);
 
             this.data = normalizeImageData(Object.assign({}, this.data, {
                 file: Object.assign({}, this.data.file || {}, { url: cleanUrl }),
@@ -4222,7 +4264,7 @@
             var size = this.nodes.size ? this.nodes.size.value : 'normal';
             var borderStyle = this.nodes.borderStyle ? this.nodes.borderStyle.value : 'none';
 
-            return normalizeImageData({
+            return withAlt(normalizeImageData({
                 file: { url: this.nodes.url ? this.nodes.url.value.trim() : '' },
                 caption: this.nodes.caption ? this.nodes.caption.value.trim() : '',
                 sourceUrl: this.nodes.sourceUrl ? this.nodes.sourceUrl.value.trim() : '',
@@ -4237,11 +4279,88 @@
                 stretched: size === 'full',
                 rounded: !!(this.nodes.rounded && this.nodes.rounded.checked),
                 shadow: !!(this.nodes.shadow && this.nodes.shadow.checked)
-            });
+            }), this.nodes.alt ? this.nodes.alt.value : '');
         }
     }
 
     window.CmsImageTool = ImageTool;
+
+    /**
+     * Karussell (4.5.4): Der Block lässt sich nicht neu einfügen, aber die Alternativtexte seiner Bilder sind bearbeitbar.
+     * Alles andere gibt er unverändert zurück.
+     */
+    class CarouselTool {
+        constructor(options) {
+            options = options || {};
+            this.data = options.data && typeof options.data === 'object' ? options.data : [];
+            this.readOnly = !!options.readOnly;
+            this.inputs = [];
+        }
+        static get sanitize() {
+            // Bildunterschriften dürfen Formatierungen enthalten; das Speichern auf dem Server bereinigt sie.
+            return { url: true, caption: true, alt: true };
+        }
+        static get isReadOnlySupported() {
+            return true;
+        }
+        render() {
+            var wrapper = createElement('div', 'cms-editorjs-tool cms-editorjs-tool--gallery cms-editorjs-gallery cms-editorjs-carousel');
+            var list = createElement('div', 'cms-editorjs-gallery__grid');
+            var self = this;
+
+            bindToolKeyboardIsolation(wrapper);
+            wrapper.appendChild(createElement('span', 'cms-editorjs-floating-options__label', 'Karussell'));
+            (Array.isArray(this.data) ? this.data : []).forEach(function (image, index) {
+                var item;
+                var thumb;
+                var field;
+                var alt;
+
+                if (!image || typeof image !== 'object') {
+                    return;
+                }
+                item = createElement('div', 'cms-editorjs-gallery__item');
+                thumb = preparePreviewImage(document.createElement('img'), false);
+                field = createElement('label', 'cms-editorjs-gallery__field');
+                alt = createInput('text', 'form-control form-control-sm cms-editorjs-image-alt', image.alt || '', 'Was ist zu sehen?');
+                setPreviewImageSource(thumb, sanitizeEditableUrl(image.url || ''), image.alt || '');
+                alt.maxLength = IMAGE_ALT_MAX_LENGTH;
+                alt.readOnly = self.readOnly;
+                alt.addEventListener('input', function () {
+                    thumb.alt = alt.value;
+                    notifyToolChanged(wrapper);
+                });
+                field.appendChild(createElement('span', '', 'Alternativtext'));
+                field.appendChild(alt);
+                item.appendChild(thumb);
+                if (stripTags(image.caption || '') !== '') {
+                    item.appendChild(createElement('span', 'form-hint', stripTags(image.caption)));
+                }
+                item.appendChild(field);
+                list.appendChild(item);
+                self.inputs[index] = alt;
+            });
+            if (this.inputs.length === 0) {
+                list.appendChild(createElement('div', 'cms-editorjs-gallery__empty', 'Dieses Karussell hat keine Bilder.'));
+            }
+            wrapper.appendChild(list);
+
+            return wrapper;
+        }
+        save() {
+            var inputs = this.inputs;
+
+            if (!Array.isArray(this.data)) {
+                return this.data;
+            }
+
+            return this.data.map(function (image, index) {
+                return inputs[index] ? withAlt(image, inputs[index].value) : image;
+            });
+        }
+    }
+
+    window.CmsCarouselTool = CarouselTool;
 
     class ImageGalleryTool {
         constructor(options) {
@@ -6664,6 +6783,7 @@
         }, availableBlockTunes), true);
 
         addTool(tools, 'button', withBlockTunes({}, availableBlockTunes), true);
+        addTool(tools, 'carousel', withBlockTunes({}, availableBlockTunes), true);
 
         // Startwerte neuer Blöcke aus den Voreinstellungen (4.5.0); Listen regelt `config.defaultStyle`.
         Object.keys(editorDefaults().blocks).forEach(function (type) {

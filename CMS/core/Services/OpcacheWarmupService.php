@@ -70,6 +70,9 @@ final class OpcacheWarmupService
      */
     public function maybeWarmAfterDeploy(int $limit = self::DEFAULT_LIMIT): array
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return [];
+        }
         // Der Signatur-Scan durchläuft bei jedem Aufruf alle PHP-Dateien (auf Shared Hosting spürbar
         // in der Antwortzeit). Deploys werden deshalb höchstens alle 10 Minuten erkannt.
         $lastCheck = is_file(self::CHECK_MARKER_FILE) ? (int) @filemtime(self::CHECK_MARKER_FILE) : 0;

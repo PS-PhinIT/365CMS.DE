@@ -335,11 +335,13 @@ T::run('Verweise: Editor-Blocklisten decken die registrierten Tools ab', static 
     preg_match('/function getEditorBlockGroups\(\) \{(.*?)\n        \}/s', referenceTestSource('CMS/assets/js/admin-content-editor.js'), $groupMatch);
     preg_match_all("/block: '([A-Za-z]+)'/", $groupMatch[1] ?? '', $listed);
     T::same([], array_values(array_diff(array_unique($listed[1]), $registered)), 'Blockliste des Inhaltseditors nennt nur registrierte Tools');
-    T::same([], array_values(array_diff($registered, $listed[1])), 'jedes registrierte Tool steht in der Blockliste des Inhaltseditors');
+    // Ein Karussell lässt sich bearbeiten, aber nicht neu einfügen (4.5.4).
+    $insertable = array_values(array_diff($registered, ['carousel']));
+    T::same([], array_values(array_diff($insertable, $listed[1])), 'jedes registrierte Tool steht in der Blockliste des Inhaltseditors');
 
     $assetSource = referenceTestSource('CMS/core/Services/EditorJs/EditorJsAssetService.php');
     preg_match_all('/data-block="([A-Za-z]+)"/', $assetSource, $fixed);
-    T::same([], array_values(array_diff($tools[1], $fixed[1])), 'feste Schnellleiste enthält alle fest eingebauten Tools');
+    T::same([], array_values(array_diff($tools[1], ['carousel'], $fixed[1])), 'feste Schnellleiste enthält alle fest eingebauten Tools');
     T::check(str_contains($assetSource, 'EditorJsBlockRegistry::types()'), 'feste Schnellleiste gibt die Blöcke der EditorJsBlockRegistry aus');
 
     // Registry nach der Probe zurücksetzen, damit andere Prüfungen nur die echten Blöcke sehen.

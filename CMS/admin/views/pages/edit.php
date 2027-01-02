@@ -890,6 +890,8 @@ $isEnglishEditorView = $editorLocale === 'en';
         <?php $workflowPanel = $pageWorkflowPanel; $workflowFormAction = $pageAdminBaseUrl; $workflowFormCsrfToken = $csrfToken; require __DIR__ . '/../partials/content-workflow-form.php'; ?>
         <?php require __DIR__ . '/../partials/content-draft-preview-form.php'; ?>
         <?php
+        $accessibilityCard = ['type' => 'page', 'id' => $isNew ? 0 : (int) ($page->id ?? 0), 'form' => 'pageForm', 'editors' => $isEnglishEditorView ? ['en' => '#editorjsEn_wrap'] : ['de' => '#editorjs_wrap']];
+        require __DIR__ . '/../partials/accessibility-card.php';
         $contentNotes = ['type' => 'page', 'id' => $isNew ? 0 : (int) ($page->id ?? 0), 'author_id' => $pageWorkflowAuthorId, 'locales' => [
             $isEnglishEditorView ? 'en' : 'de' => ['content' => $isEnglishEditorView ? $pageContentEnValue : $pageContentValue, 'editor' => $isEnglishEditorView ? '#editorjsEn_wrap' : '#editorjs_wrap'],
         ]];

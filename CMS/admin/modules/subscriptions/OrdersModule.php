@@ -13,6 +13,7 @@ use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Http\BulkAction;
 use CMS\Logger;
+use CMS\Services\AdminLists\ListRegistry;
 
 final class OrdersDashboardData
 {
@@ -237,9 +238,9 @@ class OrdersModule
     /**
      * Audit 4.3.6 (PERF-03, PERF-13): Bestellungen seitenweise (`$page`, `$perPage` aus CMS\Http\ListPagination) statt fest
      * der neuesten 200; ältere Bestellungen waren vorher nicht erreichbar. Seit 4.4.6 gilt das auch für die Zuweisungen
-     * (`$assignmentsPage`).
+     * (`$assignmentsPage`). `$sort` ist ein Sortierschlüssel aus ListRegistry (4.5.4), '' = neueste zuerst.
      */
-    public function getData(string $statusFilter = '', int $page = 1, int $perPage = 0, int $assignmentsPage = 1): OrdersDashboardData
+    public function getData(string $statusFilter = '', int $page = 1, int $perPage = 0, int $assignmentsPage = 1, string $sort = ''): OrdersDashboardData
     {
         $perPage = $perPage > 0 ? $perPage : \CMS\Http\ListPagination::PAGE_SIZES[0];
         if (!$this->canAccess()) {
@@ -253,7 +254,7 @@ class OrdersModule
         // Ohne Filter ist die Gesamtzahl schon gezählt (Kennzahl „Gesamt“), mit Filter eine Zählung mit demselben WHERE wie die Liste.
         $filteredTotal = $statusFilter === '' ? (int) $stats['total'] : $this->countOrders($table, $statusFilter);
         $paging = \CMS\Http\ListPagination::resolve($filteredTotal, $page, $perPage);
-        $orders = $this->mapOrderRows($this->fetchOrders($table, $planColumn, $statusFilter, $paging['per_page'], $paging['offset']));
+        $orders = $this->mapOrderRows($this->fetchOrders($table, $planColumn, $statusFilter, $paging['per_page'], $paging['offset'], $sort));
         $assignmentsPaging = \CMS\Http\ListPagination::resolve(
             (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}user_subscriptions"),
             $assignmentsPage,
@@ -580,7 +581,7 @@ class OrdersModule
     /**
      * @return list<object>
      */
-    private function fetchOrders(string $table, ?string $planColumn, string $statusFilter, int $limit, int $offset): array
+    private function fetchOrders(string $table, ?string $planColumn, string $statusFilter, int $limit, int $offset, string $sort = ''): array
     {
         [$where, $params] = $this->orderStatusWhere($statusFilter);
 
@@ -597,7 +598,7 @@ class OrdersModule
              LEFT JOIN {$this->prefix}users u ON o.user_id = u.id
              {$planJoin}
              {$where}
-             ORDER BY " . self::LIST_ORDER . "
+             ORDER BY " . ($sort === '' ? self::LIST_ORDER : ListRegistry::orderSql('orders', $sort)) . "
              LIMIT " . max(1, $limit) . ' OFFSET ' . max(0, $offset),
             $params
         ) ?: [];

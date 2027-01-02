@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Types;
 
 use CMS\Database;
+use CMS\Services\AdminLists\ListRegistry;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
 
@@ -151,10 +152,12 @@ final class ContentEntryRepository
 
     /**
      * @param array{status?:string, search?:string, author?:int} $filter author > 0: nur Einträge dieses Kontos
+     * @param string|null $sort Sortierschlüssel aus ListRegistry (4.5.4); null = zuletzt geänderte zuerst
      * @return array{items: list<array<string, mixed>>, total:int, page:int, pages:int}
      */
-    public function adminList(ContentTypeDefinition $type, array $filter, int $page, int $perPage): array
+    public function adminList(ContentTypeDefinition $type, array $filter, int $page, int $perPage, ?string $sort = null): array
     {
+        $order = $sort === null ? self::ADMIN_ORDER : ListRegistry::orderSql(ListRegistry::CONTENT_ENTRIES, $sort, ($filter['status'] ?? '') === 'trash');
         [$where, $params] = $this->adminWhere($type, $filter);
         $total = (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->table} e WHERE {$where}", $params);
         $pages = max(1, (int) ceil($total / $perPage));
@@ -163,7 +166,7 @@ final class ContentEntryRepository
             "SELECT e.id, e.title, e.title_en, e.slug, e.slug_en, e.status, e.author_id, e.published_at, e.updated_at, e.trashed_at, e.trash_slug,
                     COALESCE(NULLIF(u.display_name, ''), u.username, '') AS author_name
              FROM {$this->table} e LEFT JOIN {$this->prefix}users u ON u.id = e.author_id
-             WHERE {$where} ORDER BY " . self::ADMIN_ORDER . " LIMIT {$perPage} OFFSET " . (($page - 1) * $perPage),
+             WHERE {$where} ORDER BY {$order} LIMIT {$perPage} OFFSET " . (($page - 1) * $perPage),
             $params
         ) ?: [];
 

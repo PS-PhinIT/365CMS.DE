@@ -25,6 +25,9 @@ $invSources = (array) ($invData['seller']['sources'] ?? []);
 $invSellerMissing = (array) ($invData['seller_missing'] ?? []);
 $invNext = (array) ($invData['next_numbers'] ?? []);
 $invQuery = (string) ($invData['query'] ?? '');
+/** @var \CMS\Services\AdminLists\ListState $listState */
+$listState = $invData['list_state'];
+$invExtra = $listState->extraColumns(array_column($invList, 'id'));
 // Audit 4.3.6 (ACCESS-06): Schreibformulare nur mit `invoices.manage` bzw. `manage_settings` (der post_handler prüft selbst).
 $invCanManage = !empty($invData['can_manage']);
 $invCanSettings = !empty($invData['can_settings']);
@@ -72,18 +75,25 @@ $invSenderFields = [
                         <h2 class="card-title">Rechnungen</h2>
                         <div class="card-actions">
                             <form method="get" action="/admin/invoices" class="d-flex gap-2" role="search">
+                                <?= $listState->hiddenFields(['q']) ?>
+
                                 <label class="visually-hidden" for="invSearch">Rechnungsnummer suchen</label>
                                 <input type="search" class="form-control form-control-sm" id="invSearch" name="q" maxlength="40" value="<?= $invE($invQuery) ?>" placeholder="Nummer suchen">
                                 <button type="submit" class="btn btn-sm btn-outline-secondary">Suchen</button>
                             </form>
                         </div>
                     </div>
+                    <?php
+                    $listColumnLabels = ['date' => 'Datum', 'recipient' => 'Empfänger', 'gross' => 'Brutto', 'status' => 'Status'];
+                    $listSortLabels = ['date' => 'Datum', 'number' => 'Nummer', 'gross' => 'Brutto'];
+                    require __DIR__ . '/../partials/list-views.php';
+                    ?>
                     <?php if ($invList === []): ?>
                         <div class="card-body"><p class="text-secondary mb-0"><?= $invQuery !== '' ? 'Keine Rechnung mit dieser Nummer.' : 'Noch keine Rechnungen. Sie entstehen automatisch beim Zahlungseingang oder rechts für eine bezahlte Bestellung.' ?></p></div>
                     <?php else: ?>
                         <div class="table-responsive">
                             <table class="table table-vcenter card-table">
-                                <thead><tr><th scope="col">Nummer</th><th scope="col">Datum</th><th scope="col">Empfänger</th><th scope="col" class="text-end">Brutto</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Aktionen</span></th></tr></thead>
+                                <thead><tr><?= $listState->header('number', 'Nummer') ?><?php foreach ($listColumnLabels as $listColumn => $listColumnLabel): ?><?= $listState->shows($listColumn) ? $listState->header($listColumn, $listColumnLabel, $listColumn === 'gross' ? 'text-end' : '') : '' ?><?php endforeach; ?><?= $listState::extraHeaders($invExtra) ?><th scope="col"><span class="visually-hidden">Aktionen</span></th></tr></thead>
                                 <tbody>
                                     <?php foreach ($invList as $invItem): ?>
                                         <?php $invId = (int) $invItem['id']; $invIsCancellation = $invItem['type'] === InvoiceService::TYPE_CANCELLATION; ?>
@@ -92,9 +102,13 @@ $invSenderFields = [
                                                 <div class="fw-medium"><?= $invE($invItem['invoice_number']) ?></div>
                                                 <div class="small text-secondary"><?= $invItem['order_id'] > 0 ? 'Bestellung #' . (int) $invItem['order_id'] : 'ohne Bestellung' ?> · <?= $invE(InvoiceService::TAX_MODES[$invItem['tax_mode']] ?? $invItem['tax_mode']) ?></div>
                                             </td>
-                                            <td class="text-nowrap"><?= $invE(InvoiceService::formatDate($invItem['issued_at'])) ?></td>
-                                            <td><?= $invE($invItem['customer_name']) ?></td>
-                                            <td class="text-end text-nowrap"><?= $invE($invMoney((float) $invItem['gross_total'], (string) $invItem['currency'])) ?></td>
+                                            <?php if ($listState->shows('date')): ?><td class="text-nowrap"><?= $invE(InvoiceService::formatDate($invItem['issued_at'])) ?></td><?php endif; ?>
+
+                                            <?php if ($listState->shows('recipient')): ?><td><?= $invE($invItem['customer_name']) ?></td><?php endif; ?>
+
+                                            <?php if ($listState->shows('gross')): ?><td class="text-end text-nowrap"><?= $invE($invMoney((float) $invItem['gross_total'], (string) $invItem['currency'])) ?></td><?php endif; ?>
+
+                                            <?php if ($listState->shows('status')): ?>
                                             <td>
                                                 <?php if ($invIsCancellation): ?>
                                                     <span class="badge bg-red-lt text-red">Storno zu <?= $invE($invItem['cancels_number']) ?></span>
@@ -107,6 +121,9 @@ $invSenderFields = [
                                                     <span class="badge bg-yellow-lt text-yellow" title="DSGVO-Löschung: nur noch zur Erfüllung der Aufbewahrungspflicht">Gesperrt</span>
                                                 <?php endif; ?>
                                             </td>
+                                            <?php endif; ?>
+                                            <?= $listState::extraCells($invExtra, $invId) ?>
+
                                             <td class="text-end">
                                                 <div class="d-flex flex-wrap gap-1 justify-content-end">
                                                     <a class="btn btn-sm btn-outline-primary" href="/admin/invoices?download=<?= $invId ?>">PDF</a>
@@ -143,7 +160,8 @@ $invSenderFields = [
                     <?php
                     $listPagination = $invData['pagination'] ?? \CMS\Http\ListPagination::resolve(count($invList), 1, \CMS\Http\ListPagination::PAGE_SIZES[0]);
                     $listPaginationUrl = '/admin/invoices';
-                    $listPaginationQuery = ['q' => $invQuery];
+                    $listPaginationQuery = $listState->paginationQuery();
+                    $listPaginationDefaultSize = $listState->defaultPerPage();
                     $listPaginationSizes = \CMS\Http\ListPagination::PAGE_SIZES;
                     $listPaginationLabel = 'Rechnungen';
                     require __DIR__ . '/../partials/list-pagination.php';

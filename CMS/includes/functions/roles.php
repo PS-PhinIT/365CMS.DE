@@ -186,6 +186,9 @@ function cms_get_default_role_definitions(): array {
                 'uploads.inbox' => true,
                 'uploads.invite' => true,
                 'uploads.settings' => true,
+                // 4.5.4: Listenansichten teilen; Website als Mitglied ansehen (verlangt zusätzlich die Rolle „admin“).
+                'lists.share' => true,
+                'users.view_as' => true,
             ],
         ],
         'editor' => [

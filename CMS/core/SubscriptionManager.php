@@ -43,7 +43,8 @@ class SubscriptionManager
         $this->db = Database::instance();
         // Only create tables when not already verified
         $flagFile = ABSPATH . 'cache/db_schema_subscriptions.flag';
-        if (!file_exists($flagFile)) {
+        // „Als Benutzer ansehen“ (4.5.4) legt nichts an; das holt die nächste normale Anfrage nach.
+        if (!file_exists($flagFile) && !Http\ReadOnlyMode::active()) {
             $this->createTables();
             $cacheDir = ABSPATH . 'cache/';
             if (!is_dir($cacheDir)) {

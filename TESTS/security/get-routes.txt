@@ -116,6 +116,8 @@ self::PATTERN
 UploadPage::PATH
 
 # Dateien hinter /admin/:page
+/admin/accessibility-check
+/admin/accessibility-report
 /admin/admin-ui
 /admin/ai-assist
 /admin/ai-content-creator
@@ -178,6 +180,7 @@ UploadPage::PATH
 /admin/landing-page
 /admin/legal-sites
 /admin/link-suggestions
+/admin/list-views
 /admin/logs
 /admin/logs-channels
 /admin/logs-operational
@@ -270,5 +273,6 @@ UploadPage::PATH
 /admin/upload-page
 /admin/user-settings
 /admin/users
+/admin/view-as-log
 /admin/webhooks
 /admin/webserver

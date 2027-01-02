@@ -193,7 +193,12 @@ $sectionPageConfig = [
         && Auth::instance()->hasCapability(CMS_ADMIN_ORDERS_CAPABILITY)
         && CoreModuleService::getInstance()->isAdminPageEnabled('orders'),
     'request_context_resolver' => static function (OrdersModule $module): array {
-        $statusFilter = cms_admin_orders_normalize_status_filter((string) ($_GET['status'] ?? ''));
+        // Ältere Bezeichnungen in der Adresse (confirmed, completed) gelten als „bezahlt“.
+        if (is_string($_GET['status'] ?? null)) {
+            $_GET['status'] = cms_admin_orders_normalize_status_filter($_GET['status']);
+        }
+        $listState = \CMS\Services\AdminLists\ListStateResolver::fromRequest('orders');
+        $statusFilter = $listState->filter('status');
 
         return [
             'section' => $statusFilter,
@@ -201,9 +206,10 @@ $sectionPageConfig = [
             'data' => $module->getData(
                 $statusFilter,
                 \CMS\Http\ListPagination::page($_GET['page'] ?? 1),
-                \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null),
-                \CMS\Http\ListPagination::page($_GET['assignments_page'] ?? 1)
-            )->toArray(),
+                $listState->perPage,
+                \CMS\Http\ListPagination::page($_GET['assignments_page'] ?? 1),
+                $listState->sort
+            )->toArray() + ['list_state' => $listState],
         ];
     },
     'redirect_path_resolver' => static function (OrdersModule $module, string $section): string {

@@ -1149,6 +1149,9 @@ class Security
      */
     public static function recordDbRateLimitAttempt(string $ip, string $action, string $username = ''): void
     {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return;
+        }
         if (!filter_var($ip, FILTER_VALIDATE_IP)) {
             return;
         }

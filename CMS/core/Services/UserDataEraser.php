@@ -75,14 +75,19 @@ final class UserDataEraser
         // 4.5.2: Einsendungen der Person selbst samt Dateien löscht FeatureHooks\PublicUploadHooks.
         'upload_invitations' => 'created_by',
         'upload_submissions' => 'handled_by',
+        // 4.5.4: Ausgeblendete Funde bleiben ausgeblendet. Listenansichten und Protokoll der fremden Ansicht: eraseViews().
+        'accessibility_findings' => 'ignored_by',
     ];
 
     /**
      * 4.5.1: Tabellen der Zusammenarbeit, die auch der Tageslauf bereinigt (eraseRemovedAccounts()); Erwähnungen werden gelöscht. Seit 4.5.3
-     * auch Bilder der Downloads, Verbindungen zu GitHub und ihre Berichte.
+     * auch Bilder der Downloads, Verbindungen zu GitHub und ihre Berichte, seit 4.5.4 ausgeblendete Funde zur Barrierefreiheit.
      */
     private const COLLABORATION_TABLES = ['content_drafts', 'content_notes', 'content_note_mentions', 'content_approval_runs', 'content_approvals', 'content_releases',
-        'downloads_images', 'downloads_sources', 'downloads_source_runs'];
+        'downloads_images', 'downloads_sources', 'downloads_source_runs', 'accessibility_findings'];
+
+    /** 4.5.4: Tabellen mit Kontobezug, bei denen ein geleertes Feld nicht genügt (eraseViews()); auch sie bereinigt der Tageslauf. */
+    private const VIEW_TABLES = ['admin_list_views' => ['user_id'], 'view_as_sessions' => ['admin_id', 'target_id']];
 
     /** Tabellen mit der Liste der Bearbeiter in `editors_json`. */
     private const EDITOR_TABLES = ['content_drafts', 'content_approval_runs'];
@@ -246,7 +251,7 @@ final class UserDataEraser
     }
 
     /**
-     * Tageslauf (4.5.1): Nummern gelöschter Konten in den Tabellen aus COLLABORATION_TABLES, falls das Löschen abgebrochen ist.
+     * Tageslauf (4.5.1): Nummern gelöschter Konten in den Tabellen aus COLLABORATION_TABLES und VIEW_TABLES, falls das Löschen abgebrochen ist.
      *
      * @param (\Closure(array{id: int, title: string, scheduled_at: string, created_by: int}): mixed)|null $announceRelease
      * @return list<int> bereinigte Kontonummern
@@ -257,8 +262,8 @@ final class UserDataEraser
             return [];
         }
         $ids = [];
-        foreach (self::COLLABORATION_TABLES as $table) {
-            $columns = $table === 'content_note_mentions' ? ['user_id'] : (array) (self::NULLIFY[$table] ?? []);
+        foreach ([...self::COLLABORATION_TABLES, ...array_keys(self::VIEW_TABLES)] as $table) {
+            $columns = $table === 'content_note_mentions' ? ['user_id'] : (array) (self::VIEW_TABLES[$table] ?? self::NULLIFY[$table] ?? []);
             foreach ($columns as $column) {
                 try {
                     $rows = $pdo->query("SELECT DISTINCT t.{$column} FROM {$prefix}{$table} t WHERE t.{$column} > 0 AND NOT EXISTS (SELECT 1 FROM {$prefix}users u WHERE u.id = t.{$column})");
@@ -297,7 +302,7 @@ final class UserDataEraser
     }
 
     /**
-     * Kontobezug in den Tabellen aus COLLABORATION_TABLES entfernen.
+     * Kontobezug in den Tabellen aus COLLABORATION_TABLES und VIEW_TABLES entfernen.
      *
      * @return array<string, int> Tabelle => gelöschte Zeilen bzw. geleerte Felder
      */
@@ -312,6 +317,46 @@ final class UserDataEraser
         }
         foreach (self::EDITOR_TABLES as $table) {
             self::eraseEditor($pdo, $prefix, $table, $userId);
+        }
+
+        return $erased + self::eraseViews($pdo, $prefix, $userId);
+    }
+
+    /**
+     * 4.5.4: Eigene Listenansichten löschen, geteilte ohne Konto behalten. Im Protokoll der fremden Ansicht entfallen beim angesehenen Konto
+     * Bezug und Grund, beim Admin Bezug und Name. Jede Tabelle hat ihren eigenen Schritt; was scheitert, holt der Tageslauf nach.
+     *
+     * @param int|null $userId null: alle Konten, die es nicht mehr gibt (nach dem Einspielen einer älteren Sicherung)
+     * @return array<string, int> Tabelle => gelöschte und geänderte Zeilen; fehlende Tabellen fehlen
+     */
+    public static function eraseViews(\PDO $pdo, string $prefix, ?int $userId): array
+    {
+        if (($userId !== null && $userId <= 0) || preg_match('/^[A-Za-z0-9_]*$/', $prefix) !== 1) {
+            return [];
+        }
+        $account = static fn (string $table, string $column): string => $userId !== null
+            ? "{$column} = {$userId}"
+            : "{$column} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM {$prefix}users u WHERE u.id = {$prefix}{$table}.{$column})";
+        $name = $pdo->quote(self::COMMENT_AUTHOR_PLACEHOLDER);
+        $steps = [
+            'admin_list_views' => [
+                "DELETE FROM {$prefix}admin_list_views WHERE is_shared = 0 AND " . $account('admin_list_views', 'user_id'),
+                "UPDATE {$prefix}admin_list_views SET user_id = NULL WHERE is_shared = 1 AND " . $account('admin_list_views', 'user_id'),
+            ],
+            'view_as_sessions' => [
+                "UPDATE {$prefix}view_as_sessions SET target_id = NULL, reason = '' WHERE " . $account('view_as_sessions', 'target_id'),
+                "UPDATE {$prefix}view_as_sessions SET admin_id = NULL, admin_name = {$name} WHERE " . $account('view_as_sessions', 'admin_id'),
+            ],
+        ];
+        $erased = [];
+        foreach ($steps as $table => $statements) {
+            foreach ($statements as $sql) {
+                try {
+                    $erased[$table] = ($erased[$table] ?? 0) + (int) $pdo->exec($sql);
+                } catch (\PDOException) {
+                    // Tabelle fehlt (Datenbank-Update steht aus) oder ist gerade gesperrt.
+                }
+            }
         }
 
         return $erased;

@@ -14,6 +14,7 @@ This folder documents the admin area **Users & Groups** (*Benutzer & Gruppen*): 
 | Gruppen | `/admin/groups` | [GROUPS.md](GROUPS.md) |
 | Rollen & Rechte | `/admin/roles` | [RBAC.md](RBAC.md) |
 | Einstellungen | `/admin/user-settings` | [AUTH-SETTINGS.md](AUTH-SETTINGS.md) |
+| Als Benutzer ansehen (seit 4.5.4, ab Werk aus) | `/admin/users`, Protokoll unter `/admin/view-as-log` | [VIEW-AS.md](VIEW-AS.md) |
 
 ### Zusammenhänge
 

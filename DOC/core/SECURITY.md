@@ -87,6 +87,20 @@ trusted-types cms365 default sanitize-html dompurify; require-trusted-types-for 
 
 Rollen- und Rechtemodell: [../admin/users-groups/RBAC.md](../admin/users-groups/RBAC.md).
 
+### 5a. Als Benutzer ansehen (seit 4.5.4)
+
+Ein Admin sieht die Website 15 Minuten lang wie ein Mitglied (`Services\ViewAs\ViewAsService`, Einstellung `view_as_enabled`, ab Werk aus). Er braucht die Rolle `admin`, `users.view_as`, einen Grund und sein Passwort oder eine frische Anmeldung über Microsoft.
+
+- **Konto nur je Anfrage:** In der Sitzung des Admins steht ein Vermerk, sonst nichts. Jede Anfrage prüft ihn neu, schließt die Sitzung und tauscht das Konto im Speicher (`Http\MemorySessionHandler`, `Auth::assumeForViewing()`). Das Mitglied bekommt keine Sitzung und kein Cookie. Nach dem Ende hat der Admin eine neue Sitzungsnummer.
+- **Wen:** nur aktive Konten, deren Rechte alle in `ViewAsPolicy::CAPABILITIES` stehen. Ein unbekanntes oder später vergebenes Recht schließt das Konto aus und beendet eine laufende Ansicht. Wer ein Forum moderiert, lässt sich nicht ansehen.
+- **Welche Wege:** nur GET und HEAD auf einer Positivliste (`ViewAsPolicy`). Alles andere ist gesperrt, auch neue Routen. Private Dateien unter `member/` und `import/` bleiben zu, auch die des angesehenen Kontos.
+- **Schreibsperre in vier Schichten:** die Anfrage selbst, Fachcode über `Http\ReadOnlyMode`, die Datenbankklasse samt Verbindung (`Db\ReadOnlyException`) und der Datenbankserver (`SET SESSION TRANSACTION READ ONLY`). Jede hält allein. Zähler, Caches, Protokolldateien, Mails und Abrufe nach außen ruhen; nur Fehler stehen weiter in der Protokolldatei.
+- **Protokoll vor der Ausgabe:** `view_as_sessions` und `view_as_requests` nennen Admin, Konto, Grund und jeden Aufruf, auch gesperrte, ohne Abfragezeichenkette und ohne Token. Lässt sich der Aufruf nicht eintragen, antwortet die Website mit 503. Löschfrist 180 Tage, mindestens 90; das Mitglied findet die Ansichten in seiner Selbstauskunft.
+- **Balken:** `ViewAsBar` setzt ihn über die Ausgabe direkt hinter `<body>`, auch in fremden Themes, und hält die Seite aus jedem Zwischenspeicher heraus. Bedienung und Datenschutz: [VIEW-AS.md](../admin/users-groups/VIEW-AS.md).
+- **Nach dem Ablauf** geht ein GET mit dem eigenen Konto weiter; ein altes Formular bekommt 403 und löst nichts aus.
+
+Die Sperre schützt vor Versehen und vor Code, der beim Anzeigen nebenbei schreibt. Plugins laufen mit allen Rechten von PHP: Eine eigene Datenbankverbindung oder eigene Dateien eines Plugins hält sie nicht auf.
+
 ### 6. CSRF
 
 - `Security::generateToken($aktion)` erzeugt 64 Hex-Zeichen; je Aktion werden bis zu **20** Tokens für **1 Stunde** in der Session gehalten (mehrere Tabs möglich).

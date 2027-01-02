@@ -113,7 +113,7 @@ $statusBadge = ['ok' => 'bg-success', 'warning' => 'bg-warning', 'critical' => '
         <div class="card-title-wrap">
             <p class="card-eyebrow">Datenschutz</p>
             <h2 class="card-title">Aufbewahrung der Protokolle</h2>
-            <div class="card-title-meta">Aktivitäts- und Audit-Protokoll enthalten IP-Adressen und Nutzerbezug. Standard: keine automatische Löschung (Nachweispflicht). Die Frist gehört ins Verarbeitungsverzeichnis.</div>
+            <div class="card-title-meta">Aktivitäts- und Audit-Protokoll enthalten IP-Adressen und Nutzerbezug. Standard: keine automatische Löschung (Nachweispflicht). Das Protokoll „Als Benutzer ansehen“ wird ab Werk nach 180 Tagen gelöscht. Die Frist gehört ins Verarbeitungsverzeichnis.</div>
         </div>
     </div>
     <div class="card-body">
@@ -127,6 +127,10 @@ $statusBadge = ['ok' => 'bg-success', 'warning' => 'bg-warning', 'critical' => '
             <div class="col-md-4">
                 <label class="form-label" for="retention-audit-log">Audit-Protokoll (Tage)</label>
                 <input type="number" class="form-control" id="retention-audit-log" name="audit_log_days" min="0" max="3650" step="1" value="<?php echo (int)($logRetention['audit_log'] ?? 0); ?>">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="retention-view-as">„Als Benutzer ansehen“ (Tage)</label>
+                <input type="number" class="form-control" id="retention-view-as" name="view_as_days" min="0" max="3650" step="1" value="<?php echo (int)($logRetention['view_as_sessions'] ?? 180); ?>">
             </div>
             <div class="col-md-4">
                 <button type="submit" class="btn btn-outline-primary">Fristen speichern</button>

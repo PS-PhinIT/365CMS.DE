@@ -192,6 +192,9 @@ final class FeatureUsageService
         ?int $userId = null,
         array $context = []
     ): bool {
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return false;
+        }
         if (!$this->tableReady) {
             return false;
         }

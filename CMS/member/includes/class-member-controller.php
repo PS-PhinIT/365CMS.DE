@@ -242,7 +242,12 @@ final class MemberController
      */
     public function getHomePath(): string
     {
-        return !empty($this->getSettings()['dashboard_enabled']) ? '/member/dashboard' : '/member/profile';
+        if (!empty($this->getSettings()['dashboard_enabled'])) {
+            return '/member/dashboard';
+        }
+
+        // „Als Benutzer ansehen“ (4.5.4): Das Profil ist dort gesperrt.
+        return \CMS\Http\ReadOnlyMode::active() ? '/member/favorites' : '/member/profile';
     }
 
     /**
@@ -793,9 +798,14 @@ final class MemberController
             return $aPos <=> $bPos;
         });
 
+        $registered = $widgets;
         $widgets = Hooks::applyFilters('member_dashboard_widgets', $widgets, $this->getCurrentUser(), $settings);
         if (!is_array($widgets)) {
             return [];
+        }
+        // „Als Benutzer ansehen“ (4.5.4): Kacheln aus dem Filter nur mit `view_as_safe`; die der Registry sind schon geprüft.
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            $widgets = array_filter($widgets, static fn (mixed $widget): bool => is_array($widget) && (($widget['view_as_safe'] ?? false) === true || in_array($widget, $registered, true)));
         }
 
         $normalizedWidgets = [];
@@ -1109,6 +1119,9 @@ final class MemberController
 
         if (is_dir($userRoot)) {
             return true;
+        }
+        if (\CMS\Http\ReadOnlyMode::active()) {
+            return false;
         }
 
         if (!mkdir($userRoot, 0755, true) && !is_dir($userRoot)) {

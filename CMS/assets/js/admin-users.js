@@ -134,19 +134,16 @@
 
         function submitFilters() {
             var baseUrl = roleSelect.getAttribute('data-users-base-url') || statusSelect.getAttribute('data-users-base-url') || searchForm.getAttribute('data-users-base-url') || '';
-            var searchInput = searchForm.querySelector('.js-users-search-input');
-            var searchValue = searchInput ? searchInput.value.trim() : '';
             var query = new URLSearchParams();
+            var formData = new FormData(searchForm);
 
-            if (roleSelect.value !== '') {
-                query.set('role', roleSelect.value);
-            }
-            if (statusSelect.value !== '') {
-                query.set('status', statusSelect.value);
-            }
-            if (searchValue !== '') {
-                query.set('q', searchValue);
-            }
+            // Neben einer Ansicht (view) heißt ein leerer Wert „ohne diesen Filter“.
+            formData.forEach(function (value, name) {
+                value = String(value).trim();
+                if (value !== '' || formData.has('view')) {
+                    query.set(name, value);
+                }
+            });
 
             window.location.href = baseUrl + (query.toString() !== '' ? '?' + query.toString() : '');
         }

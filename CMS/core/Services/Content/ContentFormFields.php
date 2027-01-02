@@ -36,7 +36,7 @@ final class ContentFormFields
     public const CONTROL = [
         'csrf_token', '_action', 'action', 'id', 'editor_locale', 'content_original', 'content_en_original', 'content_untouched', 'content_en_untouched', 'status', 'publish_intent', 'publish_date', 'publish_time',
         'treat_update_as_new', 'planned_date', 'planned_time', 'review_done', 'workflow_comment', CustomFieldService::FIELD_TEMPLATE, EditLockService::FIELD_VERSION, EditLockService::FIELD_SESSION, EditLockService::FIELD_CONFIRM,
-        ...DraftEditor::FORM_FIELDS,
+        ...DraftEditor::FORM_FIELDS, 'accessibility_token',
     ];
 
     /** @return array{string, string} Tag und Uhrzeit für Datumsfelder, leer ohne Zeitpunkt */

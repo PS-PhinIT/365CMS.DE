@@ -202,6 +202,10 @@ class Router
      */
     private function enforceAccountGates(string $routingUri, string $method): bool
     {
+        // „Als Benutzer ansehen“ (4.5.4): Die Weiche schickt das angesehene Konto sonst auf gesperrte Seiten.
+        if (Http\ReadOnlyMode::active()) {
+            return false;
+        }
         $auth = Auth::instance();
         $user = $auth->currentUser();
         if ($user === null || $auth->isBearerAuthenticated()) {
@@ -404,7 +408,7 @@ class Router
         // `/cms-community-unsubscribe/`: Abmeldelink der Community-Mails, geschützt über das HMAC-Token; One-Click (RFC 8058) ohne Sitzung.
         // `/preview/live`: Live-Vorschau im Editor (V44-03); prüft Anmeldung, Recht und das Token des Editors selbst.
         $csrfBypassPrefixes = ['/contact/', '/newsletter/', '/cms-community-unsubscribe/', '/payments/webhook/'];
-        $csrfBypassExact = ['/login', '/register', '/forgot-password', '/cms-login', '/cms-register', '/cms-password-forgot', '/cms-verify-email', '/cms-confirm-email-change', '/logout', '/contact', '/kontakt', '/comments/post', '/mfa-challenge', '/mfa-setup', '/mfa-disable', Services\Content\LivePreviewService::ROUTE];
+        $csrfBypassExact = ['/login', '/register', '/forgot-password', '/cms-login', '/cms-register', '/cms-password-forgot', '/cms-verify-email', '/cms-confirm-email-change', '/logout', '/contact', '/kontakt', '/comments/post', '/mfa-challenge', '/mfa-setup', '/mfa-disable', Services\Content\LivePreviewService::ROUTE, '/view-as/end'];
         $isProtectedMethod = in_array($method, ['POST', 'PUT', 'DELETE', 'PATCH'], true);
 
         if ($isProtectedMethod
@@ -456,6 +460,7 @@ class Router
 
         if (isset($this->routes[$routeMethod][$routingUri]) && !$this->routeYields((string) $routeMethod, $routingUri)) {
             Debug::checkpoint('router.route.exact_match', ['method' => $routeMethod, 'uri' => $routingUri]);
+            $this->guardViewing($routingUri, $this->routes[$routeMethod][$routingUri], $routingUri);
             call_user_func($this->routes[$routeMethod][$routingUri]);
             return;
         }
@@ -465,6 +470,7 @@ class Router
             $params = isset($this->yielding[$routeMethod][$pattern]) ? false : $this->matchRoute($pattern, $routingUri);
             if ($params !== false) {
                 Debug::checkpoint('router.route.pattern_match', ['method' => $routeMethod, 'pattern' => $pattern, 'uri' => $routingUri]);
+                $this->guardViewing((string) $pattern, $callback, $routingUri);
                 call_user_func_array($callback, $params);
                 return;
             }
@@ -480,6 +486,7 @@ class Router
             return;
         }
 
+        $this->guardViewing(null, null, $routingUri);
         $landingAliasPath = $this->resolveLandingAliasPath();
         if ($landingAliasPath !== '' && $routingUri === $landingAliasPath) {
             Debug::checkpoint('router.route.landing_alias', ['uri' => $routingUri, 'alias' => $landingAliasPath]);
@@ -495,6 +502,19 @@ class Router
 
         Debug::checkpoint('router.route.dynamic_lookup', ['uri' => $routingUri]);
         $this->dispatchDynamicPage($routingUri, $uri);
+    }
+
+    /** „Als Benutzer ansehen“ (4.5.4): Nur bekannte und von Plugins gemeldete Wege sind offen ({@see Services\ViewAs\ViewAsPolicy}). */
+    private function guardViewing(?string $pattern, mixed $callback, string $routingUri): void
+    {
+        if (!Http\ReadOnlyMode::active()) {
+            return;
+        }
+        if (!($pattern === null
+            ? Services\ViewAs\ViewAsPolicy::allowsPage($this->requestMethod, $routingUri)
+            : Services\ViewAs\ViewAsPolicy::allowsRoute($this->requestMethod, $pattern, $callback, $routingUri))) {
+            Services\ViewAs\ViewAsService::block();
+        }
     }
 
     /**
@@ -1099,7 +1119,7 @@ class Router
     {
         $cache = CacheManager::instance();
 
-        if (!in_array($method, ['GET', 'HEAD'], true)) {
+        if (!in_array($method, ['GET', 'HEAD'], true) || Http\ReadOnlyMode::active()) {
             $cache->sendResponseHeaders('private');
             return;
         }

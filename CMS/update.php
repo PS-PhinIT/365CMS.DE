@@ -169,6 +169,11 @@ header('Pragma: no-cache');
 header('X-Robots-Tag: noindex, nofollow');
 
 $auth = Auth::instance();
+// „Als Benutzer ansehen“ (4.5.4): Diese Datei läuft ohne Bootstrap und Router. Eine laufende Ansicht sperrt sie hier und protokolliert den Aufruf.
+if (isset($_SESSION['view_as'])) {
+    require_once ABSPATH . 'includes/functions.php';
+    \CMS\Services\ViewAs\ViewAsService::handleRequest();
+}
 // SEC-410-08: Direkt ausgeliefert, also ohne Router – MFA-Zwang und Passwort-Ablauf hier selbst prüfen.
 \CMS\Services\Security\MfaEnforcementService::enforceOnEntryPoint('/update.php');
 if (!$auth->isAdmin() || !$auth->hasCapability('manage_settings')) {

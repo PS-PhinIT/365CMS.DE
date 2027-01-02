@@ -76,6 +76,8 @@ class Database implements DatabaseInterface
     private string $sessionOffset = '';
     /** Wert, den connect()/syncSessionTimeZone() für `time_zone` gesetzt hat ('' = keiner). */
     private string $appliedTimeZone = '';
+    /** Die Anfrage darf nur lesen (4.5.4, Http\ReadOnlyMode); gilt auch für jede neue Verbindung. */
+    private bool $readOnly = false;
     /** Abweichung von NOW() gegenüber der PHP-Ortszeit in Minuten (0 = exakt; nur bei Zonen außerhalb des Serverbereichs). */
     private int $sessionTimeZoneDeviation = 0;
     
@@ -189,6 +191,9 @@ class Database implements DatabaseInterface
             $this->sessionOffset = '';
             $this->appliedTimeZone = '';
             $this->syncSessionTimeZone();
+            if ($this->readOnly) {
+                $pdo->enterReadOnly();
+            }
             
         } catch (PDOException $e) {
             error_log('Database connection failed: ' . $this->sanitizeDiagnosticText($e->getMessage()));
@@ -197,6 +202,36 @@ class Database implements DatabaseInterface
         }
     }
     
+    /**
+     * 4.5.4 („Als Benutzer ansehen“): Ab jetzt nur noch lesen, bis zum Ende der Anfrage. Diese Klasse und die Verbindung lehnen andere
+     * Anweisungen ab, und der Server öffnet jede Transaktion nur lesend. Nach einem Neuaufbau gilt alles wieder.
+     *
+     * @throws \PDOException wenn der Server die Nur-Lese-Sitzung ablehnt
+     */
+    public function enterReadOnlyMode(): void
+    {
+        $this->ensureConnection();
+        if ($this->pdo instanceof Db\SchemaTrackingPdo) {
+            $this->pdo->enterReadOnly();
+        } elseif ($this->pdo !== null) {
+            $this->pdo->exec(Db\SchemaTrackingPdo::READ_ONLY_SESSION);
+        }
+        $this->readOnly = true;
+    }
+
+    public function isReadOnly(): bool
+    {
+        return $this->readOnly;
+    }
+
+    /** @throws Db\ReadOnlyException */
+    private function assertReadable(string $sql): void
+    {
+        if ($this->readOnly && !Http\ReadOnlyMode::allows($sql)) {
+            throw new Db\ReadOnlyException('In dieser Anfrage gesperrt: ' . (self::statementKeyword($sql) ?: 'unbekannte Anweisung'));
+        }
+    }
+
     /**
      * Audit 4.2.0 (AP-10, INFO-4 und INFO-5): Sitzungszone = aktueller PHP-Versatz. Läuft ein Prozess (Cron, Warteschlange) über
      * eine Zeitumstellung, ändert sich `date('P')`; die Zone wird dann vor der nächsten Anweisung neu gesetzt, sonst rechnete
@@ -356,6 +391,7 @@ class Database implements DatabaseInterface
             throw new \RuntimeException('Database connection is not available. PDO is null.');
         }
         
+        $this->assertReadable($sql);
         $this->noteWrite($sql);
         if (str_contains($sql, '_en')) {
             $this->watchLocaleColumns($sql);
@@ -395,6 +431,7 @@ class Database implements DatabaseInterface
             throw new \RuntimeException('Database connection is not available. PDO is null.');
         }
 
+        $this->assertReadable($sql);
         $this->noteWrite($sql);
         if (str_contains($sql, '_en')) {
             $this->watchLocaleColumns($sql);
@@ -598,6 +635,9 @@ class Database implements DatabaseInterface
      */
     public function insert(string $table, array $data): int|bool
     {
+        if ($this->readOnly) {
+            return $this->refuseWrite();
+        }
         $startedAt = microtime(true);
         $this->last_error = '';
         $sql = '';
@@ -633,6 +673,9 @@ class Database implements DatabaseInterface
      */
     public function update(string $table, array $data, array $where): bool
     {
+        if ($this->readOnly) {
+            return $this->refuseWrite();
+        }
         $startedAt = microtime(true);
         $this->last_error = '';
         $sql = '';
@@ -670,6 +713,15 @@ class Database implements DatabaseInterface
         }
     }
 
+    /** Schreibhelfer in einer Anfrage, die nur lesen darf: false wie bei einem Fehler, ohne Anweisung und ohne Eintrag im Protokoll. */
+    private function refuseWrite(): false
+    {
+        $this->last_error = 'Diese Anfrage darf nur lesen.';
+        $this->lastStatement = null;
+
+        return false;
+    }
+
     /** Merkt und protokolliert einen Ausführungsfehler von insert()/update() (ohne Parameterwerte). */
     private function recordWriteFailure(string $operation, string $table, string $message, string $sql): false
     {
@@ -687,6 +739,9 @@ class Database implements DatabaseInterface
      */
     public function delete(string $table, array $where): bool
     {
+        if ($this->readOnly) {
+            return $this->refuseWrite();
+        }
         $startedAt = microtime(true);
         $table = $this->prefix . $table;
         $whereClauses = [];
@@ -966,7 +1021,7 @@ class Database implements DatabaseInterface
      */
     private function persistentSchemaRemember(string $key, bool $exists, float $queriedAt): void
     {
-        if (!$this->persistentSchemaCacheEnabled()) {
+        if ($this->readOnly || !$this->persistentSchemaCacheEnabled()) {
             return;
         }
         $file = $this->persistentSchemaCacheFile();
@@ -1010,6 +1065,9 @@ class Database implements DatabaseInterface
      */
     private function forgetPersistentSchemaCache(array $tables = []): void
     {
+        if ($this->readOnly) {
+            return;
+        }
         $this->persistentSchemaCache = null;
         $file = $this->persistentSchemaCacheFile();
         if ($file === '') {
@@ -1111,6 +1169,9 @@ class Database implements DatabaseInterface
      */
     public function runSchemaOnce(string $key, string $sourceFile, callable $callback, string $variant = ''): void
     {
+        if ($this->readOnly) {
+            return;
+        }
         $key = preg_replace('/[^a-z0-9_]/', '', strtolower($key)) ?? '';
         if ($key === '' || !defined('ABSPATH')) {
             $callback();
@@ -1154,6 +1215,9 @@ class Database implements DatabaseInterface
      */
     public function forgetSchemaOnce(string $key): void
     {
+        if ($this->readOnly) {
+            return;
+        }
         $key = preg_replace('/[^a-z0-9_]/', '', strtolower($key)) ?? '';
         if ($key === '' || !defined('ABSPATH')) {
             return;

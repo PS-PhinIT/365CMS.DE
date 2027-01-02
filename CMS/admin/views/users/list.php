@@ -20,6 +20,13 @@ $total   = $data['total'] ?? 0;
 $curPage = $data['page'] ?? 1;
 $pages   = $data['pages'] ?? 1;
 $usersAdminPath = '/admin/users';
+/** @var \CMS\Services\AdminLists\ListState $listState */
+$listState = $data['listState'];
+$extraColumns = $listState->extraColumns(array_column($users, 'id'));
+// 4.5.4 „Als Benutzer ansehen“: nur mit eingeschalteter Funktion; ausgeschaltet kostet das keine Abfrage.
+$viewAsOffered = \CMS\Services\ViewAs\ViewAsService::mayStart() && \CMS\Services\ViewAs\ViewAsService::isAvailable();
+$viewAsSelf = (int) (\CMS\Auth::getCurrentUser()->id ?? 0);
+$viewAsRoles = [];
 
 $roleColors = [
     'admin' => 'red',
@@ -124,7 +131,7 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
                 <div class="content-listing-toolbar__label">Filter &amp; Suche</div>
                 <div class="content-listing-filters">
                     <div class="content-listing-filters__group">
-                        <select class="form-select form-select-sm js-users-filter-role" aria-label="Nach Rolle filtern" data-users-base-url="<?php echo htmlspecialchars($usersAdminPath, ENT_QUOTES); ?>">
+                        <select class="form-select form-select-sm js-users-filter-role" name="role" form="usersFilterForm" aria-label="Nach Rolle filtern" data-users-base-url="<?php echo htmlspecialchars($usersAdminPath, ENT_QUOTES); ?>">
                             <option value="">Alle Rollen</option>
                             <?php foreach ($availableRoles as $role => $label): ?>
                                 <option value="<?php echo htmlspecialchars((string)$role); ?>" <?php if (($filter['role'] ?? '') === $role) echo 'selected'; ?>><?php echo htmlspecialchars((string)$label); ?></option>
@@ -132,7 +139,7 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
                         </select>
                     </div>
                     <div class="content-listing-filters__group">
-                        <select class="form-select form-select-sm js-users-filter-status" aria-label="Nach Status filtern" data-users-base-url="<?php echo htmlspecialchars($usersAdminPath, ENT_QUOTES); ?>">
+                        <select class="form-select form-select-sm js-users-filter-status" name="status" form="usersFilterForm" aria-label="Nach Status filtern" data-users-base-url="<?php echo htmlspecialchars($usersAdminPath, ENT_QUOTES); ?>">
                             <option value="">Alle Status</option>
                             <?php foreach ($availableStatuses as $status => $label): ?>
                                 <option value="<?php echo htmlspecialchars((string)$status); ?>" <?php if (($filter['status'] ?? '') === $status) echo 'selected'; ?>><?php echo htmlspecialchars((string)$label); ?></option>
@@ -140,9 +147,9 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
                         </select>
                     </div>
                     <div class="content-listing-filters__search">
-                        <form method="get" action="<?php echo htmlspecialchars($usersAdminPath); ?>" class="d-flex gap-2 js-users-search-form" data-users-base-url="<?php echo htmlspecialchars($usersAdminPath, ENT_QUOTES); ?>">
-                            <input type="hidden" name="role" value="<?php echo htmlspecialchars($filter['role']); ?>">
-                            <input type="hidden" name="status" value="<?php echo htmlspecialchars($filter['status']); ?>">
+                        <form method="get" id="usersFilterForm" action="<?php echo htmlspecialchars($usersAdminPath); ?>" class="d-flex gap-2 js-users-search-form" data-users-base-url="<?php echo htmlspecialchars($usersAdminPath, ENT_QUOTES); ?>">
+                            <?= $listState->hiddenFields(['role', 'status', 'q']) ?>
+
                             <input type="text" class="form-control form-control-sm js-users-search-input" name="q" aria-label="Benutzer suchen" value="<?php echo htmlspecialchars($filter['search']); ?>" placeholder="Suchen…">
                             <button type="submit" class="btn btn-sm btn-outline-secondary">Suchen</button>
                         </form>
@@ -171,6 +178,12 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
                 </form>
             </div>
 
+            <?php
+            $listColumnLabels = ['email' => 'E-Mail', 'role' => 'Rolle', 'groups' => 'Gruppen', 'support' => 'Support-Kontext', 'status' => 'Status', 'registered' => 'Registriert'];
+            $listSortLabels = ['registered' => 'Registriert', 'name' => 'Benutzer', 'email' => 'E-Mail', 'role' => 'Rolle', 'status' => 'Status'];
+            require __DIR__ . '/../partials/list-views.php';
+            ?>
+
             <div class="table-responsive" id="usersListRoot">
                 <table class="table table-vcenter card-table content-listing-table">
                     <thead>
@@ -180,20 +193,21 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
                                     <input type="checkbox" class="form-check-input bulk-select-all" aria-label="Alle sichtbaren Benutzer auswählen">
                                 </label>
                             </th>
-                            <th>Benutzer</th>
-                            <th>E-Mail</th>
-                            <th>Rolle</th>
-                            <th>Gruppen</th>
-                            <th>Support-Kontext</th>
-                            <th>Status</th>
-                            <th>Registriert</th>
+                            <?= $listState->header('name', 'Benutzer') ?>
+
+                            <?php foreach ($listColumnLabels as $listColumn => $listColumnLabel): ?>
+                                <?= $listState->shows($listColumn) ? $listState->header($listColumn, $listColumnLabel) : '' ?>
+
+                            <?php endforeach; ?>
+                            <?= $listState::extraHeaders($extraColumns) ?>
+
                             <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>
                     <?php if (empty($users)): ?>
                         <?php
-                        $emptyStateColspan = 9;
+                        $emptyStateColspan = 3 + count(array_filter($listState->list->columns, $listState->shows(...))) + count($extraColumns);
                         $emptyStateMessage = 'Keine Benutzer gefunden.';
                         $emptyStateSubtitle = 'Prüfen Sie Filter oder Suche – die serverseitige Liste liefert aktuell keine Einträge.';
                         $emptyStateIcon = 'users';
@@ -258,13 +272,20 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
                                         </div>
                                     </div>
                                 </td>
+                                <?php if ($listState->shows('email')): ?>
                                 <td><?php echo htmlspecialchars($email !== '' ? $email : '–'); ?></td>
+                                <?php endif; ?>
+                                <?php if ($listState->shows('role')): ?>
                                 <td><span class="badge bg-azure-lt"><?php echo htmlspecialchars($roleLabel); ?></span></td>
+                                <?php endif; ?>
+                                <?php if ($listState->shows('groups')): ?>
                                 <td>
                                     <span class="badge <?php echo $groupCount > 0 ? 'bg-blue-lt text-blue' : 'bg-secondary-lt text-secondary'; ?>">
                                         <?php echo $groupCount > 0 ? (int)$groupCount . ' Gruppen' : 'Keine'; ?>
                                     </span>
                                 </td>
+                                <?php endif; ?>
+                                <?php if ($listState->shows('support')): ?>
                                 <td>
                                     <div class="d-flex flex-column gap-1 small">
                                         <div class="d-flex flex-wrap gap-1 align-items-center">
@@ -295,11 +316,21 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
                                         </div>
                                     </div>
                                 </td>
+                                <?php endif; ?>
+                                <?php if ($listState->shows('status')): ?>
                                 <td><span class="badge <?php echo htmlspecialchars($statusClass); ?>"><?php echo htmlspecialchars($statusLabel); ?></span></td>
+                                <?php endif; ?>
+                                <?php if ($listState->shows('registered')): ?>
                                 <td class="text-secondary"><?php echo $formatGermanDate($createdAt); ?></td>
+                                <?php endif; ?>
+                                <?= $listState::extraCells($extraColumns, $userId) ?>
+
                                 <td>
                                     <div class="d-flex gap-2 justify-content-end">
                                         <a href="<?php echo htmlspecialchars($usersAdminPath); ?>?action=edit&amp;id=<?php echo $userId; ?>" class="btn btn-sm btn-outline-primary">Bearbeiten</a>
+                                        <?php if ($viewAsOffered && $status === 'active' && $userId !== $viewAsSelf && ($viewAsRoles[$role] ??= \CMS\Services\ViewAs\ViewAsPolicy::isViewableRole($role))): ?>
+                                            <a href="<?= htmlspecialchars($usersAdminPath) ?>?action=edit&amp;id=<?= $userId ?>#view-as" class="btn btn-sm btn-outline-secondary" data-view-as aria-label="<?= htmlspecialchars(\CMS\Services\ViewAs\ViewAsPage::text('start.open_name', ['{name}' => $username]), ENT_QUOTES) ?>"><?= htmlspecialchars(\CMS\Services\ViewAs\ViewAsPage::text('start.open')) ?></a>
+                                        <?php endif; ?>
                                     </div>
                                 </td>
                             </tr>
@@ -312,8 +343,9 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
             // Audit 4.3.6 (CORE-13): sichtbare Seitenleiste; die Seitenzahl ist im Modul auf die letzte Seite begrenzt.
             $listPagination = ['page' => (int) $curPage, 'pages' => (int) $pages, 'per_page' => (int) ($data['perPage'] ?? 25), 'total' => (int) $total];
             $listPaginationUrl = $usersAdminPath;
-            $listPaginationQuery = ['role' => (string) ($filter['role'] ?? ''), 'status' => (string) ($filter['status'] ?? ''), 'q' => (string) ($filter['search'] ?? '')];
-            $listPaginationSizes = [];
+            $listPaginationQuery = $listState->paginationQuery();
+            $listPaginationSizes = $listState->list->sizes;
+            $listPaginationDefaultSize = $listState->defaultPerPage();
             $listPaginationLabel = 'Benutzern';
             require __DIR__ . '/../partials/list-pagination.php';
             ?>

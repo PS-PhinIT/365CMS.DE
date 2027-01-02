@@ -89,6 +89,8 @@ class UserService {
         'uploads.inbox',
         'uploads.invite',
         'uploads.settings',
+        // 4.5.4: Listenansichten teilen (`users.view_as` sperrt schon der Anfang `users.`).
+        'lists.share',
         // 4.2.0: Community-Moderation darf nie über die Registrierung vergeben werden (CommunityCapabilities::ELEVATED).
         'community.moderate',
         'community.ban',
@@ -535,7 +537,8 @@ class UserService {
     /**
      * Benutzer-Liste abrufen mit Filtern
      * 
-     * @param array $args Filter-Argumente [role, status, search, limit, offset, orderby, order]
+     * @param array $args Filter-Argumente [role, status, search, limit, offset, orderby, order]; `sort` (Schlüssel aus ListRegistry, 4.5.4)
+     *        geht vor `orderby` und `order`
      * @return array ['users' => array, 'total' => int]
      */
     public function getUsers(array $args = []): array {
@@ -585,6 +588,9 @@ class UserService {
         $order = strtoupper($args['order']) === 'ASC' ? 'ASC' : 'DESC';
         // Die Nummer hält Seiten bei gleichen Werten stabil (4.5.0).
         $order_sql = "u.{$orderby} {$order}" . ($orderby === 'id' ? '' : ", u.id {$order}");
+        if (is_string($args['sort'] ?? null)) {
+            $order_sql = AdminLists\ListRegistry::orderSql('users', $args['sort']);
+        }
         
         // Users abrufen
         $users = $this->db->get_results(

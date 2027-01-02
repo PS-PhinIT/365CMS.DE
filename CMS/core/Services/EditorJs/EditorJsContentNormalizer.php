@@ -219,7 +219,7 @@ final class EditorJsContentNormalizer
                 'alignment' => self::normalizeTextAlignment((string) ($data['alignment'] ?? 'left')),
                 'spacing' => self::normalizeTextSpacing((string) ($data['spacing'] ?? 'normal')),
             ],
-            'image' => self::normalizeImageData($data),
+            'image' => self::normalizeImageData($data, true),
             'imageGallery' => self::normalizeGalleryData($data),
             'mediaText' => self::normalizeMediaTextData($data),
             'list' => self::normalizeListData($data),
@@ -297,8 +297,11 @@ final class EditorJsContentNormalizer
         ];
     }
 
-    /** @return array<string,mixed> */
-    private static function normalizeImageData(array $data): array
+    /**
+     * @param bool $ownAlt `alt` ist ein eigenes Feld des Blocks (4.5.4). Bei HTML und übernommenen Blöcken ist es die Bildunterschrift.
+     * @return array<string,mixed>
+     */
+    private static function normalizeImageData(array $data, bool $ownAlt = false): array
     {
         $file = is_array($data['file'] ?? null) ? $data['file'] : [];
         $url = (string) ($file['url'] ?? $data['url'] ?? $data['src'] ?? '');
@@ -343,6 +346,11 @@ final class EditorJsContentNormalizer
 
         if (array_key_exists('rounded', $data)) {
             $normalized['rounded'] = !empty($data['rounded']);
+        }
+        // Ohne das Feld `caption` steht der Alternativtext wie bisher als Bildunterschrift.
+        $alt = $ownAlt && isset($data['caption']) && is_scalar($data['alt'] ?? null) ? trim((string) $data['alt']) : '';
+        if ($alt !== '') {
+            $normalized['alt'] = $alt;
         }
 
         return $normalized;

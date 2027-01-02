@@ -95,7 +95,7 @@ Die Core-Dokumente beschreiben Bootstrap, Routing, Schema, Services, Hooks, APIs
 | [core/README.md](core/README.md) | Core documentation entry |
 | [core/ARCHITECTURE.md](core/ARCHITECTURE.md) | Bootstrap, routing, services, modules |
 | [core/CORE-CLASSES.md](core/CORE-CLASSES.md) | Central core classes |
-| [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) | Base schema and module tables for schema `v34`; the definitions in `SchemaManager.php` are authoritative |
+| [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) | Base schema and module tables for schema `v35`; the definitions in `SchemaManager.php` are authoritative |
 | [core/HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) | Actions, filters, integration points |
 | [core/API-REFERENCE.md](core/API-REFERENCE.md) | Technical interfaces |
 | [core/SERVICES.md](core/SERVICES.md) | Service layer |
@@ -125,6 +125,8 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | [admin/FILESTRUCTURE.md](admin/FILESTRUCTURE.md) | Admin file structure and routing |
 | [admin/PANEL-INTEGRATION.md](admin/PANEL-INTEGRATION.md) | Custom admin page integration |
 | [admin/ADMIN-API-AJAX.md](admin/ADMIN-API-AJAX.md) | Admin API / AJAX (incl. `/admin/admin-ui`, `/admin/post-editor-api`) |
+| [admin/LIST-VIEWS.md](admin/LIST-VIEWS.md) | Saved views, sorting and columns of the admin lists (4.5.4) |
+| [admin/pages-posts/ACCESSIBILITY-CHECK.md](admin/pages-posts/ACCESSIBILITY-CHECK.md) | Accessibility check for content: editor card and report (4.5.4) |
 | [admin/PRUEF-CHECKLISTE.md](admin/PRUEF-CHECKLISTE.md) | Admin review checklist |
 
 ### Admin areas | Teilbereiche
@@ -136,6 +138,7 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | Media | [admin/media/README.md](admin/media/README.md) |
 | Users & groups | [admin/users-groups/README.md](admin/users-groups/README.md) |
 | Auth settings | [admin/users-groups/AUTH-SETTINGS.md](admin/users-groups/AUTH-SETTINGS.md) |
+| View the website as a member (4.5.4) / Als Benutzer ansehen | [admin/users-groups/VIEW-AS.md](admin/users-groups/VIEW-AS.md) |
 | Themes & design | [admin/themes-design/README.md](admin/themes-design/README.md) |
 | CMS login page | [admin/themes-design/CMS-LOGINPAGE.md](admin/themes-design/CMS-LOGINPAGE.md) |
 | Plugins, plugin assignment per site | [admin/plugins/PLUGINS.md](admin/plugins/PLUGINS.md) |
@@ -438,4 +441,5 @@ Admin pages not listed above; the area READMEs link them as well. / Admin-Seiten
 
 - [admin/users-groups/GROUPS.md](admin/users-groups/GROUPS.md): Admin, Gruppen
 - [admin/users-groups/USERS.md](admin/users-groups/USERS.md): Admin, Benutzer
+- [admin/users-groups/VIEW-AS.md](admin/users-groups/VIEW-AS.md): Admin, Als Benutzer ansehen
 

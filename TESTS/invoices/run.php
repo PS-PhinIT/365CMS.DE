@@ -1120,7 +1120,7 @@ T::run('Rechte je Aktion über HTTP: invoices.view nur lesend, invoices.manage, 
     foreach (['settings', 'create'] as $action) {
         T::check(str_contains($page['body'], 'name="action" value="' . $action . '"'), 'Admin: Formular ' . $action);
     }
-    $message = $post($admin, $settingsPost(LiveSite::csrfToken($page['body'], 'admin-redesign-shell'), 'RE-{YYYY}-{NNNNN}'));
+    $message = $post($admin, $settingsPost(LiveSite::csrfToken($page['body'], 'method="post" action="/admin/invoices"'), 'RE-{YYYY}-{NNNNN}'));
     T::check(str_contains($message, 'gespeichert'), 'Admin: Einstellungen gespeichert', $message);
     T::same('RE-{YYYY}-{NNNNN}', $setting(), 'Admin: Nummernkreis gesetzt');
 
@@ -1134,7 +1134,7 @@ T::run('Rechte je Aktion über HTTP: invoices.view nur lesend, invoices.manage, 
     T::check($jar !== null, 'Redakteur angemeldet');
     $tokens = [];
     for ($i = 0; $i < 6; $i++) {
-        $tokens[] = LiveSite::csrfToken($site->request('/admin/invoices', $jar)['body'], 'admin-redesign-shell');
+        $tokens[] = LiveSite::csrfToken($site->request('/admin/invoices', $jar)['body'], 'method="post" action="/admin/invoices"');
     }
     T::check(!in_array('', $tokens, true), 'Tokens der Seite (Schreibrechte noch erteilt)');
     $site->grant('editor', 'invoices.manage', false);
