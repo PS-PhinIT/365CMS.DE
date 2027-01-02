@@ -33,6 +33,7 @@ use CMS\Services\ContentTypes\ImportContext;
 use CMS\Services\ContentTypes\ImportPreview;
 use CMS\Services\ContentTypes\ImportResult;
 use CMS\Services\ContentTypes\PreviewsInBatches;
+use CMS\Services\Content\Access\ContentRights;
 use CMS\Services\PrivateStorageService;
 use CMS\Services\ReusableBlocks\ReusableBlockService;
 use CMS\Version;
@@ -102,6 +103,10 @@ final class ContentExchangeService
      */
     public function startExport(array $types, ExchangeFilter $filter, int $userId): array
     {
+        $refused = ContentRights::siteWideRefusal($userId);
+        if ($refused !== null) {
+            throw new \InvalidArgumentException($refused);
+        }
         $providers = array_intersect_key($this->providers(), array_flip($types));
         if ($providers === []) {
             throw new \InvalidArgumentException((string) __('exchange.error.no_types'));
@@ -414,6 +419,10 @@ final class ContentExchangeService
      */
     public function startImport(string $token, array $options, int $userId): array
     {
+        $refused = ContentRights::siteWideRefusal($userId);
+        if ($refused !== null) {
+            throw new \InvalidArgumentException($refused);
+        }
         $dir = $this->stagingDir($token, false);
         $manifest = $this->manifest($token);
         if ($dir === null || $manifest === null) {

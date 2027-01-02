@@ -15,6 +15,10 @@ namespace CMS\Services\Content\Approval;
 
 use CMS\Auth;
 use CMS\Database;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RightsSubject;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\CollaborationData;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
@@ -65,7 +69,7 @@ final class ApprovalInbox
     {
         $items = $userId > 0 ? array_values(array_filter(
             ContentWorkflow::instance()->pendingItems(PHP_INT_MAX, $userId),
-            fn (array $item): bool => $this->mayOpen($item['type'], $item['id'], $item['author_id'], $item['locale'], $userId)
+            fn (array $item): bool => $this->mayOpen($item['type'], $item['id'], $item['author_id'], $item['locale'], $userId, ReviewScope::subject($item))
         )) : [];
         [$page, $pages, $offset, $perPage] = self::page(count($items), $page, $perPage);
 
@@ -104,7 +108,7 @@ final class ApprovalInbox
             [$type, $id, $locale] = [(string) $row->content_type, (int) $row->content_id, (string) $row->locale];
             $content = $contents[$type][$id] ?? null;
             $run = $runs[CollaborationData::openKey($type, $id, $locale)] ?? null;
-            $visible = $content !== null && $this->mayOpen($type, $id, $content['author_id'], $locale, $userId);
+            $visible = $content !== null && $this->mayOpen($type, $id, $content['author_id'], $locale, $userId, $content['subject']);
             $items[] = [
                 'type' => $type,
                 'id' => $id,
@@ -174,6 +178,7 @@ final class ApprovalInbox
         $decisions = ApprovalRunService::getInstance()->decisions(array_column($runs, 'id'));
         $releases = $this->releases(array_map(static fn (array $run): string => CollaborationData::openKey($type, $run['content_id'], $run['locale']), array_filter($runs, static fn (array $run): bool => $run['status'] === ApprovalRunService::APPROVED)));
         $stages = ApprovalStages::of($type);
+        $scopes = RuleFlags::hasAreaRules() ? ReviewScope::many($known) : [];
         $items = [];
         foreach ($known as $name => $item) {
             // Ohne Durchlauf beginnt die Freigabe bei Stufe 1.
@@ -183,7 +188,7 @@ final class ApprovalInbox
             $decided = array_column($approved ? [] : $decisions[$run['id']] ?? [], 'user_id');
             if (in_array($userId, [...$item['involved'], ...$run['editors'], $run['author_id'], $run['submitted_by'], ...$decided], true)
                 || ($approved && isset($releases[CollaborationData::openKey($type, $item['id'], $item['locale'])]))
-                || !ApprovalStages::roleDecides($type, $role, $stage['roles'], $stage['position'] === count($run['stages']), $item['locale'])) {
+                || !ApprovalStages::roleDecides($type, $role, $stage['roles'], $stage['position'] === count($run['stages']), $item['locale'], null, $userId, $scopes[$name] ?? null)) {
                 continue;
             }
             $items[] = ['stage' => self::stage($run), 'approved' => $approved] + array_diff_key($item, ['involved' => 1]);
@@ -221,6 +226,7 @@ final class ApprovalInbox
                 'id' => $run['content_id'],
                 'title' => $content['title'],
                 'author_id' => $content['author_id'],
+                'category_id' => (int) $content['subject']->categoryId,
                 'author_name' => $content['author_name'],
                 'submitted_at' => $run['submitted_at'],
                 'submitted_by' => $run['submitted_by'],
@@ -282,7 +288,7 @@ final class ApprovalInbox
 
     /**
      * @param array<array-key, object> $rows mit `content_type` und `content_id`
-     * @return array<string, array<int, array{title: string, status: string, author_id: int, author_name: string}>>
+     * @return array<string, array<int, array{title: string, status: string, author_id: int, author_name: string, subject: RightsSubject}>>
      */
     private function contents(array $rows): array
     {
@@ -294,10 +300,10 @@ final class ApprovalInbox
         foreach ($ids as $type => $list) {
             [$table, $scope] = ContentWorkflow::source($type);
             foreach ($this->db->get_results(
-                "SELECT c.id, c.title, c.status, c.author_id, COALESCE(NULLIF(u.display_name, ''), u.username, '') AS author_name
+                "SELECT c.id, c.title, c.status, c.author_id, " . (RightsSubject::hasCategories($type) ? 'c.category_id, ' : '') . "COALESCE(NULLIF(u.display_name, ''), u.username, '') AS author_name
                  FROM {$this->prefix}{$table} c LEFT JOIN {$this->prefix}users u ON u.id = c.author_id WHERE c.id IN (" . implode(',', $list) . "){$scope}"
             ) ?: [] as $row) {
-                $found[$type][(int) $row->id] = ['title' => (string) $row->title, 'status' => (string) $row->status, 'author_id' => (int) $row->author_id, 'author_name' => (string) $row->author_name];
+                $found[$type][(int) $row->id] = ['title' => (string) $row->title, 'status' => (string) $row->status, 'author_id' => (int) $row->author_id, 'author_name' => (string) $row->author_name, 'subject' => RightsSubject::ofRow($type, $row)];
             }
         }
 
@@ -324,19 +330,29 @@ final class ApprovalInbox
         return $keys === [] ? [] : array_flip($this->db->get_col("SELECT open_key FROM {$this->prefix}content_release_items WHERE open_key IN (" . implode(',', array_fill(0, count($keys), '?')) . ')', array_values($keys)));
     }
 
-    /** Darf das angemeldete Konto den Inhalt bearbeiten? Nur dann sieht es ihn auf der Arbeitsseite. */
-    public function mayOpen(string $type, int $id, int $authorId, string $locale, int $userId): bool
+    /**
+     * Darf das angemeldete Konto den Inhalt bearbeiten? Nur dann sieht es ihn auf der Arbeitsseite.
+     *
+     * @param RightsSubject|null $subject für die Bereichsregeln (4.6.1); ohne Angabe bei Bedarf gelesen
+     */
+    public function mayOpen(string $type, int $id, int $authorId, string $locale, int $userId, ?RightsSubject $subject = null): bool
     {
+        if (RuleFlags::hasAreaRules() && FieldGuard::restrictedActor($userId, $type) !== null) {
+            $subject ??= RightsSubject::load($type, $id);
+            if ($subject === null || !FieldGuard::allows($userId, ContentRights::EDIT, $subject, $locale !== '' ? $locale : null)) {
+                return false;
+            }
+        }
         $entity = ContentWorkflow::draftEntity($type);
         if ($locale !== '') {
-            return TranslationEditorService::canEdit($entity, $id);
+            return TranslationEditorService::canEdit($entity, $id, null, $locale, $subject);
         }
         if ($entity !== 'content_entry') {
-            return ContentEditPermission::canEdit($type, $authorId, $userId, Auth::instance()->hasCapability(...));
+            return ContentEditPermission::canEdit($type, $authorId, $userId, Auth::instance()->hasCapability(...), $subject);
         }
         $definition = ContentEntryRepository::getInstance()->typeOf($id);
 
-        return $definition !== null && ContentEntryService::canEdit($definition, ['author_id' => $authorId], $userId);
+        return $definition !== null && ContentEntryService::canEdit($definition, ['id' => $id, 'author_id' => $authorId], $userId);
     }
 
     private static function editUrl(string $type, int $id, string $locale): string

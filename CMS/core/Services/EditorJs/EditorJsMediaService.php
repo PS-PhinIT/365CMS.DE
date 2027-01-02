@@ -11,6 +11,8 @@ namespace CMS\Services\EditorJs;
 
 use CMS\Json;
 use CMS\Logger;
+use CMS\Services\AdminMenu\DelegatedAdminAccess;
+use CMS\Services\Media\TemporaryUploads;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -45,9 +47,20 @@ final class EditorJsMediaService
 
             // Audit 4.3 QUER-02: Für Nicht-Admins nur Bilder nach den Regeln der Mitglieder-Uploads, in ihren eigenen
             // Ordner und ohne frei wählbares Ziel (content_type/content_slug); Datei-Uploads und Bildbibliothek nur Admins.
+            if (!$access['admin'] && DelegatedAdminAccess::isEditor()) {
+                $contentType = is_string($requestContext['content_type'] ?? null) ? $requestContext['content_type'] : '';
+                if (TemporaryUploads::mayUpload($contentType, match ($action) { 'upload_featured' => 'image', 'upload_file' => 'text', default => '' })) {
+                    $access['editor'] = $contentType;
+                }
+                $access['library'] = TemporaryUploads::opensLibrary();
+            }
             EditorJsMediaPolicy::assertAllowed($action, $access, \CMS\Services\MediaService::getInstance()->getSettings());
             // Audit 4.3.6 INJECT-05: Abrufe fremder URLs (Link-Vorschau, Bild per URL) je Konto begrenzen.
             $this->requestGuard->enforceRemoteFetchLimit($action, $access);
+            if (($access['editor'] ?? '') !== '' && in_array($action, EditorJsMediaPolicy::EDITOR_UPLOAD_ACTIONS, true)) {
+                $this->json($this->uploadForEditor($action, TemporaryUploads::folder($access['editor'], $access['user_id']), $payload));
+                return;
+            }
             if (!$access['admin']) {
                 $memberTarget = EditorJsMediaPolicy::memberTargetPath($access['user_id']);
                 $remoteUrl = ['url' => (string) ($payload['url'] ?? $_POST['url'] ?? $_GET['url'] ?? '')];
@@ -119,6 +132,22 @@ final class EditorJsMediaService
                     : $this->sanitizeClientMessage($e->getMessage()),
             ], $status);
         }
+    }
+
+    /**
+     * Hochladen mit `content.editors`: immer in den temporären Ordner des Kontos, ohne frei wählbares Ziel. Typen und Größe gelten wie für
+     * die Redaktion.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private function uploadForEditor(string $action, string $folder, array $payload): array
+    {
+        return match ($action) {
+            'upload_featured' => $this->uploadService->uploadFeaturedImage($_POST, $_FILES, $folder),
+            'fetch_image' => $this->remoteMediaService->fetchImageByUrl($payload, ['url' => (string) ($payload['url'] ?? $_POST['url'] ?? $_GET['url'] ?? '')], $folder),
+            default => $this->uploadService->uploadFile($action === 'upload_file' ? 'file' : 'image', $action !== 'upload_file', $folder, [], $_FILES),
+        };
     }
 
     private function sanitizeClientMessage(string $message): string

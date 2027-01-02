@@ -711,7 +711,7 @@ After configuration:
 2. 365CMS loads `CMS/config.php`
 3. The stub loads `CMS/config/app.php`
 4. `CMS\Bootstrap` detects mode (`web` / `admin` / `api` / `cli`) and initializes services and routing
-5. `CMS\Database` and `CMS\SchemaManager` create the base schema (`v36` since 4.6.0) if needed
+5. `CMS\Database` and `CMS\SchemaManager` create the base schema (`v37` since 4.6.1) if needed
 6. If you used the installer, the first admin account is created in the installer (step 5 of 6)
 
 Change the first admin password immediately after install.
@@ -728,7 +728,7 @@ Nach korrekter Konfiguration:
 2. 365CMS lädt `CMS/config.php`
 3. Der Stub lädt `CMS/config/app.php`
 4. `CMS\Bootstrap` erkennt den Modus (`web` / `admin` / `api` / `cli`) und initialisiert Services und Routing
-5. `CMS\Database` und `CMS\SchemaManager` legen bei Bedarf das Basisschema (`v36` seit 4.6.0) an
+5. `CMS\Database` und `CMS\SchemaManager` legen bei Bedarf das Basisschema (`v37` seit 4.6.1) an
 6. Beim Installer wird das erste Admin-Konto im Installer angelegt (Schritt 5 von 6)
 
 Das erste Admin-Passwort nach der Installation sofort ändern.
@@ -849,7 +849,7 @@ Check Apache rewrite or Nginx `try_files`, the web root, and `SITE_URL` (no typo
 
 ### Admin loads but features are missing
 
-Typical causes: missing PHP extensions (`curl`, `zip`, `gd`), directories that are not writable (`cache`, `logs`, `backups`, `uploads`), or a schema that was not migrated to the current version (`v36` since 4.6.0).
+Typical causes: missing PHP extensions (`curl`, `zip`, `gd`), directories that are not writable (`cache`, `logs`, `backups`, `uploads`), or a schema that was not migrated to the current version (`v37` since 4.6.1).
 
 Further reading:
 
@@ -873,7 +873,7 @@ Apache-Rewrite bzw. Nginx-`try_files`, korrektes Webroot und `SITE_URL` prüfen 
 
 ### Admin lädt, aber Teilfunktionen fehlen
 
-Typische Ursachen: fehlende PHP-Erweiterungen (`curl`, `zip`, `gd`), nicht beschreibbare Verzeichnisse (`cache`, `logs`, `backups`, `uploads`) oder ein nicht auf den aktuellen Stand migriertes Schema (`v36` seit 4.6.0).
+Typische Ursachen: fehlende PHP-Erweiterungen (`curl`, `zip`, `gd`), nicht beschreibbare Verzeichnisse (`cache`, `logs`, `backups`, `uploads`) oder ein nicht auf den aktuellen Stand migriertes Schema (`v37` seit 4.6.1).
 
 Weiterführend:
 

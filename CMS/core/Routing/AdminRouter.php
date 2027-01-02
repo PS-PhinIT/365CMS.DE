@@ -57,7 +57,8 @@ final class AdminRouter
 
     public function renderAdmin(): void
     {
-        if (!Auth::instance()->isAdmin()) {
+        // 4.6.1: `content.editors` öffnet eine eigene Startseite mit den Zielen des Kontos.
+        if (!Auth::instance()->isAdmin() && !\CMS\Services\AdminMenu\DelegatedAdminAccess::opensStart()) {
             $this->redirectUnauthorized();
             return;
         }

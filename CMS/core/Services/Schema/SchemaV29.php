@@ -227,7 +227,9 @@ final class SchemaV29
     /** Darf ein Index aus DEFERRED_INDEXES im Web-Request entstehen? (für SchemaManager::ensureRequiredIndexes()) */
     public static function mayBuildIndexInRequest(Database $db, string $table, string $indexName): bool
     {
-        return !isset(self::DEFERRED_INDEXES[$table][$indexName]) || self::fitsInRequest($db, $table);
+        $large = isset(self::DEFERRED_INDEXES[$table][$indexName]) || (SchemaV37::INDEXES[$table] ?? '') === $indexName;
+
+        return !$large || self::fitsInRequest($db, $table);
     }
 
     /**

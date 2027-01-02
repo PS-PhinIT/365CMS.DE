@@ -82,6 +82,14 @@ $panelState = [
         'replacement_category_id' => $editCategoryReplacementId,
     ],
 ];
+// 4.6.1: Rollen mit Bereichsregeln je Kategorie; ohne Regeln leer.
+$areaLabels = static fn (array $roles): array => array_map(\CMS\Services\Content\Access\RightsText::role(...), $roles);
+$areaRoles = array_map($areaLabels, is_array($data['areaRoles'] ?? null) ? $data['areaRoles'] : []);
+$areaNames = static fn (array $categoryIds): string => implode(', ', array_unique(array_merge([], ...array_map(static fn (int $id): array => $areaRoles[$id] ?? [], $categoryIds))));
+$areaText = static fn (string $key, string $roles): string => $roles === '' ? '' : \CMS\Services\Content\Access\RightsText::get($key, ['roles' => $roles]);
+$areaReplacementNames = $areaNames(array_map(static fn (array $category): int => (int) ($category['replacement_category_id'] ?? 0) > 0 ? (int) $category['id'] : 0, $categories));
+$areaMoveText = static fn (int $parentId): string => $areaRoles === [] || $editCategoryId <= 0 ? ''
+    : $areaText('category_move_roles', implode(', ', $areaLabels(\CMS\Services\Content\Access\ContentRuleRepository::getInstance()->rolesChangedByMove($editCategoryId, $parentId))));
 $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), ENT_QUOTES);
 ?>
 
@@ -130,7 +138,9 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
                                 <?php if ($replacementCategoryDeleteCount > 0): ?>
                                     <form method="post" class="d-inline-flex js-delete-replacement-categories-form"
                                           data-delete-count="<?php echo $replacementCategoryDeleteCount; ?>"
-                                          data-delete-preview="<?php echo htmlspecialchars(implode('|', $replacementCategoryDeletePreview), ENT_QUOTES); ?>">
+                                          data-delete-preview="<?php echo htmlspecialchars(implode('|', $replacementCategoryDeletePreview), ENT_QUOTES); ?>"<?php if ($areaReplacementNames !== ''): ?>
+
+                                          data-area-note="<?php echo htmlspecialchars($areaText('category_delete_roles_many', $areaReplacementNames), ENT_QUOTES); ?>"<?php endif; ?>>
                                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES); ?>">
                                         <input type="hidden" name="action" value="delete_categories_with_replacement">
                                         <button type="submit" class="btn btn-outline-danger btn-sm">
@@ -148,7 +158,9 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
                           data-confirm-message="Ausgewählte Kategorien wirklich löschen? Kategorien mit Beitragsbezug werden nur gelöscht, wenn eine gültige Ersatzkategorie vorhanden ist."
                           data-confirm-text="Kategorien löschen"
                           data-confirm-class="btn-danger"
-                          data-confirm-status-class="bg-danger"></form>
+                          data-confirm-status-class="bg-danger"<?php if ($areaRoles !== []): ?>
+
+                          data-area-note="<?php echo htmlspecialchars(\CMS\Services\Content\Access\RightsText::get('category_delete_roles_many'), ENT_QUOTES); ?>"<?php endif; ?>></form>
                     <div class="card-header">
                         <div>
                             <h2 class="card-title content-entity-card-title">Vorhandene Kategorien</h2>
@@ -177,9 +189,13 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
                                 <?php foreach ($categories as $category): ?>
                                     <tr class="content-listing-table__row">
                                         <td>
-                                            <input class="form-check-input" type="checkbox" form="bulkCategoryForm" name="category_ids[]" value="<?php echo (int) ($category['id'] ?? 0); ?>" aria-label="Kategorie auswählen: <?php echo htmlspecialchars((string) ($category['name'] ?? ''), ENT_QUOTES); ?>">
+                                            <input class="form-check-input" type="checkbox" form="bulkCategoryForm" name="category_ids[]" value="<?php echo (int) ($category['id'] ?? 0); ?>"<?php if (($areaRoles[(int) $category['id']] ?? []) !== []): ?> data-area-roles="<?php echo htmlspecialchars((string) json_encode($areaRoles[(int) $category['id']], JSON_UNESCAPED_UNICODE), ENT_QUOTES); ?>"<?php endif; ?> aria-label="Kategorie auswählen: <?php echo htmlspecialchars((string) ($category['name'] ?? ''), ENT_QUOTES); ?>">
                                         </td>
-                                        <td class="fw-medium"><?php echo htmlspecialchars((string) ($category['option_label'] ?? $category['name'] ?? ''), ENT_QUOTES); ?></td>
+                                        <?php $areaOfCategory = $areaNames([(int) ($category['id'] ?? 0)]); ?>
+                                        <td class="fw-medium"><?php echo htmlspecialchars((string) ($category['option_label'] ?? $category['name'] ?? ''), ENT_QUOTES); ?><?php if ($areaOfCategory !== ''): ?>
+
+                                            <div class="text-secondary small fw-normal"><?php echo htmlspecialchars($areaText('category_roles', $areaOfCategory), ENT_QUOTES); ?></div>
+                                        <?php endif; ?></td>
                                         <td>
                                             <code><?php echo htmlspecialchars((string) ($category['slug'] ?? ''), ENT_QUOTES); ?></code>
                                             <?php if (trim((string) ($category['slug_en'] ?? '')) !== ''): ?>
@@ -214,7 +230,9 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
                                                       data-category-id="<?php echo (int) ($category['id'] ?? 0); ?>"
                                                       data-category-name="<?php echo htmlspecialchars((string) ($category['name'] ?? ''), ENT_QUOTES); ?>"
                                                     data-assigned-posts="<?php echo (int) ($category['assigned_post_count'] ?? $category['post_count_direct'] ?? 0); ?>"
-                                                    data-default-replacement-category-id="<?php echo (int) ($category['replacement_category_id'] ?? 0); ?>">
+                                                    data-default-replacement-category-id="<?php echo (int) ($category['replacement_category_id'] ?? 0); ?>"<?php if ($areaOfCategory !== ''): ?>
+
+                                                    data-area-note="<?php echo htmlspecialchars($areaText('category_delete_roles', $areaOfCategory), ENT_QUOTES); ?>"<?php endif; ?>>
                                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES); ?>">
                                                     <input type="hidden" name="action" value="delete_category">
                                                     <input type="hidden" name="cat_id" value="<?php echo (int) ($category['id'] ?? 0); ?>">
@@ -276,11 +294,13 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
             <div class="mb-3">
                 <label class="form-label" for="postCategoryPanelParent">Übergeordnete Kategorie</label>
                 <select class="form-select" id="postCategoryPanelParent" name="parent_id" data-taxonomy-field="parent_id">
-                    <option value="0">Keine</option>
+                    <?php $areaMove = $editCategoryParentId === 0 ? '' : $areaMoveText(0); ?>
+                    <option value="0"<?php if ($areaMove !== ''): ?> data-area-note="<?php echo htmlspecialchars($areaMove, ENT_QUOTES); ?>"<?php endif; ?>>Keine</option>
                     <?php foreach ($categoryOptions as $categoryOption): ?>
                         <?php $optionId = (int) ($categoryOption['id'] ?? 0); ?>
                         <?php if ($optionId === $editCategoryId) { continue; } ?>
-                        <option value="<?php echo $optionId; ?>" <?php if ($editCategoryParentId === $optionId) echo 'selected'; ?>>
+                        <?php $areaMove = $optionId === $editCategoryParentId ? '' : $areaMoveText($optionId); ?>
+                        <option value="<?php echo $optionId; ?>" <?php if ($editCategoryParentId === $optionId) echo 'selected'; ?><?php if ($areaMove !== ''): ?> data-area-note="<?php echo htmlspecialchars($areaMove, ENT_QUOTES); ?>"<?php endif; ?>>
                             <?php echo htmlspecialchars((string) ($categoryOption['option_label'] ?? $categoryOption['name'] ?? ''), ENT_QUOTES); ?>
                         </option>
                     <?php endforeach; ?>
@@ -310,6 +330,7 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
 
                     <p class="mb-2">Die Kategorie <strong id="deleteCategoryName"></strong> wird gelöscht.</p>
                     <p class="text-secondary mb-0" id="deleteCategoryHint">Unterkategorien werden dabei zu Hauptkategorien.</p>
+                    <p class="mt-3 mb-0 d-none" id="deleteCategoryArea"></p>
                     <p class="mt-3 mb-0 fw-medium d-none" id="deleteCategoryQuestion">In welche Ersatzkategorie sollen die zugeordneten Artikel verschoben werden?</p>
 
                     <div class="mt-3 d-none" id="deleteCategoryReassignWrap">

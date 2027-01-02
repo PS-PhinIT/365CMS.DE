@@ -117,11 +117,14 @@ class Api
             $page = $pm->getPageBySlug($slug);
             // Entwürfe, private und geplante Seiten nur für Redaktion: jedes registrierte
             // Mitglied konnte sonst unveröffentlichte Inhalte über die API lesen.
-            if ($page && !$this->isPagePubliclyVisible($page) && !Auth::instance()->hasCapability('manage_pages')) {
+            // 4.6.1: Alle Angaben einer Seite bekommt eine Rolle mit Bereichsregeln nur in ihrem Bereich.
+            $full = $page && Auth::instance()->hasCapability('manage_pages')
+                && Services\Content\Access\ContentRights::withinRules(Services\Content\Access\RightsActor::current(), Services\Content\Access\ContentRights::VIEW, Services\Content\Access\RightsSubject::ofRow('page', $page))->allowed;
+            if ($page && !$this->isPagePubliclyVisible($page) && !$full) {
                 $page = null;
             }
             if ($page) {
-                $this->sendResponse(Auth::instance()->hasCapability('manage_pages') ? $page : self::publicPageView($page));
+                $this->sendResponse($full ? $page : self::publicPageView($page));
             } else {
                 $this->sendError('Page not found', 404);
             }
@@ -147,14 +150,7 @@ class Api
     /** @param array<string, mixed> $page */
     private function isPagePubliclyVisible(array $page): bool
     {
-        if ((string) ($page['status'] ?? '') !== 'published') {
-            return false;
-        }
-
-        $publishedAt = trim((string) ($page['published_at'] ?? ''));
-        $timestamp = $publishedAt !== '' ? strtotime($publishedAt) : false;
-
-        return $timestamp === false || $timestamp <= time();
+        return Services\Content\Publication::isPublic($page);
     }
 
     private function handleUsers(?string $id): void

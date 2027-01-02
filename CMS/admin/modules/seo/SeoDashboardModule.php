@@ -112,6 +112,10 @@ class SeoDashboardModule
         if (!in_array($contentType, ['page', 'post'], true) || $id <= 0) {
             return ['success' => false, 'error' => 'Ungültiger Inhalt für das SEO-Audit.'];
         }
+        $siteWide = \CMS\Services\Content\Access\ContentRights::siteWideRefusal();
+        if ($siteWide !== null) {
+            return ['success' => false, 'error' => $siteWide];
+        }
         $refused = ContentDraftService::getInstance()->refusal(new DraftKey($contentType, $id), \CMS\Services\ContentEditPermission::currentUserId());
         if ($refused !== null) {
             return $refused;

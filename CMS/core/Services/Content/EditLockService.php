@@ -21,6 +21,7 @@ namespace CMS\Services\Content;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Content\Access\FieldGuard;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Drafts\ContentDraftService;
@@ -221,13 +222,15 @@ final class EditLockService
     {
         $version = $post !== null ? self::text($post, self::FIELD_VERSION) : $version;
         $session = $post !== null ? self::text($post, self::FIELD_SESSION) : '';
+        // Ein abgelehntes Formular mit fremder Nummer verrät weder einen Stand noch eine Sperre und belegt auch keine (4.6.1).
+        $hidden = $post !== null && in_array($type, [self::TYPE_POST, self::TYPE_PAGE], true) && FieldGuard::outOfReach($userId, $type, $id);
 
         return [
             'type' => $type,
             'id' => $id,
-            'version' => $version !== '' ? $version : $this->version($type, $id),
+            'version' => $version !== '' || $hidden ? $version : $this->version($type, $id),
             'session' => preg_match('/^[a-f0-9]{32}$/', $session) === 1 ? $session : self::newSession(),
-            'lock' => $this->acquire($type, $id, $userId),
+            'lock' => $hidden ? $this->state('off') : $this->acquire($type, $id, $userId),
             'conflict' => $conflict,
         ];
     }

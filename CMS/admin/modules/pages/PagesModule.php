@@ -18,6 +18,7 @@ use CMS\AuditLogger;
 use CMS\Logger;
 use CMS\PageManager;
 use CMS\Services\Content\Releases\ReleaseService;
+use CMS\Services\Media\TemporaryUploads;
 use CMS\Slug;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentSave;
@@ -30,6 +31,7 @@ use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftFields;
 use CMS\Services\Content\Drafts\DraftKey;
+use CMS\Services\Content\Drafts\PageDraftProvider;
 use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\ApprovalStages;
@@ -38,10 +40,16 @@ use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\ContentEditPermission;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsSubject;
 use CMS\Services\RedirectService;
 use CMS\Services\ReusableBlocks\ReusableBlockService;
 use CMS\Services\ContentMediaPlacementService;
 use CMS\Services\ContentLocalizationService;
+use CMS\Services\Content\Access\BulkRights;
+use CMS\Services\Content\Access\RightsScope;
 use CMS\Services\EditorialCalendarService;
 use CMS\Services\SEO\SeoMetaRepository;
 use CMS\Services\SEOService;
@@ -325,6 +333,7 @@ class PagesModule
         // „Zur Prüfung“ zählt auch veröffentlichte Seiten, deren Änderung auf eine Freigabe wartet (4.5.0).
         $inReview = ContentDraftService::getInstance()->pendingCondition('page', 'p.id');
         $isPending = "p.status = 'pending' OR (p.status <> 'trash' AND {$inReview})";
+        $scope = RightsScope::visible('page', 'p');
         // KPI-Counts. Audit 4.3.6 (PERF-03): in einer Abfrage statt je Status ein COUNT.
         $countRow = $this->db->get_row(
             "SELECT
@@ -334,7 +343,8 @@ class PagesModule
                 COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0) AS drafts,
                 COALESCE(SUM(CASE WHEN {$isPending} THEN 1 ELSE 0 END), 0) AS pending,
                 COALESCE(SUM(CASE WHEN status = 'private' THEN 1 ELSE 0 END), 0) AS private
-             FROM {$this->prefix}pages p"
+             FROM {$this->prefix}pages p" . ($scope->isUnrestricted() ? '' : ' WHERE ' . $scope->sql),
+            $scope->params
         );
         $counts = [];
         foreach (['total', 'published', 'pending', 'drafts', 'private', 'trash'] as $countKey) {
@@ -350,7 +360,10 @@ class PagesModule
         $isTrashView = $statusFilter === 'trash';
         $slugParking = $this->trashProvider()->supportsSlugParking();
         $where  = [$isTrashView ? "p.status = 'trash'" : "p.status <> 'trash'"];
-        $params = [];
+        $params = $scope->params;
+        if (!$scope->isUnrestricted()) {
+            $where[] = $scope->sql;
+        }
 
         if ($statusFilter === 'pending') {
             $where[] = '(' . $isPending . ')';
@@ -394,7 +407,7 @@ class PagesModule
         // content_en nur als Merkmal „hat englische Fassung“ (vorher ganze Spalte je Zeile gelesen).
         $pages = $this->db->get_results(
                 "SELECT p.id, p.title, p.title_en, {$slugSelect}, (CASE WHEN TRIM(COALESCE(p.content_en, '')) <> '' THEN 1 ELSE 0 END) AS has_content_en,
-                    p.status, p.category_id, p.created_at, p.updated_at,
+                    p.status, p.author_id, p.published_at, p.category_id, p.created_at, p.updated_at,
                     p.previous_status, p.trashed_at, ({$inReview}) AS in_review,
                     u.display_name AS author,
                     c.name AS category_name,
@@ -462,6 +475,11 @@ class PagesModule
                 "SELECT * FROM {$this->prefix}pages WHERE id = ?",
                 [$id]
             );
+            // 4.6.1: Seiten außerhalb des eigenen Bereichs verhalten sich wie fehlende.
+            if ($page !== null && !ContentRights::withinRules(RightsActor::current(), ContentRights::EDIT, RightsSubject::ofRow('page', (array) $page))->allowed) {
+                $page = null;
+                $id = 0;
+            }
         }
 
         $categories = $this->db->get_results(
@@ -487,8 +505,73 @@ class PagesModule
      */
     public function save(array $post, int $userId): array
     {
+        $id = (int) (is_scalar($post['id'] ?? null) ? $post['id'] : 0);
+        $refused = $this->areaRefusal($id, $userId);
+        if ($refused !== null) {
+            return $refused;
+        }
         // Konfliktprüfung (4.4.0, V50-07): nur mit `edit_base_version` aus dem Editor. Den überschriebenen Stand sichert PageManager::updatePage().
-        return EditLockService::getInstance()->guardedSave(EditLockService::TYPE_PAGE, $post, $userId, fn (): array => $this->persist($post, $userId));
+        $protected = $this->protectedForm($post, $id, $userId);
+        $guarded = fn (array $form): array => EditLockService::getInstance()->guardedSave(EditLockService::TYPE_PAGE, $form, $userId, fn (): array => $this->persist($post, $userId));
+        $result = $guarded($protected);
+
+        return $protected !== $post && FieldGuard::nothingDisputed($result)
+            ? $guarded([EditLockService::FIELD_CONFIRM => $result['edit_conflict']['current_version']] + $protected)
+            : $result;
+    }
+
+    // ── Bereichsregeln und Feldschutz (4.6.1) ───────────────────────────────────────────────────────────────────
+
+    /** Ablehnung für eine Seite außerhalb des Bereichs der Rolle; eine fehlende bekommt dieselbe. @return array{success: false, error: string}|null */
+    private function areaRefusal(int $id, int $userId): ?array
+    {
+        if ($id > 0 && FieldGuard::outOfReach($userId, 'page', $id)) {
+            return $this->rejected(FieldGuard::unreachable()['error']);
+        }
+        $subject = $id > 0 && FieldGuard::restrictedActor($userId, 'page') !== null ? RightsSubject::load('page', $id) : null;
+
+        return $subject === null || FieldGuard::allows($userId, ContentRights::EDIT, $subject) ? null : $this->rejected('Sie dürfen diese Seite nicht bearbeiten.');
+    }
+
+    /**
+     * Was die Rolle an dieser Seite schreiben darf; null ohne Bereichsregeln für sie.
+     *
+     * @param array<string, mixed> $stored Zeile; leer: neue Seite in der Kategorie aus `$post`
+     * @param array<string, mixed> $post
+     */
+    private function fieldGuard(array $stored, int $userId, array $post = []): ?FieldGuard
+    {
+        return FieldGuard::of($userId, $stored !== [] ? RightsSubject::ofRow('page', $stored) : RightsSubject::draft('page', $userId, (int) ($post['category_id'] ?? 0)));
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $stored leer bei einer neuen Seite
+     * @return array<string, mixed>
+     */
+    private function protectInput(FieldGuard $guard, array $post, array $stored): array
+    {
+        $provider = new PageDraftProvider($this->db);
+        $fields = $stored === [] ? array_merge(...array_values(self::FIELDS)) : [...self::FIELDS[$this->editedSuffix($post) === '_en' ? 'en' : 'de'], ...self::FIELDS['shared']];
+
+        return $guard->protect($provider, $post, $this->currentFields((int) ($stored['id'] ?? 0), $stored !== [] ? $stored : ['id' => 0]) ?? [], $provider->controls($stored), $fields);
+    }
+
+    /**
+     * Formular mit den gespeicherten Werten in gesperrten Feldern, für den Vergleich. Ohne Regeln bleibt es, wie es ist.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function protectedForm(array $post, int $id, int $userId): array
+    {
+        if ($id <= 0 || FieldGuard::restrictedActor($userId, 'page') === null || $this->findUnexpectedInput($post) !== '') {
+            return $post;
+        }
+        $stored = $this->storedRow($id);
+        $guard = $stored !== [] ? $this->fieldGuard($stored, $userId) : null;
+
+        return $guard !== null ? $this->protectInput($guard, $post, $stored) : $post;
     }
 
     /**
@@ -525,7 +608,7 @@ class PagesModule
         }
         $id = (int) ($post['id'] ?? 0);
         $stored = $this->storedRow($id);
-        if ($id > 0 && $stored === []) {
+        if ($id > 0 && ($stored === [] || $this->areaRefusal($id, $userId) !== null)) {
             return ['error' => 'Diese Seite ist nicht verfügbar.'];
         }
         if (($stored['status'] ?? '') === 'trash') {
@@ -884,13 +967,27 @@ class PagesModule
         if ($invalidInputField !== '') {
             return $this->rejected('Ungültige Eingabe für das Feld „' . $invalidInputField . '“. Bitte die Seite neu laden und erneut speichern.');
         }
+        $id = (int) ($post['id'] ?? 0);
+        $guard = null;
+        if (!$draft && FieldGuard::restrictedActor($userId, 'page') !== null) {
+            $stored ??= $this->storedRow($id);
+            $guard = $id <= 0 || $stored !== [] ? $this->fieldGuard($stored, $userId, $post) : null;
+            $refused = match (true) {
+                $guard === null => null,
+                $id > 0 => $this->areaRefusal($id, $userId),
+                default => FieldGuard::targetRefusal($userId, 'page', $userId, null, (int) ($post['category_id'] ?? 0)) ?? $guard->createRefusal(),
+            };
+            if ($refused !== null) {
+                return $refused;
+            }
+            $post = $guard !== null ? $this->protectInput($guard, $post, $stored) : $post;
+        }
         // Seitenvorlage und Zusatzfelder vor jedem Datenbankzugriff validieren.
         $templateSelection = $this->resolvePageTemplateSelection($post);
         if (isset($templateSelection['error'])) {
             return $this->rejected((string) $templateSelection['error']);
         }
 
-        $id = (int) ($post['id'] ?? 0);
         $stored ??= $this->storedRow($id);
         if (($stored['status'] ?? '') === 'trash') {
             return $this->rejected(TrashSupport::t('trash.edit.blocked'));
@@ -900,8 +997,12 @@ class PagesModule
         if ($error !== null) {
             return $this->rejected($error);
         }
+        if (!$draft && TemporaryUploads::usesForeign(ContentWorkflow::TYPE_PAGE, $post, $stored)) {
+            return $this->rejected(ContentDraftService::text('temp_forbidden'));
+        }
 
         $save = new ContentSave(ContentWorkflow::TYPE_PAGE, $id, $post, $userId, $revisionType);
+        $save->guard = $guard;
         $save->existing = $stored !== [] ? (object) $stored : null;
         $save->keepSeo = $stored !== [] && !SEOService::formIsComplete($post);
         $save->temporaryImage = $this->sanitizeMediaReference((string) ($post['featured_image_temp_path'] ?? ''));
@@ -947,6 +1048,10 @@ class PagesModule
             $save->payload['page_meta_json'] = $stored['page_meta_json'] ?? null;
         }
         $this->decideStatus($save);
+        $refused = $guard !== null ? FieldGuard::targetRefusal($userId, 'page', (int) ($stored['author_id'] ?? $userId), $stored !== [] ? (int) $stored['category_id'] : null, $categoryId, (string) $save->payload['status']) : null;
+        if ($refused !== null) {
+            return $refused;
+        }
 
         // Zu lange Adressen und ein Ablaufdatum in der Vergangenheit (4.4.6): vor dem Verschieben von Medien ablehnen.
         $error = $save->keepSeo ? null : SeoMetaRepository::lengthError($post);
@@ -961,6 +1066,10 @@ class PagesModule
             return $this->rejected($customFields['error']);
         }
         $save->payload['custom_fields_json'] = $customFields['json'];
+        if ($guard !== null) {
+            $save->payload = $guard->restoreColumns($save->payload, $stored);
+            $save->slug = (string) $save->payload['slug'];
+        }
         $save->logContext = ['page_id' => $id, 'status' => $save->payload['status'], 'category_id' => $categoryId, 'user_id' => $userId];
 
         return $save;
@@ -1065,7 +1174,7 @@ class PagesModule
             $save->existing !== null ? (int) ($save->existing->author_id ?? 0) : $save->userId,
             null,
             $currentStatus === ContentStatus::PENDING ? $workflow->lastSubmitterId(ContentWorkflow::TYPE_PAGE, $save->id) : 0
-        );
+        ) && ($save->guard === null || ($save->guard->publishes() && $save->guard->publishes(at: RightsSubject::draft('page', (int) ($save->existing->author_id ?? $save->userId), (int) $save->payload['category_id']))));
         $statusDecision = ContentWorkflow::resolveSaveStatus((string) $save->payload['status'], $currentStatus, $save->canPublish, ContentWorkflow::TYPE_PAGE);
         $save->payload['status'] = $statusDecision['status'];
         $save->submittedForReview = $statusDecision['downgraded'];
@@ -1119,7 +1228,10 @@ class PagesModule
     public function prepareSave(ContentSave $save): ?array
     {
         $this->relocateMedia($save);
-        $this->filterPayload($save);
+        $refused = $this->filterPayload($save);
+        if ($refused !== null) {
+            return $refused;
+        }
 
         try {
             SEOService::getInstance();
@@ -1151,8 +1263,10 @@ class PagesModule
         }
     }
 
-    private function filterPayload(ContentSave $save): void
+    /** @return array<string, mixed>|null Ablehnung: Ein Filter schiebt die Seite in eine Kategorie außerhalb des Bereichs (4.6.1). */
+    private function filterPayload(ContentSave $save): ?array
     {
+        $categoryId = (int) $save->payload['category_id'];
         $status = (string) $save->payload['status'];
         $savePayload = $save->payload;
         $filteredPayload = Hooks::applyFilters('cms_prepare_page_save_payload', $savePayload, $save->post, $save->id, $save->userId);
@@ -1166,6 +1280,8 @@ class PagesModule
         $save->payload = $savePayload;
         $save->submittedForReview = $save->submittedForReview || $filteredDecision['downgraded'];
         $save->privateHeld = $save->privateHeld || isset($filteredDecision['private_held']);
+
+        return FieldGuard::targetRefusal($save->userId, 'page', (int) ($save->existing->author_id ?? $save->userId), $categoryId, (int) $savePayload['category_id'], (string) $savePayload['status']);
     }
 
     /**
@@ -1178,9 +1294,14 @@ class PagesModule
     public function applySave(ContentSave $save): bool
     {
         $save->savedId = Transaction::run($this->db, function () use ($save): int {
-            $id = $save->isNew() ? $this->insertRow($save) : ($this->pageManager->updatePage($save->id, $save->payload) ? $save->id : 0);
+            $id = $save->isNew() ? $this->insertRow($save) : ($this->pageManager->updatePage($save->id, $save->guard !== null ? FieldGuard::keepNull($save->payload, (array) $save->existing) : $save->payload) ? $save->id : 0);
             if ($id > 0 && !$save->keepSeo) {
                 SEOService::getInstance()->saveContentMeta('page', $id, $save->post);
+            }
+            // 4.6.1 (B46-05): Der Editor kennt für Seiten keinen Termin. Wer einen Entwurf veröffentlicht, meint „jetzt“.
+            if ($id > 0 && $save->existing !== null && $save->currentStatus() !== ContentStatus::PUBLISHED
+                && \cms_post_is_scheduled(['status' => $save->payload['status'], 'published_at' => $save->existing->published_at ?? null])) {
+                $this->db->execute("UPDATE {$this->prefix}pages SET published_at = ? WHERE id = ?", [date('Y-m-d H:i:s'), $id]);
             }
 
             return $id;
@@ -1237,7 +1358,9 @@ class PagesModule
         $this->clearContentCacheIfEnabled($save->isNew() ? 'page_create' : 'page_update', $id);
         $message = $this->appendWorkflowNotice($save->savedMessage ?: ($save->isNew() ? 'Seite erstellt.' : 'Seite aktualisiert.'), $save->submittedForReview, $workflowAction, $save->privateHeld);
 
-        return ['success' => true, 'id' => $id, 'status' => $status, 'workflow_action' => $workflowAction, 'message' => $message . $hookNotice . ($save->keepSeo ? SEOService::KEPT_NOTICE : '')];
+        $message .= $hookNotice . ($save->keepSeo && ($save->guard === null || $save->guard->writes('meta_title')) ? SEOService::KEPT_NOTICE : '');
+
+        return ['success' => true, 'id' => $id, 'status' => $status, 'workflow_action' => $workflowAction, 'message' => $save->guard !== null ? $save->guard->withNotice($message) : $message];
     }
 
     /** @return array<string, mixed> */
@@ -1259,6 +1382,11 @@ class PagesModule
     public function copyGermanToEnglish(int $id, int $userId = 0, ?array $post = null): array
     {
         $direct = fn (): array => $this->writeEnglish($id, null, $userId);
+        $stored = FieldGuard::restrictedActor($userId, 'page') !== null ? $this->storedRow($id) : [];
+        $refused = $this->areaRefusal($id, $userId) ?? ($stored !== [] ? $this->fieldGuard($stored, $userId)?->copyRefusal(['title_en', 'content_en']) : null);
+        if ($refused !== null) {
+            return $refused + ['id' => $id];
+        }
 
         return $id > 0 ? (new DraftEditor())->replace(new DraftKey('page', $id), $post, $this->englishTexts(...), $userId, $direct) + ['id' => $id] : $direct();
     }
@@ -1284,6 +1412,10 @@ class PagesModule
      */
     public function loadRevisionIntoDraft(int $id, int $revisionId, int $userId, array $post = []): array
     {
+        $refused = $this->areaRefusal($id, $userId);
+        if ($refused !== null) {
+            return $refused;
+        }
         $revision = array_column($this->pageManager->getRevisions($id), null, 'id')[$revisionId] ?? null;
         if ($revision === null || $id <= 0) {
             return ['success' => false, 'error' => 'Diese Version wurde nicht gefunden.'];
@@ -1308,6 +1440,11 @@ class PagesModule
         if (($revision['custom_fields_json'] ?? null) !== null) {
             // Felder, die es damals nicht gab, werden leer, wie beim Wiederherstellen eines Beitrags.
             $fields += [CustomFieldService::FIELD_PRESENT => '1', CustomFieldService::FIELD_VALUES => CustomFieldService::getInstance()->formValues((string) $revision['custom_fields_json']) + array_fill_keys(array_keys((array) ($current[CustomFieldService::FIELD_VALUES] ?? [])), '')];
+        }
+        $guard = FieldGuard::restrictedActor($userId, 'page') !== null ? $this->fieldGuard($this->storedRow($id), $userId) : null;
+        if ($guard !== null) {
+            $fields = $guard->restorable(new PageDraftProvider($this->db), $fields, $current, $userId);
+            $notes = [...$notes, ...array_filter([$guard->notice()])];
         }
 
         return (new DraftEditor())->loadRevision($key, $post, $fields, $userId, (string) $revision['created_at'], $notes);
@@ -1339,6 +1476,10 @@ class PagesModule
         if ($id <= 0) {
             return ['success' => false, 'error' => 'Ungültige Seiten-ID.'];
         }
+        $refused = $this->areaRefusal($id, $userId);
+        if ($refused !== null) {
+            return $refused;
+        }
 
         try {
             $page = $this->pageManager->getPage($id);
@@ -1354,7 +1495,12 @@ class PagesModule
             if ($payload === null) {
                 return ['success' => false, 'error' => 'Die deutsche Seite enthält keinen kopierbaren Inhalt.'];
             }
-            if (ContentDraftService::getInstance()->isHeld(new DraftKey('page', $id), $userId)) {
+            $guard = FieldGuard::restrictedActor($userId, 'page') !== null ? $this->fieldGuard($page, $userId) : null;
+            if ($guard !== null) {
+                // 4.6.1: Gesperrte englische Felder behalten ihren Wert.
+                $payload = $guard->keepLockedFields($payload, $page);
+            }
+            if (ContentDraftService::getInstance()->isHeld(new DraftKey('page', $id), $userId, locale: 'en')) {
                 return ContentDraftService::getInstance()->hold(new DraftKey('page', $id), $payload, $userId, 'en');
             }
 
@@ -1390,21 +1536,21 @@ class PagesModule
 
     public function trash(int $id): array
     {
-        $guard = $this->guardTrashTarget($id);
+        $guard = $this->guardTrashTarget($id, ContentRights::TRASH);
 
         return $guard ?? $this->trashActions()->trash([$id], $this->currentUserId());
     }
 
     public function restore(int $id): array
     {
-        $guard = $this->guardTrashTarget($id);
+        $guard = $this->guardTrashTarget($id, ContentRights::TRASH);
 
         return $guard ?? $this->trashActions()->restore([$id], $this->currentUserId());
     }
 
     public function deletePermanently(int $id, bool $confirmed = false): array
     {
-        $guard = $this->guardTrashTarget($id);
+        $guard = $this->guardTrashTarget($id, ContentRights::DELETE);
 
         return $guard ?? $this->trashActions()->delete([$id], $this->currentUserId(), $confirmed);
     }
@@ -1443,13 +1589,14 @@ class PagesModule
         return (int) ($user->id ?? 0);
     }
 
-    private function guardTrashTarget(int $id): ?array
+    private function guardTrashTarget(int $id, string $action): ?array
     {
         if ($id <= 0) {
             return ['success' => false, 'error' => 'Ungültige Seiten-ID.'];
         }
 
-        if (!$this->pageExists($id)) {
+        // 4.6.1: Seiten außerhalb des eigenen Bereichs verhalten sich wie fehlende.
+        if (!$this->pageExists($id) || BulkRights::allowed('page', $action === ContentRights::DELETE ? 'delete_permanently' : 'trash', [$id]) === []) {
             return ['success' => false, 'error' => 'Seite wurde nicht gefunden oder bereits gelöscht.'];
         }
 
@@ -1461,10 +1608,7 @@ class PagesModule
      */
     private function getTrashedPageIds(int $limit): array
     {
-        return array_values(array_map('intval', $this->db->get_col(
-            "SELECT id FROM {$this->prefix}pages WHERE status = 'trash' ORDER BY trashed_at ASC, id ASC LIMIT ?",
-            [max(1, $limit)]
-        ) ?: []));
+        return $this->trashProvider()->deletableIds($limit);
     }
 
     /**
@@ -1581,7 +1725,8 @@ class PagesModule
      */
     public function workflowAction(string $action, int $id, string $comment, string $baseVersion = '', string $approvalVersion = ''): array
     {
-        if ($id <= 0 || !ContentEditPermission::currentUserCanEdit(ContentEditPermission::TYPE_PAGE, 0)) {
+        $subject = $id > 0 ? RightsSubject::load('page', $id) : null;
+        if ($subject === null || !ContentEditPermission::currentUserCanEdit(ContentEditPermission::TYPE_PAGE, $subject->authorId, $subject)) {
             return ['success' => false, 'error' => 'Sie dürfen diese Seite nicht bearbeiten.'];
         }
 
@@ -1668,6 +1813,12 @@ class PagesModule
             return ['success' => false, 'error' => 'Keine gültigen Seiten-IDs ausgewählt.'];
         }
 
+        // 4.6.1: Mit Bereichsregeln überspringt die Aktion, was die Rolle so nicht ändern darf.
+        $allowed = BulkRights::allowed('page', $action, $ids);
+        if ($allowed !== null && count($allowed) < count($ids)) {
+            return BulkRights::withSkipped($allowed !== [] ? $this->bulkAction($action, $allowed, $payload) : null, count($ids) - count($allowed));
+        }
+
         $existingIds = $this->getExistingPageIds($ids);
         if ($existingIds === []) {
             return ['success' => false, 'error' => 'Die ausgewählten Seiten existieren nicht mehr. Bitte Liste neu laden.'];
@@ -1683,6 +1834,21 @@ class PagesModule
             array_map(static fn (int $id): array => ['type' => 'page', 'id' => $id], $ids),
             fn (): array => $this->runBulkAction($action, $ids, $payload)
         );
+    }
+
+    /** Liegt das Ziel der Sammelaktion im Bereich der Rolle (4.6.1)? @param list<int> $ids @return array<string, mixed>|null */
+    private function bulkCategoryRefusal(array $ids, int $categoryId): ?array
+    {
+        $userId = $this->currentUserId();
+        foreach (FieldGuard::restrictedActor($userId, 'page') !== null ? $ids : [] as $id) {
+            $subject = RightsSubject::load('page', $id);
+            $refused = $subject !== null ? FieldGuard::targetRefusal($userId, 'page', $subject->authorId, (int) $subject->categoryId, $categoryId, $subject->status) : null;
+            if ($refused !== null) {
+                return $refused;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -1767,8 +1933,10 @@ class PagesModule
                     $changedIds = $this->pageIdsWithOtherStatus($ids, 'published');
                     $previousStatuses = $workflow->statusMap(ContentWorkflow::TYPE_PAGE, $changedIds);
                     $this->db->execute(
-                        "UPDATE {$this->prefix}pages SET updated_at = IF(status <=> 'published', updated_at, NOW()), status = 'published' WHERE id IN ({$placeholders})",
-                        $ids
+                        "UPDATE {$this->prefix}pages SET updated_at = IF(status <=> 'published', updated_at, NOW()),
+                            published_at = IF(status <=> 'published' OR published_at IS NULL OR published_at <= ?, published_at, ?), status = 'published'
+                         WHERE id IN ({$placeholders})",
+                        [date('Y-m-d H:i:s'), date('Y-m-d H:i:s'), ...$ids]
                     );
                     $this->afterBulkStatusChange($changedIds, 'published', 'publish');
                     $workflow->recordBulkTransitions(ContentWorkflow::TYPE_PAGE, $previousStatuses, 'published', $workflowUserId);
@@ -1796,6 +1964,10 @@ class PagesModule
                     if (!$this->categoryExists($categoryId)) {
                         return ['success' => false, 'error' => 'Die ausgewählte Kategorie existiert nicht.'];
                     }
+                    $refused = $this->bulkCategoryRefusal($ids, $categoryId);
+                    if ($refused !== null) {
+                        return $refused;
+                    }
 
                     $params = array_merge([$categoryId], $ids);
                     $this->db->execute(
@@ -1809,6 +1981,10 @@ class PagesModule
                     return ['success' => true, 'message' => count($ids) . ' Seite(n) einer Kategorie zugewiesen.'];
 
                 case 'clear_category':
+                    $refused = $this->bulkCategoryRefusal($ids, 0);
+                    if ($refused !== null) {
+                        return $refused;
+                    }
                     $this->db->execute(
                         "UPDATE {$this->prefix}pages SET updated_at = IF(category_id IS NULL, updated_at, NOW()), category_id = NULL WHERE id IN ({$placeholders})",
                         $ids

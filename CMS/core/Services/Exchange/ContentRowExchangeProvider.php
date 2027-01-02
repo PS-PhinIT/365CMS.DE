@@ -50,6 +50,7 @@ use CMS\Services\ContentTypes\ImportContext;
 use CMS\Services\ContentTypes\ImportPreview;
 use CMS\Services\ContentTypes\ImportResult;
 use CMS\Services\ContentTypes\PreviewsInBatches;
+use CMS\Services\Content\Access\ContentRights;
 use CMS\Services\FeatureHooks\SponsoredContentHooks;
 use CMS\Services\SEO\SeoMetaRepository;
 
@@ -176,6 +177,11 @@ final class ContentRowExchangeProvider implements ExchangeProvider, PreviewsInBa
     /** @param array<string, mixed> $record */
     private function write(array $record, ImportContext $context): ImportResult
     {
+        // 4.6.1: Ein Import kennt keinen Bereich.
+        $refused = ContentRights::siteWideRefusal($context->userId);
+        if ($refused !== null) {
+            return new ImportResult(ImportResult::FAILED, null, $refused);
+        }
         $preview = $this->preview($record, $context);
         if ($preview->action === ImportPreview::ACTION_INVALID) {
             return new ImportResult(ImportResult::FAILED, null, $preview->message);

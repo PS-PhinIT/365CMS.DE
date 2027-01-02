@@ -185,6 +185,7 @@ $trCsrf = '<input type="hidden" name="csrf_token" value="' . $trEsc($csrfToken) 
             </div>
         <?php endif; ?>
 
+        <?php if (!empty($data['can_configure'])): ?>
         <form method="post" action="/admin/trash" class="card" id="trash-retention">
             <?php echo $trCsrf; ?>
             <input type="hidden" name="action" value="save_retention">
@@ -211,5 +212,6 @@ $trCsrf = '<input type="hidden" name="csrf_token" value="' . $trEsc($csrfToken) 
                 </div>
             </div>
         </form>
+        <?php endif; ?>
     </div>
 </div>

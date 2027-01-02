@@ -332,8 +332,10 @@ $postWorkflowUserId = \CMS\Services\ContentEditPermission::currentUserId();
 // Nach einem abgelehnten Speichern nennt $post den Status aus dem Formular.
 $postStoredStatus = $isNew ? '' : (string) ($storedPublishState['status'] ?? '');
 $postWorkflowAuthorId = $isNew ? $postWorkflowUserId : (int) ($post['author_id'] ?? 0);
+// Knöpfe nur für erlaubte Aktionen (4.6.1).
+$postActions = $isNew ? \CMS\Services\Content\Access\EditorActions::anywhere('post') : \CMS\Services\Content\Access\EditorActions::forRow('post', ['id' => (int) ($post['id'] ?? 0), 'author_id' => $postWorkflowAuthorId, 'status' => $postStoredStatus, 'category_id' => $post['category_id'] ?? null]);
 $postWorkflowCanPublish = \CMS\Services\Content\ContentStatus::isPublishing($postStoredStatus)
-    || $postWorkflowService->canPublish(
+    || $postActions['publish'] && $postWorkflowService->canPublish(
         \CMS\Services\Content\ContentWorkflow::TYPE_POST,
         $postWorkflowUserId,
         $postWorkflowAuthorId,
@@ -541,6 +543,11 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
 
         <div class="cms-live-preview-layout" data-live-preview-layout>
         <?php $livePreviewType = 'post'; $livePreviewLocale = $editorLocale; require __DIR__ . '/../partials/live-preview.php'; ?>
+        <?php
+        // Gesperrte Felder der Rolle (4.6.1); ohne Bereichsregel null.
+        $fieldLocks = \CMS\Services\Content\Access\FieldLocks::forEditor('post', $isNew ? 0 : (int) ($post['id'] ?? 0), (int) $categoryId);
+        $fieldLocks?->begin();
+        ?>
         <form
             method="post"
             action="/admin/posts"
@@ -604,7 +611,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             <nav class="cms-editor-langs" aria-label="Inhaltssprache">
                                 <a class="cms-editor-langs__link<?php echo $isEnglishEditorView ? '' : ' is-active'; ?>" href="<?php echo htmlspecialchars($postEditUrlDe); ?>" lang="de" data-lang-tab="de"<?php echo $isEnglishEditorView ? '' : ' aria-current="page"'; ?>>Deutsch</a>
                                 <a class="cms-editor-langs__link<?php echo $isEnglishEditorView ? ' is-active' : ''; ?>" href="<?php echo htmlspecialchars($postEditUrlEn); ?>" lang="en" data-lang-tab="en"<?php echo $isEnglishEditorView ? ' aria-current="page"' : ''; ?>>English</a>
-                                <?php foreach ($isNew ? [] : \CMS\Services\Content\Translation\LocaleRegistry::additional() as $extraLocale): ?>
+                                <?php foreach ($isNew || !\CMS\Services\AdminMenu\CommandCatalog::canOpen('/admin/translations') ? [] : \CMS\Services\Content\Translation\LocaleRegistry::additional() as $extraLocale): ?>
                                     <a class="cms-editor-langs__link" href="<?php echo htmlspecialchars('/admin/translations?action=edit&type=post&id=' . (int) ($post['id'] ?? 0) . '&locale=' . $extraLocale); ?>" lang="<?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::languageTag($extraLocale)); ?>"><?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::nativeLabel($extraLocale)); ?></a>
                                 <?php endforeach; ?>
                             </nav>
@@ -658,7 +665,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             ><?php echo htmlspecialchars($activeContentPlainTextValue); ?></textarea>
                         </div>
                         <?php if (!empty($useEditorJs)): ?>
-                            <div class="editorjs-wrap cms-editor-writing__editor" id="<?php echo htmlspecialchars($isEnglishEditorView ? 'editorjsEn_wrap' : 'editorjs_wrap'); ?>" data-editor-state="loading"<?php echo $isEnglishEditorView ? ' lang="en"' : ''; ?>>
+                            <div class="editorjs-wrap cms-editor-writing__editor" id="<?php echo htmlspecialchars($isEnglishEditorView ? 'editorjsEn_wrap' : 'editorjs_wrap'); ?>"<?php echo \CMS\Services\Content\Access\EditorActions::editorAttributes(); ?> data-editor-state="loading"<?php echo $isEnglishEditorView ? ' lang="en"' : ''; ?>>
                                 <div id="<?php echo htmlspecialchars($activeEditorHolderId); ?>" class="editorjs-holder"></div>
                             </div>
                             <div class="d-none" aria-hidden="true">
@@ -1217,7 +1224,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             </div>
                         </details>
 
-                        <div class="cms-editor-settings__danger">
+                        <?php if ($postActions['trash']): ?><div class="cms-editor-settings__danger">
                             <button
                                 type="submit"
                                 name="_action"
@@ -1230,11 +1237,12 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                 <i class="ti ti-trash" aria-hidden="true"></i>
                                 Beitrag löschen
                             </button>
-                        </div>
+                        </div><?php endif; ?>
                     <?php endif; ?>
                 </aside>
             </div>
         </form>
+        <?php $fieldLocks?->end(); ?>
         </div>
         <?php $workflowPanel = $postWorkflowPanel; $workflowFormAction = '/admin/posts'; $workflowFormCsrfToken = $csrfToken; require __DIR__ . '/../partials/content-workflow-form.php'; ?>
         <?php require __DIR__ . '/../partials/content-draft-preview-form.php'; ?>
@@ -1493,6 +1501,11 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 ['key' => 'de', 'holderId' => 'editorjs', 'inputId' => 'contentInput', 'lazy' => false, 'plainTextareaId' => 'postPlainEditorDe', 'plainWrapperId' => 'postPlainEditorWrapDe'],
                 ['key' => 'en', 'holderId' => 'postHiddenEditorEn', 'inputId' => 'contentInputEn', 'lazy' => true],
             ];
+        if ($fieldLocks !== null) {
+            foreach ($postContentEditorJsConfig['editors'] as $editorIndex => $editorDefinition) {
+                $postContentEditorJsConfig['editors'][$editorIndex]['readOnly'] = $fieldLocks->locks($editorDefinition['key'] === 'en' ? 'content_en' : 'content');
+            }
+        }
         ?>
 
         <input type="hidden" id="contentEditorUiConfig" value="<?php echo htmlspecialchars((string) json_encode($postContentUiConfig, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), ENT_QUOTES); ?>">

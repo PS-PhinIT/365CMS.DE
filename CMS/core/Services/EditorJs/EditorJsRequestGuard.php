@@ -34,6 +34,11 @@ final class EditorJsRequestGuard
         $currentUser = \CMS\Auth::instance()->currentUser();
         $userId = (int) ($currentUser->id ?? 0);
 
+        // 4.6.1: `content.editors` öffnet die Editoren auch ohne das Recht, im Mitgliederbereich zu schreiben.
+        if ($userId > 0 && (\CMS\Services\AdminMenu\DelegatedAdminAccess::opensEditor('posts') || \CMS\Services\AdminMenu\DelegatedAdminAccess::opensEditor('pages'))) {
+            return ['admin' => false, 'user_id' => $userId];
+        }
+
         if ($userId <= 0 || !class_exists(\CMS\Services\MemberService::class)) {
             throw new \RuntimeException('Nicht autorisiert.', 403);
         }

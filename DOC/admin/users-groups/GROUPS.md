@@ -32,10 +32,10 @@ Die Seite zeigt je Gruppe Mitgliederzahl, verknüpftes Paket und Status sowie Ke
 | `action` / `bulk_action` | Wirkung |
 |---|---|
 | `save` | Gruppe anlegen oder aktualisieren. `member_add` und `member_remove` enthalten nur die Änderungen, als Kennungen mit Komma; alle übrigen Mitglieder bleiben (seit 4.4.5) |
-| `delete` | Gruppe löschen (Mitgliedschaften werden entfernt, Benutzer bleiben) |
+| `delete` | Gruppe löschen (Mitgliedschaften werden entfernt, Benutzer bleiben); seit 4.6.1 **abgelehnt**, solange eine Zugriffsregel die Gruppe nennt |
 | `bulk` → `activate` / `deactivate` | Status setzen |
 | `bulk` → `set_plan` / `clear_plan` | Paket zuweisen bzw. entfernen |
-| `bulk` → `delete` | Gruppen löschen |
+| `bulk` → `delete` | Gruppen löschen; nennt eine Zugriffsregel eine davon, bleibt die ganze Auswahl bestehen (seit 4.6.1) |
 
 ### Verwandte Dokumente
 

@@ -20,7 +20,7 @@ Since 4.5.1 an update deletes no file that did not ship with the CMS. Own folder
 | Bereich | Inhalt |
 |---|---|
 | Core | installierte Version (`CMS\Version::CURRENT`, derzeit `4.6.0`), verfügbare Version laut Update-Quelle, Release-Notizen, kritisch ja/nein (bei `"critical": true` roter Hinweis „Kritisches Update verfügbar“) |
-| Datenbank | installierte und Ziel-Schema-Version (`SchemaManager::SCHEMA_VERSION`, seit 4.6.0 `v36`), Downgrade-Erkennung |
+| Datenbank | installierte und Ziel-Schema-Version (`SchemaManager::SCHEMA_VERSION`, seit 4.6.1 `v37`), Downgrade-Erkennung |
 | Plugins | installierte vs. verfügbare Versionen aus der Plugin-Registry |
 | Theme | aktives Theme vs. Marktplatz-Version |
 | Systemvoraussetzungen | PHP-Version, MySQL/MariaDB-Version, Erweiterungen (`pdo`, `pdo_mysql`, `mbstring`, `json`, `curl`, `gd`, `zip`, seit 4.2.9 empfohlen `sodium`), Schreibrechte (`uploads`, `cache`, `logs`, Backup-Verzeichnis `backups` bzw. seit 4.0.0 `CMS_BACKUP_PATH`, `assets`), freier Speicherplatz |

@@ -133,7 +133,12 @@
         initTabs(card);
         initHelpers(card);
         initMedia(card, config);
-        card.querySelectorAll('[data-cf-references]').forEach(function (root) { initReferences(root, config, update); });
+        card.querySelectorAll('[data-cf-references]').forEach(function (root) {
+            // Für die Rolle gesperrt (4.6.1): Die gewählten Einträge bleiben als Liste stehen.
+            if (!root.closest('[data-cms-field-locked]')) {
+                initReferences(root, config, update);
+            }
+        });
         update();
     }
 

@@ -18,7 +18,7 @@ const CMS_ADMIN_TRASH_CAPABILITY = 'manage_trash';
 
 function cms_admin_trash_can_access(): bool
 {
-    return Auth::instance()->isAdmin() && Auth::instance()->hasCapability(CMS_ADMIN_TRASH_CAPABILITY);
+    return (Auth::instance()->isAdmin() && Auth::instance()->hasCapability(CMS_ADMIN_TRASH_CAPABILITY)) || \CMS\Services\AdminMenu\DelegatedAdminAccess::opensEditor('trash');
 }
 
 if (!cms_admin_trash_can_access()) {

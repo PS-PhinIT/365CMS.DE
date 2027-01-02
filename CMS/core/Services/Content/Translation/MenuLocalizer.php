@@ -173,7 +173,7 @@ final class MenuLocalizer
         $marks = static fn (array $values): string => implode(',', array_fill(0, count($values), '?'));
         if ($slugs !== []) {
             $rows = $db->get_results(
-                "SELECT p.id, p.slug, p.slug_en FROM {$prefix}pages p WHERE p.slug IN ({$marks($slugs)}) AND p.status = 'published' AND p.trashed_at IS NULL AND "
+                "SELECT p.id, p.slug, p.slug_en FROM {$prefix}pages p WHERE p.slug IN ({$marks($slugs)}) AND " . \cms_post_publication_where('p') . ' AND p.trashed_at IS NULL AND '
                 . $localization->buildPageAvailabilitySql('p', $locale),
                 array_map('strval', array_keys($slugs))
             ) ?: [];
@@ -205,7 +205,7 @@ final class MenuLocalizer
             }
             if ($entries !== []) {
                 $rows = $db->get_results(
-                    "SELECT p.id, p.slug, p.slug_en FROM {$prefix}content_entries p WHERE p.content_type_id = ? AND p.slug IN ({$marks($entries)}) AND p.trashed_at IS NULL AND "
+                    "SELECT p.id, p.slug, p.slug_en FROM {$prefix}content_entries p WHERE p.content_type_id = ? AND p.slug IN ({$marks($entries)}) AND " . \cms_post_publication_where('p') . ' AND p.trashed_at IS NULL AND '
                     . (LocaleRegistry::isTableLocale($locale) ? TranslationRepository::availabilitySql('content_entry', 'p', $locale) : ContentLocalizationService::pageLocaleAvailabilityExpression($locale, 'p')),
                     [$type->id, ...array_map('strval', array_keys($entries))]
                 ) ?: [];

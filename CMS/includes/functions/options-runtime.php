@@ -391,77 +391,28 @@ function cms_escape_like(string $value, string $escape = '\\'): string {
 }
 
 /**
- * SQL-Fragment für öffentlich sichtbare Blog-Beiträge.
+ * SQL-Fragment für öffentlich sichtbare Beiträge, Seiten und Einträge: veröffentlicht und Termin erreicht.
  */
 function cms_post_publication_where(string $alias = ''): string {
-    $normalizedAlias = trim($alias);
-    if ($normalizedAlias !== '') {
-        $normalizedAlias = rtrim($normalizedAlias, '.') . '.';
-    }
-
-    $currentDateTime = date('Y-m-d H:i:s');
-
-    return "({$normalizedAlias}status = 'published' AND ({$normalizedAlias}published_at IS NULL OR {$normalizedAlias}published_at <= '{$currentDateTime}'))";
+    return \CMS\Services\Content\Publication::sql($alias);
 }
 
 /**
- * Prüft, ob ein Beitrag bereits öffentlich sichtbar ist.
+ * Prüft, ob ein Beitrag, eine Seite oder ein Eintrag bereits öffentlich sichtbar ist.
  *
  * @param array<string,mixed>|object $post
  */
 function cms_post_is_publicly_visible(array|object $post): bool {
-    $status = is_array($post)
-        ? (string) ($post['status'] ?? '')
-        : (string) ($post->status ?? '');
-
-    if ($status !== 'published') {
-        return false;
-    }
-
-    $publishedAt = is_array($post)
-        ? trim((string) ($post['published_at'] ?? ''))
-        : trim((string) ($post->published_at ?? ''));
-
-    if ($publishedAt === '') {
-        return true;
-    }
-
-    $timestamp = strtotime($publishedAt);
-    if ($timestamp === false) {
-        return true;
-    }
-
-    return $timestamp <= time();
+    return \CMS\Services\Content\Publication::isPublic($post);
 }
 
 /**
- * Prüft, ob ein Beitrag als geplant markiert ist.
+ * Prüft, ob ein Beitrag, eine Seite oder ein Eintrag veröffentlicht ist, sein Termin aber noch in der Zukunft liegt.
  *
  * @param array<string,mixed>|object $post
  */
 function cms_post_is_scheduled(array|object $post): bool {
-    $status = is_array($post)
-        ? (string) ($post['status'] ?? '')
-        : (string) ($post->status ?? '');
-
-    if ($status !== 'published') {
-        return false;
-    }
-
-    $publishedAt = is_array($post)
-        ? trim((string) ($post['published_at'] ?? ''))
-        : trim((string) ($post->published_at ?? ''));
-
-    if ($publishedAt === '') {
-        return false;
-    }
-
-    $timestamp = strtotime($publishedAt);
-    if ($timestamp === false) {
-        return false;
-    }
-
-    return $timestamp > time();
+    return \CMS\Services\Content\Publication::isScheduled($post);
 }
 
 /**

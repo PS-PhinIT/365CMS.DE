@@ -209,7 +209,7 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [x] 4.6.0: E-Rechnung als ZUGFeRD und XRechnung gebaut (V50-23), Schema v36 (02.01.2027, Gruppen `einvoice`, `einvoice-pdf`, `invoices`, `invoice-admin`, `checkout-business`, `schema-v36`).
 - [x] 4.6.0: Läufe Z1 bis Z8 ([v4/4.6-AUDIT.md](v4/4.6-AUDIT.md#stufe-460), 02.01.2027).
 - [x] 4.6.0: Läufe Z9 und Z10, Auslieferung (02.01.2027).
-- [ ] 4.6.1: Gleichzeitiges Anlegen desselben Eintrags in `UpdateService::setCache()` ohne Fehlermeldung (A46-0-17).
+- [x] 4.6.1: Gleichzeitiges Anlegen desselben Eintrags in `UpdateService::setCache()` ohne Fehlermeldung (A46-0-17).
 - [ ] 4.6.0: Muster mit der amtlichen Prüfkonfiguration der KoSIT prüfen, sobald sie erreichbar ist.
 - [ ] 4.6.0: Entscheiden, ob ein Telefon aus der Karte „E-Rechnung“ auch bei ausgeschalteter E-Rechnung auf dem PDF steht (A46-0-04).
 - [ ] Steuersatz an der Bestellung speichern, damit Kleinstbeträge bis 1,00 Euro den richtigen Satz nennen (A46-0-05, auch in älteren Versionen).
@@ -217,7 +217,7 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [ ] Verlängerungen: Wird die Rechnung später von Hand erstellt, richtet sich der Zeitraum nach dem Zahlungsdatum (Fund vom 02.01.2027).
 - [ ] Übrige Texte der Kasse übersetzen; bisher gibt es nur die Felder zur E-Rechnung auf Englisch.
 - [ ] Nach XRechnung 4.0 und der nächsten Fassung von ZUGFeRD die Regelstände erneuern, dabei griechische USt-IdNr. erneut prüfen (A46-0-03).
-- [ ] 4.6.1: Rechte je Bereich, Kategorie, Sprache und Feld (V50-02), Schema v37.
+- [x] 4.6.1: Rechte je Bereich, Kategorie, Sprache und Feld (V50-02), Schema v37, gebaut und gegengeprüft (02.01.2027).
 - [ ] 4.6.1: Zugriffsregeln für Inhalte und Blöcke, gemeinsame Prüfung der Mitgliedschaft (V50-03).
 - [ ] 4.6.2: Zeitversetzte Freigabe, Pause, Testphase ohne Zahlungsmittel (V50-21, V50-22), Schema v38.
 - [ ] 4.6.3: Gutscheine, Testphase mit Zahlungsmittel (V50-22), Schema v39. Die Testphase wartet auf die rechtliche Prüfung der Kasse.

@@ -35,7 +35,7 @@ const CMS_ADMIN_PAGES_WRITE_CAPABILITY = 'manage_pages';
 
 function cms_admin_pages_can_access(): bool
 {
-    return Auth::instance()->isAdmin() && Auth::instance()->hasCapability(CMS_ADMIN_PAGES_WRITE_CAPABILITY);
+    return (Auth::instance()->isAdmin() && Auth::instance()->hasCapability(CMS_ADMIN_PAGES_WRITE_CAPABILITY)) || \CMS\Services\AdminMenu\DelegatedAdminAccess::opensEditor('pages');
 }
 
 /**
@@ -285,13 +285,15 @@ function cms_admin_pages_view_config(PagesModule $module, string $view, ?array $
 {
     $normalizedView = cms_admin_pages_normalize_view($view);
     $editorLocale = cms_admin_pages_normalize_editor_locale($editorLocale);
+    // KI und Übersetzungsdienst bleiben Administratoren vorbehalten.
+    $isAdmin = Auth::instance()->isAdmin();
     // Übersetzungsdienst (4.4.0, V44-11.4): nur in der EN-Ansicht und nur, wenn er eingerichtet ist.
-    $translationService = $editorLocale === 'en' && \CMS\Services\Content\Translation\TranslationEditorService::canEdit('page')
+    $translationService = $isAdmin && $editorLocale === 'en' && \CMS\Services\Content\Translation\TranslationEditorService::canEdit('page')
         ? \CMS\Services\Content\Translation\MachineTranslationService::getInstance()->status() : ['ready' => false, 'label' => ''];
     $translationServiceLabel = $translationService['ready'] ? $translationService['label'] : '';
-    $aiTranslationEnabled = !class_exists(CoreModuleService::class)
-        || CoreModuleService::getInstance()->isModuleEnabled('ai_services');
-    $aiSeoMetadataState = cms_admin_pages_ai_seo_metadata_state($editorLocale);
+    $aiTranslationEnabled = $isAdmin && (!class_exists(CoreModuleService::class)
+        || CoreModuleService::getInstance()->isModuleEnabled('ai_services'));
+    $aiSeoMetadataState = $isAdmin ? cms_admin_pages_ai_seo_metadata_state($editorLocale) : ['available' => false, 'reason' => ''];
     $aiSeoMetadataEnabled = $aiSeoMetadataState['available'];
     $baseTemplateVars = [
         'editorMediaToken' => Security::instance()->generateToken('editorjs_media'),
@@ -302,7 +304,7 @@ function cms_admin_pages_view_config(PagesModule $module, string $view, ?array $
         'aiTranslationUrl' => $aiTranslationEnabled ? '/admin/ai-translate-editorjs' : '',
         'aiSeoMetadataEnabled' => $aiSeoMetadataEnabled,
         'aiSeoMetadataUnavailableReason' => $aiSeoMetadataState['reason'],
-        'aiSettingsUrl' => cms_admin_pages_ai_settings_url(),
+        'aiSettingsUrl' => $isAdmin ? cms_admin_pages_ai_settings_url() : '',
         'aiSeoMetadataToken' => $aiSeoMetadataEnabled ? Security::instance()->generateToken('admin_ai_seo_metadata') : '',
         'aiSeoMetadataUrl' => $aiSeoMetadataEnabled ? '/admin/ai-generate-seo-metadata' : '',
         'editorLocale' => $editorLocale,
@@ -310,6 +312,10 @@ function cms_admin_pages_view_config(PagesModule $module, string $view, ?array $
     ];
 
     if ($normalizedView === 'edit') {
+        if (!is_array($overrideEditData) && cms_admin_pages_normalize_positive_id($_GET['id'] ?? 0) === 0 && !\CMS\Services\Content\Access\ContentRights::allowsAny(\CMS\Services\Content\Access\RightsActor::current(), \CMS\Services\Content\Access\ContentRights::CREATE, 'page')) {
+            cms_admin_section_shell_flash('admin_alert', ['type' => 'danger', 'message' => (string) __('content_editors.no_create')]);
+            cms_admin_section_shell_redirect(cms_admin_pages_target_url());
+        }
         // Page/Post edit routes use the local EditorJS runtime by default; fallback is handled client-side only after init failure.
         $useEditorJs = true;
         $pageAssets = [];

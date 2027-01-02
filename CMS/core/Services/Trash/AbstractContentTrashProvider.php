@@ -22,6 +22,13 @@ use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\ContentTypes\TrashItem;
 use CMS\Services\ContentTypes\TrashResult;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsScope;
+use CMS\Services\Content\Access\RightsSubject;
+use CMS\Services\Content\Access\RightsText;
+use CMS\Services\Content\ContentStatus;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -146,7 +153,7 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
     public function trash(int $id, int $userId): TrashResult
     {
         $row = $this->fetchRow($id);
-        if ($row === null) {
+        if ($row === null || !$this->allows($id, $userId, ContentRights::TRASH)) {
             return TrashResult::failure(TrashResult::CODE_NOT_FOUND, TrashSupport::t('trash.error.not_found'));
         }
 
@@ -197,7 +204,7 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
     public function restore(int $id, int $userId): TrashResult
     {
         $row = $this->fetchRow($id);
-        if ($row === null) {
+        if ($row === null || !$this->allows($id, $userId, ContentRights::TRASH)) {
             return TrashResult::failure(TrashResult::CODE_NOT_FOUND, TrashSupport::t('trash.error.not_found'));
         }
 
@@ -206,6 +213,9 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
         }
 
         $status = in_array($row['previous_status'], $this->restorableStatuses(), true) ? $row['previous_status'] : 'draft';
+        // 4.6.1: Öffentlich wird er nur wieder, wenn das Konto in diesem Bereich veröffentlichen darf.
+        $held = ContentStatus::isPublishing($status) && !$this->allows($id, $userId, ContentRights::PUBLISH);
+        $status = $held ? 'draft' : $status;
         $originalSlug = $row['trash_slug'] !== '' ? $row['trash_slug'] : $row['slug'];
         $slug = TrashSlug::resolve(
             $originalSlug,
@@ -261,6 +271,10 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
             $message .= ' ' . TrashSupport::t('trash.msg.slug_changed', $originalSlug !== '' ? $originalSlug : '—', $slug);
         }
 
+        if ($held) {
+            $message .= ' ' . RightsText::get('bulk.restored_draft');
+        }
+
         return TrashResult::success($message, [
             'id' => $id,
             'status' => $status,
@@ -278,7 +292,7 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
     public function deletePermanently(int $id, int $userId, bool $confirmed = false): TrashResult
     {
         $row = $this->fetchRow($id);
-        if ($row === null) {
+        if ($row === null || !$this->allows($id, $userId, ContentRights::DELETE)) {
             return TrashResult::failure(TrashResult::CODE_NOT_FOUND, TrashSupport::t('trash.error.not_found'));
         }
 
@@ -361,12 +375,40 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
     }
 
     /**
+     * Die ältesten Einträge, die das angemeldete Konto endgültig löschen darf, für „Papierkorb leeren“ (4.6.1).
+     *
+     * @return list<int>
+     */
+    public function deletableIds(int $limit): array
+    {
+        $actor = RightsActor::current();
+        $scope = ContentRights::restricts($actor, $this->type()) ? RightsScope::forType($actor, ContentRights::DELETE, $this->type(), 't') : null;
+
+        return array_values(array_map(intval(...), $this->db->get_col(
+            "SELECT t.id FROM {$this->prefix}{$this->table()} t WHERE t.status = 'trash'" . $this->scopeSql('t.') . ($scope !== null ? " AND {$scope->sql}" : '') . ' ORDER BY t.trashed_at ASC, t.id ASC LIMIT ?',
+            [...($scope->params ?? []), max(1, $limit)]
+        ) ?: []));
+    }
+
+    /** Erlauben die Bereichsregeln des Kontos die Aktion? Ohne Konto handelt das CMS selbst, etwa beim automatischen Leeren. */
+    private function allows(int $id, int $userId, string $action): bool
+    {
+        if ($userId <= 0 || FieldGuard::restrictedActor($userId, $this->type()) === null) {
+            return true;
+        }
+        $subject = RightsSubject::load($this->type(), $id);
+
+        return $subject !== null && FieldGuard::allows($userId, $action, $subject, $action === ContentRights::PUBLISH ? ContentRights::MAIN_LOCALE : null);
+    }
+
+    /**
      * @return array{0:string,1:list<mixed>}
      */
     protected function trashWhere(string $search): array
     {
-        $where = "t.status = 'trash'" . $this->scopeSql('t.');
-        $params = [];
+        $scope = RightsScope::visible($this->type(), 't');
+        $where = "t.status = 'trash'" . $this->scopeSql('t.') . ($scope->isUnrestricted() ? '' : ' AND ' . $scope->sql);
+        $params = $scope->params;
         $search = trim($search);
         if ($search !== '') {
             $like = TrashSupport::likePattern($search);
@@ -375,7 +417,7 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
                 $columns[] = 't.trash_slug';
             }
             $where .= ' AND (' . implode(' OR ', array_map(static fn (string $column): string => $column . ' LIKE ?', $columns)) . ')';
-            $params = array_fill(0, count($columns), $like);
+            array_push($params, ...array_fill(0, count($columns), $like));
         }
 
         return [$where, $params];

@@ -2632,8 +2632,8 @@ T::run('W3.6: alerts:* gegen MariaDB (eigener Prozess je Aufruf, Audit)', static
     T::same([1, 'not_found'], [($r = $cli('alerts:resolve', 'plugin:weg:sync', '--json'))['code'], $r['json']['errors'][0]['code'] ?? null], 'alerts:resolve zweites Mal: Exit 1, not_found');
 
     $check = $cli('alerts:check', '--json');
-    // Audit 4.3 OPS-07 (4.3.3): siebter Prüfer ops.lock_overdue (keine Sperre gehalten: entwarnt).
-    T::same(['cron.stale', 'backup.stale', 'mail.queue_stale', 'mail.queue_poisoned', 'disk.low', 'schema.pending', 'ops.lock_overdue', 'content.approval_overdue'], array_keys($check['json']['data']['checks'] ?? []), 'alerts:check: alle acht Prüfer', $check['stdout'] . $check['stderr']);
+    // Audit 4.3 OPS-07 (4.3.3): siebter Prüfer ops.lock_overdue (keine Sperre gehalten: entwarnt); seit 4.6.1 neunter content.rule_flags.
+    T::same(['cron.stale', 'backup.stale', 'mail.queue_stale', 'mail.queue_poisoned', 'disk.low', 'schema.pending', 'ops.lock_overdue', 'content.approval_overdue', 'content.rule_flags'], array_keys($check['json']['data']['checks'] ?? []), 'alerts:check: alle neun Prüfer', $check['stdout'] . $check['stderr']);
     T::same('resolved', $check['json']['data']['checks']['ops.lock_overdue'] ?? null, 'alerts:check: keine überfällige Sperre');
 });
 

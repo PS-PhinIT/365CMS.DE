@@ -17,7 +17,7 @@ Die Seite zeigt alle Pakete mit Preisen, Limits, Status (aktiv/inaktiv), Hervorh
 |---|---|
 | `save` | Paket anlegen/ändern (Name Pflicht, Slug eindeutig) |
 | `toggle` | Aktiv/inaktiv umschalten |
-| `delete` | Paket löschen: **abgelehnt**, solange aktive Benutzer zugewiesen sind, Probe- oder pausierte Abos bestehen, Gruppen das Paket nutzen (beides seit 4.4.6, die Meldung nennt die Gruppen), es als Standardpaket für neue Mitglieder eingestellt ist (seit 4.4.6) oder Bestellungen dazu bestehen (seit 4.4.4; Paket dann deaktivieren) |
+| `delete` | Paket löschen: **abgelehnt**, solange aktive Benutzer zugewiesen sind, Probe- oder pausierte Abos bestehen, Gruppen das Paket nutzen (beides seit 4.4.6, die Meldung nennt die Gruppen), es als Standardpaket für neue Mitglieder eingestellt ist (seit 4.4.6) oder Bestellungen dazu bestehen (seit 4.4.4; Paket dann deaktivieren); seit 4.6.1 auch, solange ein Download oder eine Zugriffsregel es verlangt |
 | `seed_defaults` | Legt die sechs Standardpakete an bzw. ergänzt fehlende; „Professional“ wird als empfohlen markiert |
 | `save_package_settings` | Abrechnungseinstellungen speichern (siehe unten) |
 

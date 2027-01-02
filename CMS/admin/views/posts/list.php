@@ -34,6 +34,7 @@ $statusLabels = [
 $tt = static fn (string $key, string|int ...$args): string => htmlspecialchars(\CMS\Services\Trash\TrashSupport::t($key, ...$args), ENT_QUOTES, 'UTF-8');
 $pagination = is_array($data['pagination'] ?? null) ? $data['pagination'] : ['page' => 1, 'pages' => 1, 'per_page' => count($posts), 'total' => count($posts)];
 // Audit 4.3.6 (PERF-13): Zeilensymbole aus dem Sprite der Seite statt je Zeile als Inline-SVG.
+$editorActions = \CMS\Services\Content\Access\EditorActions::anywhere('post');
 $rowIcon = static fn (string $name): string => \CMS\Services\AdminListIcons::icon($name);
 ?>
 
@@ -69,17 +70,19 @@ $extraColumns = $listState->extraColumns(array_column($posts, 'id'));
                     <span><a href="/admin/posts?status=trash" class="<?php echo $isTrashView ? 'fw-semibold' : 'text-reset'; ?>"><?php echo $tt('trash.list.status_label'); ?>: <?php echo $trashCount; ?></a></span>
                 </div>
             </div>
+            <?php if ($editorActions['create']): ?>
             <a href="/admin/posts?action=edit" class="btn btn-primary">
                 <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 5l0 14"/><path d="M5 12l14 0"/></svg>
                 Neuer Beitrag
             </a>
+            <?php endif; ?>
         </div>
     </div>
 </div>
 
 <div class="page-body">
     <div class="container-xl">
-        <?php echo \CMS\Services\AdminListIcons::sprite(['edit', 'trash', 'trash-x', 'restore']); ?>
+        <?php echo \CMS\Services\AdminListIcons::sprite(!\CMS\Services\AdminMenu\DelegatedAdminAccess::isEditor() ? ['edit', 'trash', 'trash-x', 'restore'] : ['edit', 'eye', 'trash', 'trash-x', 'restore']); ?>
         <?php /* Audit 4.3.6 (PERF-03): ein Formular für die Zeilenaktionen; die Schaltflächen tragen Aktion und ID als data-Attribute. */ ?>
         <form method="post" action="/admin/posts" id="postsRowActionForm" class="d-none">
             <?= $listState->returnField() ?>
@@ -172,7 +175,8 @@ $extraColumns = $listState->extraColumns(array_column($posts, 'id'));
                     'form_action' => '/admin/posts',
                     'csrf_token' => (string) $csrfToken,
                     'fields' => ['action' => 'empty_trash'],
-                    'central_link' => \CMS\Services\Trash\TrashService::getInstance()->canManage(),
+                    'can_empty' => $editorActions['delete'],
+                    'central_link' => \CMS\Services\Trash\TrashService::getInstance()->canManage() && \CMS\Services\AdminMenu\CommandCatalog::canOpen('/admin/trash'),
                 ];
                 require __DIR__ . '/../partials/trash-list-bar.php';
                 ?>
@@ -190,25 +194,45 @@ $extraColumns = $listState->extraColumns(array_column($posts, 'id'));
                     <label for="bulkActionPosts" class="form-label mb-0 small text-secondary"><?php echo $tt('trash.list.bulk_label'); ?></label>
                     <select name="bulk_action" id="bulkActionPosts" class="form-select form-select-sm w-auto">
                         <option value=""><?php echo $tt('trash.list.bulk_placeholder'); ?></option>
+                        <?php if ($editorActions['trash']): ?>
                         <option value="restore"><?php echo $tt('trash.action.restore'); ?></option>
+                        <?php endif; ?>
+                        <?php if ($editorActions['delete']): ?>
                         <option value="delete_permanently"><?php echo $tt('trash.action.delete_permanently'); ?></option>
+                        <?php endif; ?>
                     </select>
                     <button type="submit" id="bulkSubmitPosts" class="btn btn-sm btn-primary" disabled>Anwenden</button>
+                    <?php if ($editorActions['delete']): ?>
                     <button type="button" id="bulkDeletePosts" class="btn btn-sm btn-danger" data-bulk-action="delete_permanently"><?php echo $tt('trash.action.delete_permanently'); ?></button>
+                    <?php endif; ?>
                     <?php else: ?>
                     <label for="bulkActionPosts" class="form-label mb-0 small text-secondary">Status ändern</label>
                     <select name="bulk_action" id="bulkActionPosts" class="form-select form-select-sm w-auto">
                         <option value="">Status wählen…</option>
+                        <?php if ($editorActions['publish']): ?>
                         <option value="publish">Veröffentlichen</option>
+                        <?php endif; ?>
+                        <?php if ($editorActions['edit']): ?>
                         <option value="draft">Als Entwurf setzen</option>
+                        <?php endif; ?>
+                        <?php if ($editorActions['category']): ?>
                         <option value="set_category">Kategorie(n) setzen</option>
+                        <?php endif; ?>
+                        <?php if ($editorActions['category']): ?>
                         <option value="clear_category">Kategorie entfernen</option>
+                        <?php endif; ?>
+                        <?php if ($editorActions['byline']): ?>
                         <option value="set_author_display_name">Autoren-Anzeigenamen setzen</option>
+                        <?php endif; ?>
+                        <?php if ($editorActions['byline']): ?>
                         <option value="clear_author_display_name">Autoren-Anzeigenamen zurücksetzen</option>
+                        <?php endif; ?>
                         <?php if (\CMS\Services\Content\Releases\ReleaseService::isOffered()): ?>
                             <option value="add_to_release"><?php echo htmlspecialchars(\CMS\Services\Content\Releases\ReleaseService::text('add_to'), ENT_QUOTES, 'UTF-8'); ?></option>
                         <?php endif; ?>
+                        <?php if ($editorActions['trash']): ?>
                         <option value="trash"><?php echo $tt('trash.action.move'); ?></option>
+                        <?php endif; ?>
                     </select>
                     <select name="bulk_category_ids[]" id="bulkCategoryPosts" class="form-select form-select-sm w-auto d-none" multiple size="6" aria-label="Bulk-Kategorien auswählen">
                         <?php foreach ($categories as $cat): ?>
@@ -222,7 +246,9 @@ $extraColumns = $listState->extraColumns(array_column($posts, 'id'));
                            maxlength="150"
                            placeholder="Neuer Anzeigename für ausgewählte Beiträge">
                     <button type="submit" id="bulkSubmitPosts" class="btn btn-sm btn-primary" disabled>Anwenden</button>
+                    <?php if ($editorActions['trash']): ?>
                     <button type="button" id="bulkDeletePosts" class="btn btn-sm btn-danger" data-bulk-action="trash"><?php echo $tt('trash.action.move'); ?></button>
+                    <?php endif; ?>
                     <?php endif; ?>
                     <button type="button" id="bulkCancelPosts" class="btn btn-sm btn-link p-0 text-decoration-none">Abbrechen</button>
                 </form>
@@ -240,7 +266,9 @@ $extraColumns = $listState->extraColumns(array_column($posts, 'id'));
                     <thead>
                         <tr>
                             <th class="w-1">
+                                <?php if (array_any(['edit', 'publish', 'trash', 'delete'], static fn (string $action): bool => $editorActions[$action])): ?>
                                 <input class="form-check-input" type="checkbox" id="postsSelectAll" aria-label="Alle Beiträge auswählen">
+                                <?php endif; ?>
                             </th>
                             <?= $listState->header('title', 'Titel', 'content-listing-table__title-col') ?>
 
@@ -324,14 +352,19 @@ $extraColumns = $listState->extraColumns(array_column($posts, 'id'));
                             $postAuthorSeed = strtolower(trim((string)($postAuthorEmail !== '' ? $postAuthorEmail : $postAuthor)));
                             $postAuthorHue = abs((int)crc32($postAuthorSeed !== '' ? $postAuthorSeed : 'na')) % 360;
                             ?>
+                            <?php $rowActions = \CMS\Services\Content\Access\EditorActions::forRow('post', $post); ?>
                             <tr class="content-listing-table__row"
-                                <?php if (!$isTrashView): ?>data-edit-url="/admin/posts?action=edit&id=<?php echo $postId; ?>"<?php endif; ?>>
+                                <?php if (!$isTrashView && $rowActions['edit']): ?>data-edit-url="/admin/posts?action=edit&id=<?php echo $postId; ?>"<?php endif; ?>>
                                 <td>
+                                    <?php if (in_array(true, array_slice($rowActions, 1), true)): ?>
                                     <input class="form-check-input" type="checkbox" name="ids[]" value="<?php echo $postId; ?>" form="bulkFormPosts" aria-label="Beitrag #<?php echo $postId; ?> auswählen">
+                                    <?php endif; ?>
                                 </td>
                                 <td class="content-listing-table__title-cell">
                                     <?php if ($isTrashView): ?>
                                         <span class="fw-medium"><?php echo htmlspecialchars($postTitle !== '' ? $postTitle : 'Ohne Titel', ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php elseif (!$rowActions['edit']): ?>
+                                        <a href="<?php echo htmlspecialchars(\CMS\Services\Content\Access\EditorActions::viewUrl('post', $postId), ENT_QUOTES, 'UTF-8'); ?>" class="text-reset fw-medium"><?php echo htmlspecialchars($postTitle !== '' ? $postTitle : 'Ohne Titel', ENT_QUOTES, 'UTF-8'); ?></a>
                                     <?php else: ?>
                                     <a href="/admin/posts?action=edit&id=<?php echo $postId; ?>" class="text-reset fw-medium">
                                         <?php echo htmlspecialchars($postTitle !== '' ? $postTitle : 'Ohne Titel', ENT_QUOTES, 'UTF-8'); ?>
@@ -346,6 +379,9 @@ $extraColumns = $listState->extraColumns(array_column($posts, 'id'));
                                     <?php endif; ?>
                                     <?php if (isset($data['editors'][$postId])): ?>
                                         <span class="badge bg-yellow-lt ms-2"><?php echo htmlspecialchars((string) $data['editors'][$postId], ENT_QUOTES, 'UTF-8'); ?> bearbeitet gerade</span>
+                                    <?php endif; ?>
+                                    <?php if (!$rowActions['edit'] && !$isTrashView): ?>
+                                        <?php $editRefusal = ['type' => 'post', 'row' => $post, 'title' => $postTitle !== '' ? $postTitle : '#' . $postId]; require __DIR__ . '/../partials/edit-refusal.php'; ?>
                                     <?php endif; ?>
                                 </td>
                                 <?php if ($listState->shows('slug')): ?>
@@ -401,11 +437,21 @@ $extraColumns = $listState->extraColumns(array_column($posts, 'id'));
                                 <td class="table-actions content-listing-table__actions-cell">
                                     <div class="table-row-actions table-row-actions--icons">
                                         <?php if ($isTrashView): ?>
+<?php if ($rowActions['trash']): ?>
 <button type="button" form="postsRowActionForm" class="btn btn-outline-success btn-sm btn-icon js-row-action" data-row-action="restore" data-row-id="<?php echo $postId; ?>" aria-label="<?php echo $tt('trash.action.restore'); ?>" title="<?php echo $tt('trash.action.restore'); ?>"><?php echo $rowIcon('restore'); ?></button>
+<?php endif; ?>
+<?php if ($rowActions['delete']): ?>
 <button type="button" form="postsRowActionForm" class="btn btn-ghost-danger btn-sm btn-icon content-listing-delete-action js-row-action" data-row-action="delete_permanently" data-row-id="<?php echo $postId; ?>" aria-label="<?php echo $tt('trash.action.delete_permanently'); ?>" title="<?php echo $tt('trash.action.delete_permanently'); ?>" data-cms-confirm-modal data-cms-confirm-title="<?php echo $tt('trash.confirm.delete_title'); ?>" data-cms-confirm-message="<?php echo $tt('trash.confirm.delete_message'); ?>" data-cms-confirm-text="<?php echo $tt('trash.action.delete_permanently'); ?>" data-cms-confirm-class="btn-danger"><?php echo $rowIcon('trash-x'); ?></button>
+<?php endif; ?>
                                         <?php else: ?>
+<?php if ($rowActions['edit']): ?>
 <a href="/admin/posts?action=edit&id=<?php echo $postId; ?>" class="btn btn-outline-primary btn-sm btn-icon js-row-action" aria-label="Beitrag bearbeiten" title="Bearbeiten"><?php echo $rowIcon('edit'); ?></a>
+<?php else: ?>
+<a href="<?php echo htmlspecialchars(\CMS\Services\Content\Access\EditorActions::viewUrl('post', $postId), ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm btn-icon js-row-action" aria-label="<?php echo htmlspecialchars(__('content_editors.view') . ' #' . $postId, ENT_QUOTES, 'UTF-8'); ?>" title="<?php echo htmlspecialchars(__('content_editors.view'), ENT_QUOTES, 'UTF-8'); ?>"><?php echo $rowIcon('eye'); ?></a>
+<?php endif; ?>
+<?php if ($rowActions['trash']): ?>
 <button type="button" form="postsRowActionForm" class="btn btn-ghost-danger btn-sm btn-icon content-listing-delete-action js-row-action" data-row-action="trash" data-row-id="<?php echo $postId; ?>" aria-label="<?php echo $tt('trash.action.move'); ?>" title="<?php echo $tt('trash.action.move'); ?>" data-cms-confirm-modal data-cms-confirm-title="<?php echo $tt('trash.confirm.move_title'); ?>" data-cms-confirm-message="<?php echo $tt('trash.confirm.move_message'); ?>" data-cms-confirm-text="<?php echo $tt('trash.action.move'); ?>" data-cms-confirm-class="btn-danger"><?php echo $rowIcon('trash'); ?></button>
+<?php endif; ?>
                                         <?php endif; ?>
                                     </div>
                                 </td>

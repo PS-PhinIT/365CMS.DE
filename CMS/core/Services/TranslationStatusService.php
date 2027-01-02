@@ -23,6 +23,7 @@ use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Access\RightsScope;
 use CMS\Services\Content\Drafts\ContentDraft;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Translation\FeatureTranslation;
@@ -297,6 +298,15 @@ final class TranslationStatusService
                 }
                 $where .= ' AND content_type_id IN (' . implode(',', array_fill(0, count($entryTypes), '?')) . ')';
                 $params = array_values($entryTypes);
+            }
+            if (!TranslationRepository::isTableOnly($type)) {
+                // 4.6.1: dieselbe Menge wie die Listen der Inhalte
+                $scope = $type === 'content_entry' ? RightsScope::visibleEntries() : RightsScope::visible($type);
+                if ($scope->isEmpty()) {
+                    continue;
+                }
+                $where .= $scope->isUnrestricted() ? '' : ' AND ' . $scope->sql;
+                array_push($params, ...$scope->params);
             }
             $search = trim($search);
             if ($search !== '') {

@@ -74,14 +74,17 @@ T::run('FUN-410-28: Kulanzzeit im Zugriff (Quelltext)', static function () use (
     $body = $method === false || $end === false ? '' : substr($manager, $method, $end - $method);
     T::check($body !== '', 'getUserSubscription gefunden');
     T::check(str_contains($body, "\$this->getIntSetting('grace_period_days', 3, 0, 365)"), 'Kulanzzeit aus der Einstellung (Standard 3, höchstens 365)');
-    T::check(str_contains($body, "us.provider_subscription_id IS NOT NULL AND us.provider_subscription_id <> '' AND us.cancelled_at IS NULL"), 'nur Anbieter-Abos, nicht gekündigt');
-    T::check(str_contains($body, 'us.end_date > DATE_SUB(NOW(), INTERVAL {$graceDays} DAY)'), 'Zugang längstens N Tage nach dem Laufzeitende');
+    // 4.6.1 (B46-07): Die Bedingung steht für Limits, Downloads und Inhalte gemeinsam in Membership::runningSql().
+    T::check(str_contains($body, "Membership::runningSql('us', \$this->getIntSetting('grace_period_days', 3, 0, 365))"), 'gemeinsame Bedingung');
+    $running = \CMS\Services\Access\Membership::runningSql('us', 3);
+    T::check(str_contains($running, "us.provider_subscription_id IS NOT NULL AND us.provider_subscription_id <> '' AND us.cancelled_at IS NULL"), 'nur Anbieter-Abos, nicht gekündigt', $running);
+    T::check(str_contains($running, 'us.end_date > DATE_SUB(NOW(), INTERVAL 3 DAY)'), 'Zugang längstens N Tage nach dem Laufzeitende', $running);
     T::check(str_contains($body, "AND us.status = 'active'"), 'nur aktive Abos (erstattete und beendete bleiben ausgeschlossen)');
-    T::check(str_contains($body, '$graceDays > 0') && str_contains($body, ": '';"), 'Kulanzzeit 0 lässt keine Klausel entstehen');
+    T::check(!str_contains(\CMS\Services\Access\Membership::runningSql('us', 0), 'provider_subscription_id'), 'Kulanzzeit 0 lässt keine Klausel entstehen');
 });
 
 T::run('Audit-Abschluss: Schema- und Rechte-Marker v26 (ab 4.2.0-Entwicklung: v27)', static function () use ($src): void {
-    T::check(in_array(\CMS\SchemaManager::SCHEMA_VERSION, ['v26', 'v27', 'v28', 'v29', 'v30', 'v31', 'v32', 'v33', 'v34', 'v35', 'v36'], true), 'SchemaManager: Marke v26 (4.1.x), v27 (4.2.x), v28 (4.3.0), v29 (4.3.6), v30 (4.4.0), v31 (4.5.0), v32 (4.5.1), v33 (4.5.2), v34 (4.5.3) oder v35 (4.5.4)');
+    T::check(in_array(\CMS\SchemaManager::SCHEMA_VERSION, ['v26', 'v27', 'v28', 'v29', 'v30', 'v31', 'v32', 'v33', 'v34', 'v35', 'v36', 'v37'], true), 'SchemaManager: Marke v26 (4.1.x), v27 (4.2.x), v28 (4.3.0), v29 (4.3.6), v30 (4.4.0), v31 (4.5.0), v32 (4.5.1), v33 (4.5.2), v34 (4.5.3) oder v35 (4.5.4)');
     T::same(\CMS\SchemaManager::SCHEMA_VERSION, \CMS\MigrationManager::SCHEMA_VERSION, 'MigrationManager: dieselbe Marke');
     $migration = $src('core/MigrationManager.php');
     T::check(str_contains($migration, '\\CMS\\Services\\Content\\ContentWorkflow::migrateCapabilities($this->db);'), 'capabilities_v26: Übernahme der Veröffentlichungsrechte läuft in der Migration');

@@ -20,6 +20,7 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\PageManager;
+use CMS\Services\Content\Access\ContentRights;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\Approval\PublishGate;
@@ -104,6 +105,10 @@ final class LinkReplacer
     /** @return array{success: bool, message?: string, error?: string} */
     public function apply(int $targetId, string $newUrl, int $userId): array
     {
+        $refused = ContentRights::siteWideRefusal($userId);
+        if ($refused !== null) {
+            return ['success' => false, 'error' => $refused];
+        }
         $target = $this->links->find($targetId);
         $newUrl = self::cleanUrl($newUrl);
         if ($target === null) {

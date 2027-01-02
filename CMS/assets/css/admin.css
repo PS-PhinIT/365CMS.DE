@@ -7830,3 +7830,25 @@ body.admin-body .admin-section-toolbar__actions {
         width: 100%;
     }
 }
+
+/* Bereichsregeln der Rollen (4.6.1): Kategoriebaum, Regelliste und Formular */
+.cms-rule-tree { max-height: 22rem; margin: .5rem 0; padding: .5rem .75rem; overflow-y: auto; border: 1px solid var(--tblr-border-color); border-radius: var(--tblr-border-radius); }
+.cms-rule-tree ul { margin: 0; padding: 0; list-style: none; }
+.cms-rule-tree ul ul { padding-left: 1.5rem; }
+.cms-rule-form__choices { margin-top: .5rem; }
+.cms-rule-form__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); column-gap: 1rem; }
+.cms-rule-list > li + li { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--tblr-border-color); }
+.cms-rule-details { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); gap: .25rem 1rem; }
+.cms-rule-details dt { font-size: .75rem; font-weight: 500; }
+.cms-rule-details dd { margin: 0; overflow-wrap: anywhere; }
+@supports selector(:has(a)) {
+    .cms-rule-form fieldset:has(input[name$="_mode"][value="all"]:checked) .cms-rule-form__choices { display: none; }
+}
+
+/* Gesperrte Felder im Editor (4.6.1) */
+.cms-field-lock { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; margin: .25rem 0 .5rem; font-size: .8125rem; }
+.cms-field-lock__why summary { text-decoration: underline; cursor: pointer; }
+.cms-field-lock__why p { margin: .25rem 0; max-width: 40rem; overflow-wrap: anywhere; }
+.cms-field-lock__why[open] { flex-basis: 100%; }
+.form-control[readonly][data-cms-locked],
+.form-select[disabled][data-cms-locked] { background-color: var(--tblr-bg-surface-secondary, #f6f8fb); cursor: default; }

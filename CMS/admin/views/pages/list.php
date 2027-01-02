@@ -40,6 +40,7 @@ $statusLabels = [
 $tt = static fn (string $key, string|int ...$args): string => htmlspecialchars(\CMS\Services\Trash\TrashSupport::t($key, ...$args), ENT_QUOTES, 'UTF-8');
 $pagination = is_array($listData['pagination'] ?? null) ? $listData['pagination'] : ['page' => 1, 'pages' => 1, 'per_page' => count($pages), 'total' => count($pages)];
 // Audit 4.3.6 (PERF-13): Zeilensymbole aus dem Sprite der Seite statt je Zeile als Inline-SVG.
+$editorActions = \CMS\Services\Content\Access\EditorActions::anywhere('page');
 $rowIcon = static fn (string $name): string => \CMS\Services\AdminListIcons::icon($name);
 
 $pagesHasActiveFilters = ($filter !== '') || ($catFilter > 0) || ($search !== '');
@@ -72,17 +73,19 @@ $extraColumns = $listState->extraColumns(array_column($pages, 'id'));
                     <span><a href="<?= $pagesAdminBaseUrl ?>?status=trash" class="<?= $isTrashView ? 'fw-semibold' : 'text-reset' ?>"><?= $tt('trash.list.status_label') ?>: <?= $trashCount ?></a></span>
                 </div>
             </div>
+            <?php if ($editorActions['create']): ?>
             <a href="<?= $pagesAdminBaseUrl ?>?action=edit" class="btn btn-primary d-print-none">
                 <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 5l0 14"/><path d="M5 12l14 0"/></svg>
                 Neue Seite
             </a>
+            <?php endif; ?>
         </div>
     </div>
 </div>
 
 <div class="page-body">
     <div class="container-xl">
-        <?= \CMS\Services\AdminListIcons::sprite(['edit', 'trash', 'trash-x', 'restore']) ?>
+        <?= \CMS\Services\AdminListIcons::sprite(!\CMS\Services\AdminMenu\DelegatedAdminAccess::isEditor() ? ['edit', 'trash', 'trash-x', 'restore'] : ['edit', 'eye', 'trash', 'trash-x', 'restore']) ?>
         <?php /* Audit 4.3.6 (PERF-03): ein Formular für die Zeilenaktionen; die Schaltflächen tragen Aktion und ID als data-Attribute. */ ?>
         <form method="post" action="<?= $pagesAdminBaseUrl ?>" id="pagesRowActionForm" class="d-none">
             <?= $listState->returnField() ?>
@@ -164,7 +167,8 @@ $extraColumns = $listState->extraColumns(array_column($pages, 'id'));
                     'form_action' => $pagesAdminBaseUrl,
                     'csrf_token' => (string) $csrfToken,
                     'fields' => ['action' => 'empty_trash'],
-                    'central_link' => \CMS\Services\Trash\TrashService::getInstance()->canManage(),
+                    'can_empty' => $editorActions['delete'],
+                    'central_link' => \CMS\Services\Trash\TrashService::getInstance()->canManage() && \CMS\Services\AdminMenu\CommandCatalog::canOpen('/admin/trash'),
                 ];
                 require __DIR__ . '/../partials/trash-list-bar.php';
                 ?>
@@ -182,23 +186,39 @@ $extraColumns = $listState->extraColumns(array_column($pages, 'id'));
                     <label for="bulkActionPages" class="form-label mb-0 small text-secondary"><?= $tt('trash.list.bulk_label') ?></label>
                     <select name="bulk_action" id="bulkActionPages" class="form-select form-select-sm w-auto">
                         <option value=""><?= $tt('trash.list.bulk_placeholder') ?></option>
+                        <?php if ($editorActions['trash']): ?>
                         <option value="restore"><?= $tt('trash.action.restore') ?></option>
+                        <?php endif; ?>
+                        <?php if ($editorActions['delete']): ?>
                         <option value="delete_permanently"><?= $tt('trash.action.delete_permanently') ?></option>
+                        <?php endif; ?>
                     </select>
                     <button type="submit" id="bulkSubmitPages" class="btn btn-sm btn-primary" disabled>Anwenden</button>
+                    <?php if ($editorActions['delete']): ?>
                     <button type="button" id="bulkDeletePages" class="btn btn-sm btn-danger" data-bulk-action="delete_permanently"><?= $tt('trash.action.delete_permanently') ?></button>
+                    <?php endif; ?>
                     <?php else: ?>
                     <label for="bulkActionPages" class="form-label mb-0 small text-secondary">Status ändern</label>
                     <select name="bulk_action" id="bulkActionPages" class="form-select form-select-sm w-auto">
                         <option value="">Status wählen…</option>
+                        <?php if ($editorActions['publish']): ?>
                         <option value="publish">Veröffentlichen</option>
+                        <?php endif; ?>
+                        <?php if ($editorActions['edit']): ?>
                         <option value="draft">Als Entwurf setzen</option>
+                        <?php endif; ?>
+                        <?php if ($editorActions['category']): ?>
                         <option value="set_category">Kategorie setzen</option>
+                        <?php endif; ?>
+                        <?php if ($editorActions['category']): ?>
                         <option value="clear_category">Kategorie entfernen</option>
+                        <?php endif; ?>
                         <?php if (\CMS\Services\Content\Releases\ReleaseService::isOffered()): ?>
                             <option value="add_to_release"><?= htmlspecialchars(\CMS\Services\Content\Releases\ReleaseService::text('add_to'), ENT_QUOTES, 'UTF-8') ?></option>
                         <?php endif; ?>
+                        <?php if ($editorActions['trash']): ?>
                         <option value="trash"><?= $tt('trash.action.move') ?></option>
+                        <?php endif; ?>
                     </select>
                     <select name="bulk_category_id" id="bulkCategoryPages" aria-label="Kategorie für ausgewählte Seiten wählen" class="form-select form-select-sm w-auto d-none">
                         <option value="0">Kategorie wählen…</option>
@@ -207,7 +227,9 @@ $extraColumns = $listState->extraColumns(array_column($pages, 'id'));
                         <?php endforeach; ?>
                     </select>
                     <button type="submit" id="bulkSubmitPages" class="btn btn-sm btn-primary" disabled>Anwenden</button>
+                    <?php if ($editorActions['trash']): ?>
                     <button type="button" id="bulkDeletePages" class="btn btn-sm btn-danger" data-bulk-action="trash"><?= $tt('trash.action.move') ?></button>
+                    <?php endif; ?>
                     <?php endif; ?>
                     <button type="button" id="bulkCancelPages" class="btn btn-sm btn-link p-0 text-decoration-none">Abbrechen</button>
                 </form>
@@ -225,7 +247,9 @@ $extraColumns = $listState->extraColumns(array_column($pages, 'id'));
                     <thead>
                         <tr>
                             <th class="w-1">
+                                <?php if (array_any(['edit', 'publish', 'trash', 'delete'], static fn (string $action): bool => $editorActions[$action])): ?>
                                 <input class="form-check-input" type="checkbox" id="pagesSelectAll" aria-label="Alle Seiten auswählen">
+                                <?php endif; ?>
                             </th>
                             <?= $listState->header('title', 'Titel', 'content-listing-table__title-col') ?>
 
@@ -303,14 +327,19 @@ $extraColumns = $listState->extraColumns(array_column($pages, 'id'));
                             $pageAuthorSeed = strtolower(trim((string)($pageAuthorEmail !== '' ? $pageAuthorEmail : $pageAuthor)));
                             $pageAuthorHue = abs((int)crc32($pageAuthorSeed !== '' ? $pageAuthorSeed : 'na')) % 360;
                             ?>
+                            <?php $rowActions = \CMS\Services\Content\Access\EditorActions::forRow('page', $page); ?>
                             <tr class="content-listing-table__row"
-                                <?php if (!$isTrashView): ?>data-edit-url="<?= $pagesAdminBaseUrl ?>?action=edit&id=<?= $pageId ?>"<?php endif; ?>>
+                                <?php if (!$isTrashView && $rowActions['edit']): ?>data-edit-url="<?= $pagesAdminBaseUrl ?>?action=edit&id=<?= $pageId ?>"<?php endif; ?>>
                                 <td>
+                                    <?php if (in_array(true, array_slice($rowActions, 1), true)): ?>
                                     <input class="form-check-input" type="checkbox" name="ids[]" value="<?= $pageId ?>" form="bulkFormPages" aria-label="Seite #<?= $pageId ?> auswählen">
+                                    <?php endif; ?>
                                 </td>
                                 <td class="content-listing-table__title-cell">
                                     <?php if ($isTrashView): ?>
                                         <span class="fw-medium"><?= htmlspecialchars($pageTitle !== '' ? $pageTitle : 'Ohne Titel') ?></span>
+                                    <?php elseif (!$rowActions['edit']): ?>
+                                        <a href="<?= htmlspecialchars(\CMS\Services\Content\Access\EditorActions::viewUrl('page', $pageId), ENT_QUOTES, 'UTF-8') ?>" class="text-reset fw-medium"><?= htmlspecialchars($pageTitle !== '' ? $pageTitle : 'Ohne Titel') ?></a>
                                     <?php else: ?>
                                     <a href="<?= $pagesAdminBaseUrl ?>?action=edit&id=<?= $pageId ?>" class="text-reset fw-medium">
                                         <?= htmlspecialchars($pageTitle !== '' ? $pageTitle : 'Ohne Titel') ?>
@@ -327,6 +356,9 @@ $extraColumns = $listState->extraColumns(array_column($pages, 'id'));
                                     <?php endif; ?>
                                     <?php if (isset($data['editors'][$pageId])): ?>
                                         <span class="badge bg-yellow-lt ms-2"><?= htmlspecialchars((string) $data['editors'][$pageId]) ?> bearbeitet gerade</span>
+                                    <?php endif; ?>
+                                    <?php if (!$rowActions['edit'] && !$isTrashView): ?>
+                                        <?php $editRefusal = ['type' => 'page', 'row' => $page, 'title' => $pageTitle !== '' ? $pageTitle : '#' . $pageId]; require __DIR__ . '/../partials/edit-refusal.php'; ?>
                                     <?php endif; ?>
                                 </td>
                                 <?php if ($listState->shows('slug')): ?>
@@ -349,6 +381,9 @@ $extraColumns = $listState->extraColumns(array_column($pages, 'id'));
                                 <?php if ($listState->shows('status')): ?>
                                 <td>
                                     <span class="badge <?= htmlspecialchars($pageStatusClass) ?>"><?= htmlspecialchars($pageStatusLabel) ?></span>
+                                    <?php if (!$isTrashView && cms_post_is_scheduled($page)): ?>
+                                        <div class="small text-secondary mt-1">Erscheint am <?= htmlspecialchars(date('d.m.Y · H:i', (int) strtotime((string) $page->published_at))) ?></div>
+                                    <?php endif; ?>
                                     <?php if ($isTrashView && isset($statusLabels[$pagePreviousStatus])): ?>
                                         <div class="small text-secondary mt-1"><?= $tt('trash.list.previous_status', $statusLabels[$pagePreviousStatus][0]) ?></div>
                                     <?php endif; ?>
@@ -379,11 +414,21 @@ $extraColumns = $listState->extraColumns(array_column($pages, 'id'));
                                 <td class="table-actions content-listing-table__actions-cell">
                                     <div class="table-row-actions table-row-actions--icons">
                                         <?php if ($isTrashView): ?>
+<?php if ($rowActions['trash']): ?>
 <button type="button" form="pagesRowActionForm" class="btn btn-outline-success btn-sm btn-icon js-row-action" data-row-action="restore" data-row-id="<?= $pageId ?>" aria-label="<?= $tt('trash.action.restore') ?>" title="<?= $tt('trash.action.restore') ?>"><?= $rowIcon('restore') ?></button>
+<?php endif; ?>
+<?php if ($rowActions['delete']): ?>
 <button type="button" form="pagesRowActionForm" class="btn btn-ghost-danger btn-sm btn-icon content-listing-delete-action js-row-action" data-row-action="delete_permanently" data-row-id="<?= $pageId ?>" aria-label="<?= $tt('trash.action.delete_permanently') ?>" title="<?= $tt('trash.action.delete_permanently') ?>" data-cms-confirm-modal data-cms-confirm-title="<?= $tt('trash.confirm.delete_title') ?>" data-cms-confirm-message="<?= $tt('trash.confirm.delete_message') ?>" data-cms-confirm-text="<?= $tt('trash.action.delete_permanently') ?>" data-cms-confirm-class="btn-danger"><?= $rowIcon('trash-x') ?></button>
+<?php endif; ?>
                                         <?php else: ?>
+<?php if ($rowActions['edit']): ?>
 <a href="<?= $pagesAdminBaseUrl ?>?action=edit&id=<?= $pageId ?>" class="btn btn-outline-primary btn-sm btn-icon js-row-action" aria-label="Seite bearbeiten" title="Bearbeiten"><?= $rowIcon('edit') ?></a>
+<?php else: ?>
+<a href="<?= htmlspecialchars(\CMS\Services\Content\Access\EditorActions::viewUrl('page', $pageId), ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline-primary btn-sm btn-icon js-row-action" aria-label="<?= htmlspecialchars(__('content_editors.view') . ' #' . $pageId, ENT_QUOTES, 'UTF-8') ?>" title="<?= htmlspecialchars(__('content_editors.view'), ENT_QUOTES, 'UTF-8') ?>"><?= $rowIcon('eye') ?></a>
+<?php endif; ?>
+<?php if ($rowActions['trash']): ?>
 <button type="button" form="pagesRowActionForm" class="btn btn-ghost-danger btn-sm btn-icon content-listing-delete-action js-row-action" data-row-action="trash" data-row-id="<?= $pageId ?>" aria-label="<?= $tt('trash.action.move') ?>" title="<?= $tt('trash.action.move') ?>" data-cms-confirm-modal data-cms-confirm-title="<?= $tt('trash.confirm.move_title') ?>" data-cms-confirm-message="<?= $tt('trash.confirm.move_message') ?>" data-cms-confirm-text="<?= $tt('trash.action.move') ?>" data-cms-confirm-class="btn-danger"><?= $rowIcon('trash') ?></button>
+<?php endif; ?>
                                         <?php endif; ?>
                                     </div>
                                 </td>

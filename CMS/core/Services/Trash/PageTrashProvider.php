@@ -25,7 +25,7 @@ final class PageTrashProvider extends AbstractContentTrashProvider
     public const TYPE = 'page';
 
     /** Einstellungen, die auf eine Seiten-ID zeigen => Sprachschlüssel der Bezeichnung */
-    private const PAGE_ASSIGNMENT_OPTIONS = [
+    public const PAGE_ASSIGNMENT_OPTIONS = [
         'imprint_page_id' => 'trash.assignment.imprint',
         'privacy_page_id' => 'trash.assignment.privacy',
         'terms_page_id' => 'trash.assignment.terms',

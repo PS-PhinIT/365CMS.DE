@@ -174,7 +174,7 @@ final class CustomFieldReferences
             if ($target === null) {
                 continue;
             }
-            $visible = $publicOnly && str_contains($target['select'], 'status') ? "AND status = 'published' AND (published_at IS NULL OR published_at <= NOW())" : '';
+            $visible = $publicOnly && str_contains($target['select'], 'status') ? 'AND ' . \cms_post_publication_where() : '';
             $rows = $this->db->get_results(
                 "SELECT {$target['select']} FROM {$target['table']} WHERE {$target['title']} LIKE ? {$target['scope']} {$target['hide']} {$visible} ORDER BY id DESC LIMIT {$limit}",
                 [$like]

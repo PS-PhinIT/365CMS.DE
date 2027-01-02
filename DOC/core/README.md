@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Übersicht
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Schema:** v36 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Schema:** v37 | **Status:** Stable
 
 ## English (summary)
 
@@ -16,6 +16,7 @@ This folder documents the runtime core in `CMS/core/`: bootstrap and request lif
 | [CORE-CLASSES.md](CORE-CLASSES.md) | alle Kernklassen mit Aufgaben und Methoden |
 | [SERVICES.md](SERVICES.md) | Service-Schicht, Container-Aliase, Konventionen |
 | [CONTENT-TYPE-PROVIDERS.md](CONTENT-TYPE-PROVIDERS.md) | Inhaltstyp-Provider für Papierkorb, Export/Import und Suchindex |
+| [CONTENT-ACCESS.md](CONTENT-ACCESS.md) | Zugriffsregeln für Inhalte: Dienst, Ausgabewege, Filter |
 | [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md) | Datenbankschicht, Migrationen, alle Tabellen |
 | [HOOKS-REFERENCE.md](HOOKS-REFERENCE.md) | sämtliche Actions und Filter mit Argumenten |
 | [API-REFERENCE.md](API-REFERENCE.md) | JSON-Endpunkte, Parameter, Fehlercodes |
@@ -26,7 +27,7 @@ This folder documents the runtime core in `CMS/core/`: bootstrap and request lif
 
 ### Kernfakten
 
-- `CMS\Version::CURRENT = '4.6.0'`, Schema `v36`, PHP ≥ 8.4.1.
+- `CMS\Version::CURRENT = '4.6.0'`, Schema `v37`, PHP ≥ 8.4.1.
 - Einstieg `CMS/index.php` → `CMS\Bootstrap` → Modus `cli`/`api`/`admin`/`web` → `CMS\Router`.
 - Routing nach Präfix: `/api` → `ApiRouter`, `/admin` → `AdminRouter`, `/member`/`/dashboard` → `MemberRouter`, Rest → `PublicRouter` + `ThemeRouter`.
 - Erweiterung über `CMS\Hooks`, Plugins (`CMS/plugins/`) und Themes (`CMS/themes/`).

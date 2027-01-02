@@ -11,7 +11,8 @@ if (!defined('ABSPATH')) {
  * @var array{type: string, id: int, locale: string, editor: string, own_card?: string} $linkSuggestions `editor`: CSS-Auswahl des Bereichs mit dem Editor
  */
 
-if (!\CMS\Auth::instance()->isAdmin() || !\CMS\Services\CoreModuleService::getInstance()->isModuleEnabled('seo')) {
+$lsPage = match ($linkSuggestions['type']) { 'post' => 'posts', 'page' => 'pages', default => '' };
+if ((!\CMS\Auth::instance()->isAdmin() && !\CMS\Services\AdminMenu\DelegatedAdminAccess::opensEditor($lsPage)) || !\CMS\Services\CoreModuleService::getInstance()->isModuleEnabled('seo')) {
     return;
 }
 ?>

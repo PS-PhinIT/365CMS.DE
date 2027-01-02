@@ -230,7 +230,7 @@ final class SearchService
     {
         // Pages-Index
         $this->indexDefinitions['pages'] = [
-            'query'      => "SELECT id, title, title_en, content, content_en, excerpt, slug, slug_en FROM {$this->prefix}pages WHERE status = 'published'",
+            'query'      => "SELECT id, title, title_en, content, content_en, excerpt, slug, slug_en FROM {$this->prefix}pages WHERE " . \cms_post_publication_where(),
             'primaryKey' => 'id',
         ];
 
@@ -568,9 +568,7 @@ final class SearchService
 
             // Dokument aus DB holen
             $cols = implode(', ', array_merge(['id'], $fields));
-            $where = $table === "{$this->prefix}posts"
-                ? \cms_post_publication_where()
-                : "status = 'published'";
+            $where = \cms_post_publication_where();
             $stmt = $this->db->prepare("SELECT {$cols} FROM {$table} WHERE id = ? AND {$where}");
             $stmt->execute([$docId]);
             $row = $stmt->fetch(\PDO::FETCH_ASSOC);

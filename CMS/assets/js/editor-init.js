@@ -3880,7 +3880,7 @@
             var sourceUrl = createInput('url', 'form-control mb-2', this.data.sourceUrl || '', 'https://quelle.example');
             var sourceField = createElement('label', 'cms-editorjs-image-source-field');
             var upload = createInput('file', 'form-control form-control-sm', '', '');
-            var libraryButton = createElement('button', 'btn btn-sm btn-outline-primary', 'Aus Mediathek wählen');
+            var libraryButton = createElement('button', 'btn btn-sm btn-outline-primary cms-editorjs-library-button', 'Aus Mediathek wählen');
             var optionsPanel = createElement('div', 'cms-editorjs-floating-options cms-editorjs-image-options');
             var optionsLabel = createElement('span', 'cms-editorjs-floating-options__label', 'Bild');
             var settings = createElement('div', 'cms-editorjs-image-settings');
@@ -4402,7 +4402,7 @@
             var columns = this.createColumnsSelect();
             var borderStyle = this.createBorderStyleSelect();
             var upload = createInput('file', 'form-control form-control-sm', '', '');
-            var libraryButton = createElement('button', 'btn btn-sm btn-outline-primary', 'Aus Mediathek wählen');
+            var libraryButton = createElement('button', 'btn btn-sm btn-outline-primary cms-editorjs-library-button', 'Aus Mediathek wählen');
             var okButton = createElement('button', 'btn btn-sm btn-primary', 'OK – Galerie übernehmen');
             var status = createElement('div', 'form-hint');
             var list = createElement('div', 'cms-editorjs-gallery__grid');
@@ -4857,7 +4857,7 @@
             var controls = createElement('div', 'cms-editorjs-floating-options cms-editorjs-media-text-options');
             var label = createElement('span', 'cms-editorjs-floating-options__label', 'Bild + Text');
             var upload = createInput('file', 'form-control form-control-sm', '', '');
-            var libraryButton = createElement('button', 'btn btn-sm btn-outline-primary', 'Aus Mediathek wählen');
+            var libraryButton = createElement('button', 'btn btn-sm btn-outline-primary cms-editorjs-library-button', 'Aus Mediathek wählen');
             var position = this.createSelect([
                 ['left', 'Bild links'],
                 ['right', 'Bild rechts']
@@ -6825,6 +6825,11 @@
                 toolClass = withoutToolbox(toolClass);
             }
 
+            // 4.6.1: Blöcke, die das Konto nicht einfügen darf; vorhandene bleiben lesbar.
+            if (holder && typeof holder.closest === 'function' && holder.closest('[data-editorjs-no-insert~="' + block.name + '"]') !== null) {
+                toolClass = withoutToolbox(toolClass);
+            }
+
             tools[block.name] = Object.assign(withBlockTunes(definition, availableBlockTunes), { class: toolClass });
         });
 
@@ -6948,6 +6953,11 @@
         var undoInstance;
 
         editor.cmsPlugins = editor.cmsPlugins || {};
+        if (editor.cmsReadOnly) {
+            dispatchPluginState(holder, editor);
+
+            return;
+        }
 
         if (UndoPlugin && !editor.cmsPlugins.undo) {
             try {
@@ -7218,6 +7228,15 @@
         }
         editor.cmsAvailableTools = Object.keys(tools);
         editor.cmsReadOnly = !!resolvedOptions.readOnly;
+        if (editor.cmsReadOnly) {
+            // Editor.js gibt schreibgeschützten Text nicht heraus. Wer den Inhalt liest (Prüfung, Assistent, Formular), bekommt den geladenen.
+            var loadedText = JSON.stringify(normalizedData);
+            var readLoaded = function () {
+                editor.save = function () { return Promise.resolve(JSON.parse(loadedText)); };
+            };
+            readLoaded();
+            Promise.resolve(editor.isReady).then(readLoaded, function () {});
+        }
         editor.cmsKeepsUnknownBlocks = resolvedOptions.keepUnknownBlocks === true;
         editor.cmsAcceptsUnknownBlocks = resolvedOptions.acceptUnknownBlocks === true;
         editor.cmsAcceptedTypes = Array.isArray(resolvedOptions.acceptedTypes) ? resolvedOptions.acceptedTypes : [];
@@ -7285,6 +7304,9 @@
     function saveEditorToInput(editor, input) {
         if (!editor || typeof editor.save !== 'function' || !input) {
             return Promise.resolve(false);
+        }
+        if (editor.cmsReadOnly) {
+            return Promise.resolve(true);
         }
 
         return editor.save().then(function (output) {

@@ -16,6 +16,8 @@ if (!defined('ABSPATH')) {
  */
 
 use CMS\Services\AdminMenu\DelegatedAdminAccess;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RightsSubject;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\Content\Types\ContentTypeDefinition;
@@ -29,7 +31,10 @@ function cms_admin_content_entries_type(): ?ContentTypeDefinition
         return ContentTypeRepository::getInstance()->byKey($source['type']);
     }
 
-    return is_scalar($source['id'] ?? null) && (int) $source['id'] > 0 ? ContentEntryRepository::getInstance()->typeOf((int) $source['id']) : null;
+    $id = is_scalar($source['id'] ?? null) ? (int) $source['id'] : 0;
+
+    // Außerhalb des eigenen Bereichs gilt die Nummer als unbekannt (4.6.1).
+    return $id > 0 && !FieldGuard::outOfReach(0, RightsSubject::TYPE_ENTRY, $id) ? ContentEntryRepository::getInstance()->typeOf($id) : null;
 }
 
 $cmsContentEntriesType = cms_admin_content_entries_type();

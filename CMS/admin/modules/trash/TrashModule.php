@@ -11,6 +11,9 @@ declare(strict_types=1);
 use CMS\Auth;
 use CMS\Services\ContentTypes\TrashItem;
 use CMS\Services\ContentTypes\TrashProvider;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Trash\AbstractContentTrashProvider;
 use CMS\Services\Trash\TrashConfirmationStore;
 use CMS\Services\Trash\TrashListActions;
 use CMS\Services\Trash\TrashService;
@@ -86,7 +89,8 @@ final class TrashModule
             'pages' => $pages,
             'retention_days' => $this->service->retentionDays(),
             'retention_max' => TrashService::MAX_RETENTION_DAYS,
-            'expired' => $this->safeExpired(),
+            'can_configure' => Auth::instance()->isAdmin(),
+            'expired' => Auth::instance()->isAdmin() ? $this->safeExpired() : 0,
             'confirmation' => is_array($confirmation) && isset($providers[(string) ($confirmation['type'] ?? '')]) ? $confirmation : null,
         ];
     }
@@ -103,6 +107,9 @@ final class TrashModule
         $back = self::url(['type' => $type !== '' ? $type : null]);
 
         if ($action === 'save_retention') {
+            if (!Auth::instance()->isAdmin()) {
+                return ['success' => false, 'error' => __('content_editors.admin_only'), '__redirect' => $back];
+            }
             $days = filter_var($post['retention_days'] ?? null, FILTER_VALIDATE_INT);
             if ($days === false || $days < 0 || $days > TrashService::MAX_RETENTION_DAYS) {
                 return ['success' => false, 'error' => TrashSupport::t('trash.central.retention_invalid', TrashService::MAX_RETENTION_DAYS), '__redirect' => $back];
@@ -129,15 +136,17 @@ final class TrashModule
         $ids = is_array($post['ids'] ?? null) ? $post['ids'] : [(int) ($post['id'] ?? 0)];
         $ids = array_values(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0));
         $confirmed = !empty($post['confirmed']);
+        // 4.6.1: Mit Bereichsregeln löscht „Papierkorb leeren“ nur, was die Rolle endgültig löschen darf.
+        $restricted = $provider instanceof AbstractContentTrashProvider && ContentRights::restricts(RightsActor::current(), $type);
 
         $result = match ($action) {
             'restore' => $actions->restore($ids, $userId),
             'delete_permanently' => $actions->delete($ids, $userId, $confirmed),
             'empty' => $actions->emptyTrash(
-                array_map(static fn (TrashItem $item): int => $item->id, $provider->listTrashed(0, TrashService::EMPTY_BATCH_LIMIT)),
+                $restricted ? $provider->deletableIds(TrashService::EMPTY_BATCH_LIMIT) : array_map(static fn (TrashItem $item): int => $item->id, $provider->listTrashed(0, TrashService::EMPTY_BATCH_LIMIT)),
                 $userId,
                 $confirmed,
-                fn (): int => $this->safeCount($provider),
+                fn (): int => $restricted ? count($provider->deletableIds(TrashService::EMPTY_BATCH_LIMIT + 1)) : $this->safeCount($provider),
                 'central'
             ),
             default => ['success' => false, 'error' => TrashSupport::t('trash.error.failed')],

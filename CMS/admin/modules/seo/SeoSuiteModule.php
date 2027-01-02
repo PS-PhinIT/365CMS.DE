@@ -273,6 +273,12 @@ final class SeoSuiteModule
 
 	public function streamPostMetaCsvExport(): never
 	{
+		$refused = \CMS\Services\Content\Access\ContentRights::siteWideRefusal();
+		if ($refused !== null) {
+			$_SESSION['admin_alert'] = ['type' => 'danger', 'message' => $refused];
+			header('Location: /admin/seo-meta', true, 303);
+			exit;
+		}
 		$rows = PostSeoMetaCsvService::getInstance()->getExportRows();
 
 		AuditLogger::instance()->log(
@@ -928,6 +934,10 @@ final class SeoSuiteModule
 		$id = (int)($post['content_id'] ?? 0);
 		if (!in_array($contentType, ['page', 'post'], true) || $id <= 0) {
 			return ['success' => false, 'error' => 'Ungültiger Inhalt für das SEO-Audit.'];
+		}
+		$siteWide = \CMS\Services\Content\Access\ContentRights::siteWideRefusal();
+		if ($siteWide !== null) {
+			return ['success' => false, 'error' => $siteWide];
 		}
 		// Freigabepflicht (4.5.0): Diese Seite schreibt sofort in die veröffentlichte Fassung.
 		$refused = ContentDraftService::getInstance()->refusal(new DraftKey($contentType, $id), \CMS\Services\ContentEditPermission::currentUserId());

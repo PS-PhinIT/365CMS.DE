@@ -604,7 +604,7 @@ final class InternalLinkResolver
         if ($page === null || !$pages->pageMatchesLocaleAvailability($page, $locale)) {
             return null;
         }
-        $problem = self::pageVisibilityProblem($page);
+        $problem = self::visibilityProblem($page);
         $own = ContentLocalizationService::getInstance()->resolveLocalizedSlug($page, $locale);
 
         return match (true) {
@@ -628,7 +628,7 @@ final class InternalLinkResolver
         $localization = ContentLocalizationService::getInstance();
         $page = $pages->getPageBySlug($slug, $locale);
         $available = $page !== null && $pages->pageMatchesLocaleAvailability($page, $locale);
-        $problem = $available ? self::pageVisibilityProblem($page) : '';
+        $problem = $available ? self::visibilityProblem($page) : '';
         if ($available && $problem === '') {
             $own = $localization->resolveLocalizedSlug($page, $locale);
 
@@ -645,17 +645,11 @@ final class InternalLinkResolver
             return self::finding(self::REDIRECT, self::OLD_ADDRESS, self::postPath($post, 'en'));
         }
         if ($locale !== 'de' && LocaleRegistry::fallbackFor('page') === 'redirect' && ($source = $pages->getPageBySlug($slug, 'de')) !== null
-            && (string) $source['status'] === 'published' && $pages->pageMatchesLocaleAvailability($source, 'de')) {
+            && \cms_post_is_publicly_visible($source) && $pages->pageMatchesLocaleAvailability($source, 'de')) {
             return self::finding(self::MISMATCH, 'Keine Fassung in dieser Sprache, öffnet die deutsche', self::localized('/' . $source['slug'], 'de'));
         }
 
         return $page !== null ? self::broken($problem !== '' ? $problem : self::NO_LOCALE) : $this->unknown(self::NOT_FOUND, 'page', '/', $slug, $locale, true);
-    }
-
-    /** Anders als bei Beiträgen hält ein Datum in der Zukunft eine veröffentlichte Seite nicht zurück. */
-    private static function pageVisibilityProblem(array $page): string
-    {
-        return (string) ($page['status'] ?? '') === 'published' ? '' : self::visibilityProblem($page);
     }
 
     /** Private Inhalte führen zur Anmeldung und gelten als erreichbar. */
@@ -777,7 +771,7 @@ final class InternalLinkResolver
         $pages = PageManager::instance();
         foreach (['contact', 'kontakt'] as $slug) {
             $page = $pages->getPageBySlug($slug, $locale);
-            if ($page !== null && ($page['status'] ?? '') === 'published' && $pages->pageMatchesLocaleAvailability($page, $locale)) {
+            if ($page !== null && \cms_post_is_publicly_visible($page) && $pages->pageMatchesLocaleAvailability($page, $locale)) {
                 return self::ok();
             }
         }

@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INDEX
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable | **Schema:** v36
+> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable | **Schema:** v37
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -95,11 +95,12 @@ Die Core-Dokumente beschreiben Bootstrap, Routing, Schema, Services, Hooks, APIs
 | [core/README.md](core/README.md) | Core documentation entry |
 | [core/ARCHITECTURE.md](core/ARCHITECTURE.md) | Bootstrap, routing, services, modules |
 | [core/CORE-CLASSES.md](core/CORE-CLASSES.md) | Central core classes |
-| [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) | Base schema and module tables for schema `v36`; the definitions in `SchemaManager.php` are authoritative |
+| [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) | Base schema and module tables for schema `v37`; the definitions in `SchemaManager.php` are authoritative |
 | [core/HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) | Actions, filters, integration points |
 | [core/API-REFERENCE.md](core/API-REFERENCE.md) | Technical interfaces |
 | [core/SERVICES.md](core/SERVICES.md) | Service layer |
 | [core/CONTENT-TYPE-PROVIDERS.md](core/CONTENT-TYPE-PROVIDERS.md) | Content type providers for trash, export/import and search |
+| [core/CONTENT-ACCESS.md](core/CONTENT-ACCESS.md) | Access rules for content: service, output paths, filter |
 | [core/SECURITY.md](core/SECURITY.md) | Core security model |
 | [core/STATUS.md](core/STATUS.md) | Implementation and operations status, open items |
 | [core/STRUCTURE.md](core/STRUCTURE.md) | Core structure notes |
@@ -163,6 +164,7 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | Invoices and credit notes | [admin/subscription/INVOICES.md](admin/subscription/INVOICES.md) |
 | E-invoices (ZUGFeRD, XRechnung) / E-Rechnung: Einrichtung, Fristen, Grenzen | [admin/subscription/E-INVOICES.md](admin/subscription/E-INVOICES.md) |
 | Roles and capabilities (RBAC) | [admin/users-groups/RBAC.md](admin/users-groups/RBAC.md) |
+| Areas of a role and permission check (4.6.1) / Bereiche und „Rechte prüfen“ | [admin/users-groups/CONTENT-RULES.md](admin/users-groups/CONTENT-RULES.md) |
 | Community (forum): structure, permissions, moderation, privacy / Community (Forum): Struktur, Rechte, Moderation, Datenschutz | [admin/community/README.md](admin/community/README.md) |
 | Performance | [admin/performance/PERFORMANCE.md](admin/performance/PERFORMANCE.md) |
 | System & maintenance | [admin/system-settings/README.md](admin/system-settings/README.md) |
@@ -440,6 +442,7 @@ Admin pages not listed above; the area READMEs link them as well. / Admin-Seiten
 
 **`admin/users-groups/`**
 
+- [admin/users-groups/CONTENT-RULES.md](admin/users-groups/CONTENT-RULES.md): Admin, Bereiche und „Rechte prüfen“
 - [admin/users-groups/GROUPS.md](admin/users-groups/GROUPS.md): Admin, Gruppen
 - [admin/users-groups/USERS.md](admin/users-groups/USERS.md): Admin, Benutzer
 - [admin/users-groups/VIEW-AS.md](admin/users-groups/VIEW-AS.md): Admin, Als Benutzer ansehen

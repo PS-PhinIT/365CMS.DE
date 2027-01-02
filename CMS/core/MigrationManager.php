@@ -40,7 +40,7 @@ class MigrationManager
      * Aktuelle Schema-Version – erhöhen wenn neue Migrations hinzukommen.
      * Wird in cms_settings (option_name = 'db_schema_version') gespeichert.
      */
-    public const SCHEMA_VERSION = 'v36'; // Release 4.6.0, Spalten der E-Rechnung an invoices (siehe SchemaManager::SCHEMA_VERSION)
+    public const SCHEMA_VERSION = 'v37'; // Release 4.6.1, Bereiche der Rollen und Zugriffsregeln (siehe SchemaManager::SCHEMA_VERSION)
 
     /** Option mit den Fehlern des letzten Migrationslaufs (JSON), siehe failures(). */
     public const FAILURES_OPTION = 'db_migration_failures';
@@ -441,7 +441,7 @@ class MigrationManager
         // 4.1.0, v27 die 28 Tabellen des Community-Moduls (4.2.0), v28 die Tabelle `alert_state` (4.3.0), v29 `spam_blacklist`
         // und `monitoring_trends` (4.3.6).
         $schemaQueries = SchemaManager::getSchemaQueries($p, $charset);
-        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30, SchemaManager::FEATURE_TABLES_V31, SchemaManager::FEATURE_TABLES_V32, SchemaManager::FEATURE_TABLES_V33, SchemaManager::FEATURE_TABLES_V34, SchemaManager::FEATURE_TABLES_V35) as $featureTable) {
+        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30, SchemaManager::FEATURE_TABLES_V31, SchemaManager::FEATURE_TABLES_V32, SchemaManager::FEATURE_TABLES_V33, SchemaManager::FEATURE_TABLES_V34, SchemaManager::FEATURE_TABLES_V35, SchemaManager::FEATURE_TABLES_V37) as $featureTable) {
             if (isset($schemaQueries[$featureTable])) {
                 $migrations[] = $schemaQueries[$featureTable];
             }
@@ -618,6 +618,26 @@ class MigrationManager
         } catch (\Throwable $e) {
             error_log('MigrationManager: schema_v36: ' . $e->getMessage());
             $this->failures[] = 'schema_v36: ' . mb_substr($e->getMessage(), 0, 300);
+        }
+
+        // 4.6.1 (B46-05): Seiten mit Termin in der Zukunft für die Vorprüfung merken, solange der alte Stand noch in den Einstellungen steht.
+        try {
+            \CMS\Ops\ScheduledPages::remember($this->db, $this->getCurrentVersion());
+        } catch (\Throwable $e) {
+            error_log('MigrationManager: scheduled_pages: ' . $e->getMessage());
+        }
+
+        // v37 (4.6.1): access_rule_id an den Inhalten, Reste nach dem Einspielen einer älteren Sicherung, Merker der Regeln.
+        try {
+            foreach (\CMS\Services\Schema\SchemaV37::migrate($this->db, $explicit) as $element => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log('MigrationManager: schema_v37 ' . $element . ': ' . substr($outcome, 8));
+                    $this->failures[] = 'schema_v37 ' . $element . ': ' . substr($outcome, 8);
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('MigrationManager: schema_v37: ' . $e->getMessage());
+            $this->failures[] = 'schema_v37: ' . mb_substr($e->getMessage(), 0, 300);
         }
 
         // Version persistieren. Sie wird auch nach einem gescheiterten Schritt geschrieben, sonst liefe der ganze Durchlauf

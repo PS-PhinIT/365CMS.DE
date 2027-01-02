@@ -23,6 +23,7 @@ namespace CMS\Services\Content;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Access\RightsScope;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -379,7 +380,7 @@ final class ContentExpiryService
     }
 
     /**
-     * Fällige Wiedervorlagen für Listen/Widgets.
+     * Fällige Wiedervorlagen für Listen/Widgets, soweit das angemeldete Konto die Inhalte in den Listen sieht (4.6.1).
      *
      * @return list<array{type: string, id: int, title: string, review_due_at: string, label: string, edit_url: string}>
      */
@@ -388,11 +389,12 @@ final class ContentExpiryService
         $items = [];
         foreach (self::TYPES as $type => $config) {
             try {
+                $scope = RightsScope::visible($type);
                 $rows = $this->db->get_results(
                     "SELECT id, title, review_due_at FROM {$this->prefix}{$config['table']}
-                     WHERE {$config['active']} AND review_due_at IS NOT NULL AND review_due_at <= ?
+                     WHERE {$config['active']} AND review_due_at IS NOT NULL AND review_due_at <= ?" . ($scope->isUnrestricted() ? '' : ' AND ' . $scope->sql) . "
                      ORDER BY review_due_at ASC LIMIT " . max(1, min(100, $limit)),
-                    [$this->now()]
+                    [$this->now(), ...$scope->params]
                 ) ?: [];
             } catch (\Throwable) {
                 continue;

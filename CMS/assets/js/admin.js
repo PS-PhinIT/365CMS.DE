@@ -93,6 +93,8 @@ function initPostCategoryDeleteFlow() {
     var replacementSelect = document.getElementById('replacementCategoryId');
     var hintEl = document.getElementById('deleteCategoryHint');
     var questionEl = document.getElementById('deleteCategoryQuestion');
+    // Rollen, deren Bereich diese Kategorie enthält (4.6.1).
+    var areaEl = document.getElementById('deleteCategoryArea');
     var submitButton = document.getElementById('deleteCategorySubmit');
 
     if (!deleteCategoryForms.length || !modalElement || !categoryIdInput || !categoryNameEl || !reassignWrap || !replacementSelect || !hintEl || !questionEl || !submitButton) {
@@ -150,6 +152,10 @@ function initPostCategoryDeleteFlow() {
                     fallbackMessage += ' Unterkategorien werden zu Hauptkategorien.';
                 }
 
+                if (form.hasAttribute('data-area-note')) {
+                    fallbackMessage += ' ' + form.getAttribute('data-area-note');
+                }
+
                 if (!window.confirm(fallbackMessage)) {
                     event.preventDefault();
                 }
@@ -158,6 +164,10 @@ function initPostCategoryDeleteFlow() {
 
             event.preventDefault();
 
+            if (areaEl) {
+                areaEl.textContent = form.getAttribute('data-area-note') || '';
+                areaEl.classList.toggle('d-none', areaEl.textContent === '');
+            }
             categoryIdInput.value = categoryId;
             categoryNameEl.textContent = categoryName;
             var replacementState = configureReplacementOptions(categoryId, String(preferredReplacementId || '0'));
@@ -360,6 +370,10 @@ function initReplacementCategoryBulkDeleteFlow() {
 
             message += '\n\nDie zugeordneten Beiträge werden automatisch in die jeweilige Ersatzkategorie verschoben.';
 
+            if (form.hasAttribute('data-area-note')) {
+                message += '\n\n' + form.getAttribute('data-area-note');
+            }
+
             event.preventDefault();
             if (typeof cmsConfirm === 'function') {
                 cmsConfirm({
@@ -380,6 +394,31 @@ function initReplacementCategoryBulkDeleteFlow() {
             }
         });
     });
+}
+
+// Sammellöschen von Kategorien: Die Rückfrage nennt die Rollen, deren Bereich eine gewählte Kategorie enthält (4.6.1).
+function initBulkCategoryAreaNote() {
+    var form = document.getElementById('bulkCategoryForm');
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-area-note')) {
+        return;
+    }
+    var message = form.getAttribute('data-confirm-message') || '';
+    document.addEventListener('change', update);
+    update();
+
+    function update() {
+        var roles = [];
+        document.querySelectorAll('input[form="bulkCategoryForm"][data-area-roles]:checked').forEach(function (box) {
+            JSON.parse(box.getAttribute('data-area-roles')).forEach(function (role) {
+                if (roles.indexOf(role) === -1) {
+                    roles.push(role);
+                }
+            });
+        });
+        form.setAttribute('data-confirm-message', roles.length === 0 ? message : message + '\n\n' + form.getAttribute('data-area-note').replace('{roles}', function () {
+            return roles.join(', ');
+        }));
+    }
 }
 
 function initConfirmForms() {
@@ -830,6 +869,13 @@ function initTaxonomySlideovers() {
                 return;
             }
 
+            // Verschieben ändert den Bereich von Rollen (4.6.1).
+            var parentSelect = form.querySelector('select[name="parent_id"]');
+            var areaNote = parentSelect && parentSelect.selectedOptions.length ? parentSelect.selectedOptions[0].getAttribute('data-area-note') : null;
+            if (areaNote && !window.confirm(areaNote)) {
+                return;
+            }
+
             var currentSubmitter = submitButton instanceof HTMLButtonElement ? submitButton : null;
             if (currentSubmitter) {
                 currentSubmitter.disabled = true;
@@ -1141,6 +1187,7 @@ document.addEventListener('DOMContentLoaded', function() {
     initPostCategoryDeleteFlow();
     initPostTagDeleteFlow();
     initReplacementCategoryBulkDeleteFlow();
+    initBulkCategoryAreaNote();
     initConfirmForms();
     initResponsiveTableDropdowns();
     initGlobalEmptyTablePattern();

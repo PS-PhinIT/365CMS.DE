@@ -43,12 +43,12 @@ const CMS_ADMIN_POSTS_WRITE_CAPABILITY = 'edit_all_posts';
 
 function cms_admin_posts_can_access(): bool
 {
-    return Auth::instance()->isAdmin()
+    return (Auth::instance()->isAdmin()
         && (
             Auth::instance()->hasCapability(CMS_ADMIN_POSTS_WRITE_CAPABILITY)
             || Auth::instance()->hasCapability('edit_own_posts')
             || Auth::instance()->hasCapability('posts.view')
-        );
+        )) || \CMS\Services\AdminMenu\DelegatedAdminAccess::opensEditor('posts');
 }
 
 /**
@@ -291,9 +291,9 @@ function cms_admin_posts_normalize_bulk_ids(mixed $ids): array
 
 function cms_admin_posts_can_run_action(string $action): bool
 {
-    // SEC-410-24: Kategorien wirken auf alle Beiträge – dafür reicht „eigene Beiträge bearbeiten“ nicht.
+    // SEC-410-24: Kategorien wirken auf alle Beiträge – dafür reicht „eigene Beiträge bearbeiten“ nicht. Sie bleiben Administratoren vorbehalten.
     if (in_array($action, ['save_category', 'delete_category'], true)) {
-        return Auth::instance()->hasCapability(CMS_ADMIN_POSTS_WRITE_CAPABILITY) || Auth::instance()->hasCapability('manage_settings');
+        return Auth::instance()->isAdmin() && (Auth::instance()->hasCapability(CMS_ADMIN_POSTS_WRITE_CAPABILITY) || Auth::instance()->hasCapability('manage_settings'));
     }
     // SEC-410-27: Schreibaktionen nicht mit reinem Leserecht (posts.view).
     if (in_array($action, ['copy_de_to_en', 'draft_discard', 'draft_revision', 'draft_workflow', 'edit_takeover'], true)) {
@@ -383,13 +383,15 @@ function cms_admin_posts_view_config(object $module, string $view, ?array $overr
 {
     $normalizedView = cms_admin_posts_normalize_view($view);
     $editorLocale = cms_admin_posts_normalize_editor_locale($editorLocale);
+    // KI und Übersetzungsdienst bleiben Administratoren vorbehalten.
+    $isAdmin = Auth::instance()->isAdmin();
     // Übersetzungsdienst (4.4.0, V44-11.4): nur in der EN-Ansicht und nur, wenn er eingerichtet ist.
-    $translationService = $editorLocale === 'en' && \CMS\Services\Content\Translation\TranslationEditorService::canEdit('post')
+    $translationService = $isAdmin && $editorLocale === 'en' && \CMS\Services\Content\Translation\TranslationEditorService::canEdit('post')
         ? \CMS\Services\Content\Translation\MachineTranslationService::getInstance()->status() : ['ready' => false, 'label' => ''];
     $translationServiceLabel = $translationService['ready'] ? $translationService['label'] : '';
-    $aiTranslationEnabled = !class_exists(CoreModuleService::class)
-        || CoreModuleService::getInstance()->isModuleEnabled('ai_services');
-    $aiSeoMetadataState = cms_admin_posts_ai_seo_metadata_state($editorLocale);
+    $aiTranslationEnabled = $isAdmin && (!class_exists(CoreModuleService::class)
+        || CoreModuleService::getInstance()->isModuleEnabled('ai_services'));
+    $aiSeoMetadataState = $isAdmin ? cms_admin_posts_ai_seo_metadata_state($editorLocale) : ['available' => false, 'reason' => ''];
     $aiSeoMetadataEnabled = $aiSeoMetadataState['available'];
     $baseTemplateVars = [
         'editorMediaToken' => Security::instance()->generateToken('editorjs_media'),
@@ -400,7 +402,7 @@ function cms_admin_posts_view_config(object $module, string $view, ?array $overr
         'aiTranslationUrl' => $aiTranslationEnabled ? '/admin/ai-translate-editorjs' : '',
         'aiSeoMetadataEnabled' => $aiSeoMetadataEnabled,
         'aiSeoMetadataUnavailableReason' => $aiSeoMetadataState['reason'],
-        'aiSettingsUrl' => cms_admin_posts_ai_settings_url(),
+        'aiSettingsUrl' => $isAdmin ? cms_admin_posts_ai_settings_url() : '',
         'aiSeoMetadataToken' => $aiSeoMetadataEnabled ? Security::instance()->generateToken('admin_ai_seo_metadata') : '',
         'aiSeoMetadataUrl' => $aiSeoMetadataEnabled ? '/admin/ai-generate-seo-metadata' : '',
         'editorLocale' => $editorLocale,
@@ -409,6 +411,10 @@ function cms_admin_posts_view_config(object $module, string $view, ?array $overr
 
     if ($normalizedView === 'edit') {
         $id = cms_admin_posts_normalize_positive_id($_GET['id'] ?? 0);
+        if ($id === 0 && !is_array($overrideEditData) && !\CMS\Services\Content\Access\ContentRights::allowsAny(\CMS\Services\Content\Access\RightsActor::current(), \CMS\Services\Content\Access\ContentRights::CREATE, 'post')) {
+            cms_admin_posts_flash('danger', (string) __('content_editors.no_create'));
+            cms_admin_posts_redirect();
+        }
         // Bearbeitungssperre (V50-07): die Version vor den Daten lesen, siehe EditLockService::editorState().
         $editGuardId = $id > 0 ? $id : (is_array($overrideEditData) ? cms_admin_posts_normalize_positive_id($_POST['id'] ?? 0) : 0);
         $editGuardVersion = $editGuardId > 0 && !is_array($overrideEditData) ? EditLockService::getInstance()->version(EditLockService::TYPE_POST, $editGuardId) : '';

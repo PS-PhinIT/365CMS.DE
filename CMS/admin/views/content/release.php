@@ -24,6 +24,7 @@ $rlRelease = $data['release'];
 $rlStatus = (string) $rlRelease['status'];
 $rlReport = $data['report'];
 $rlItems = $data['items'];
+$rlHiddenItems = !empty($data['hidden']);
 $rlDraft = $rlStatus === ReleaseRepository::DRAFT;
 $rlScheduled = $rlStatus === ReleaseRepository::SCHEDULED;
 $rlPublished = $rlStatus === ReleaseRepository::PUBLISHED;
@@ -43,7 +44,7 @@ $rlUrl = ReleaseService::ROUTE . '?id=' . $rlRelease['id'];
                 <?php if ($rlStatus === ReleaseRepository::REVERTED): ?><span class="text-secondary ms-2"><?= $rlT('reverted_at', $rlDate($rlRelease['reverted_at'])) ?></span><?php endif; ?>
                 <?php if ($rlScheduled): ?><span class="text-secondary ms-2" data-release-at="<?= $rlE(date(DATE_ATOM, $rlAt)) ?>"><?= $rlT('scheduled_for', $rlDate($rlRelease['scheduled_at']), date_default_timezone_get()) ?></span><?php endif; ?></p>
         </div>
-        <?php if (($rlDraft || $rlScheduled) && $rlItems !== []): ?>
+        <?php if (($rlDraft || $rlScheduled) && $rlItems !== [] && !$rlHiddenItems): ?>
             <div class="d-flex flex-wrap gap-2">
                 <a class="btn" href="<?= $rlE($rlUrl) ?>"><i class="ti ti-refresh me-1" aria-hidden="true"></i><?= $rlT('check_again') ?></a>
                 <?php if ($rlReport['ok']): ?>
@@ -64,7 +65,8 @@ $rlUrl = ReleaseService::ROUTE . '?id=' . $rlRelease['id'];
             <?php $alertData = $alert; $alertMarginClass = 'mb-4'; require __DIR__ . '/../partials/flash-alert.php'; ?>
         <?php endif; ?>
         <?php if ((string) $rlRelease['description'] !== ''): ?><p class="text-break"><?= nl2br($rlE($rlRelease['description'])) ?></p><?php endif; ?>
-        <?php if ($rlOpenSteps > 0): ?><div class="alert alert-info" role="status" data-release-steps>
+        <?php if ($rlHiddenItems): ?><div class="alert alert-info" role="status" data-release-hidden><?= $rlT('area_hidden') ?></div><?php endif; ?>
+        <?php if ($rlOpenSteps > 0 && !$rlHiddenItems): ?><div class="alert alert-info" role="status" data-release-steps>
             <?php if ($rlRelease['announce_attempts'] < ReleaseRunner::MAX_ANNOUNCEMENTS): ?><?= $rlT('steps_open', $rlOpenSteps) ?>
             <?php else: ?>
                 <p class="mb-2"><?= $rlT('steps_given_up', $rlOpenSteps) ?></p>
@@ -74,8 +76,8 @@ $rlUrl = ReleaseService::ROUTE . '?id=' . $rlRelease['id'];
 
         <?php if ($rlStatus === ReleaseRepository::FAILED): ?>
             <div class="alert alert-danger" role="status">
-                <p class="mb-2"><strong><?= $rlT('failed_hint') ?></strong><?= (string) $rlRelease['last_error'] !== '' ? '<br>' . $rlE($rlRelease['last_error']) : '' ?></p>
-                <form method="post" action="<?= $rlE(ReleaseService::ROUTE) ?>"><?= $rlHidden('reopen') ?><button type="submit" class="btn btn-sm"><?= $rlT('reopen') ?></button></form>
+                <p class="mb-2"><strong><?= $rlT('failed_hint') ?></strong><?= ReleaseService::lastError($rlRelease) !== '' ? '<br>' . $rlE(ReleaseService::lastError($rlRelease)) : '' ?></p>
+                <?php if (!$rlHiddenItems): ?><form method="post" action="<?= $rlE(ReleaseService::ROUTE) ?>"><?= $rlHidden('reopen') ?><button type="submit" class="btn btn-sm"><?= $rlT('reopen') ?></button></form><?php endif; ?>
             </div>
         <?php elseif (!$rlDone && $rlReport !== null && $rlItems !== []): ?>
             <div class="alert alert-<?= $rlReport['ok'] ? 'success' : 'warning' ?>" role="status" data-release-check="<?= $rlReport['ok'] ? 'ok' : 'blocked' ?>">
@@ -84,7 +86,7 @@ $rlUrl = ReleaseService::ROUTE . '?id=' . $rlRelease['id'];
             </div>
         <?php endif; ?>
 
-        <?php if ($rlScheduled || ($rlDraft && $rlItems !== [] && $rlReport['ok'])): ?>
+        <?php if (!$rlHiddenItems && ($rlScheduled || ($rlDraft && $rlItems !== [] && $rlReport['ok']))): ?>
             <div class="card mb-4" data-release-schedule>
                 <div class="card-header"><h2 class="card-title"><?= $rlT('schedule_title') ?></h2></div>
                 <div class="card-body">
@@ -114,7 +116,7 @@ $rlUrl = ReleaseService::ROUTE . '?id=' . $rlRelease['id'];
             </div>
         <?php endif; ?>
 
-        <?php if ($rlPublished): ?>
+        <?php if ($rlPublished && !$rlHiddenItems): ?>
             <div class="card mb-4" data-release-revert="<?= $rlReport === null ? 'expired' : ($rlReport['ok'] ? 'ok' : 'blocked') ?>">
                 <div class="card-header"><h2 class="card-title"><?= $rlT('revert_title') ?></h2></div>
                 <div class="card-body">
@@ -140,7 +142,7 @@ $rlUrl = ReleaseService::ROUTE . '?id=' . $rlRelease['id'];
         <div class="card mb-4">
             <div class="card-header"><h2 class="card-title"><?= $rlT('items_title', count($rlItems)) ?></h2></div>
             <?php if ($rlItems === []): ?>
-                <div class="card-body"><p class="text-secondary mb-0" data-release-empty><?= $rlT('items_empty') ?></p></div>
+                <div class="card-body"><p class="text-secondary mb-0" data-release-empty><?= $rlT($rlHiddenItems ? 'area_empty' : 'items_empty') ?></p></div>
             <?php else: ?>
                 <form method="post" action="<?= $rlE(ReleaseService::ROUTE) ?>">
                     <?= $rlHidden('remove') ?>
@@ -171,7 +173,7 @@ $rlUrl = ReleaseService::ROUTE . '?id=' . $rlRelease['id'];
             <?php endif; ?>
         </div>
 
-        <?php if (!$rlDone): ?>
+        <?php if (!$rlDone && !$rlHiddenItems): ?>
             <details class="card cms-collapsible-card mb-4">
                 <summary class="card-header cms-collapsible-card__summary"><span class="card-title"><?= $rlT('edit_title') ?></span><span class="cms-collapsible-card__chevron" aria-hidden="true"></span></summary>
                 <div class="card-body">

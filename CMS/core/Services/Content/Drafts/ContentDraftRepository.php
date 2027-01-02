@@ -51,6 +51,23 @@ final class ContentDraftRepository
         return $row !== null ? $this->hydrate((array) $row, $key) : null;
     }
 
+    /** @param list<DraftKey> $keys @return array<string, ContentDraft> Schlüssel der Fassung => Fassung; fehlende fehlen */
+    public function findMany(array $keys): array
+    {
+        $found = [];
+        foreach (array_chunk($keys, 500) as $chunk) {
+            foreach ($this->db->get_results(
+                "SELECT * FROM {$this->table} WHERE site_id = 1 AND (entity_type, entity_id, locale) IN (" . implode(', ', array_fill(0, count($chunk), '(?, ?, ?)')) . ')',
+                array_merge(...array_map(static fn (DraftKey $key): array => [$key->type, $key->id, $key->locale], $chunk))
+            ) ?: [] as $row) {
+                $key = new DraftKey((string) $row->entity_type, (int) $row->entity_id, (string) $row->locale);
+                $found[(string) $key] = $this->hydrate((array) $row, $key);
+            }
+        }
+
+        return $found;
+    }
+
     /** Passen beide JSON-Felder zusammen in ein Datenbankpaket? Sonst lehnte der Server das Schreiben ab. */
     public function fits(string $fieldsJson, string $baseJson): bool
     {
@@ -151,13 +168,13 @@ final class ContentDraftRepository
     /**
      * Fassungen, die auf eine Prüfung warten, älteste Einreichung zuerst, mit Titel und Autor des Inhalts.
      *
-     * @return list<array{entity_type: string, entity_id: int, locale: string, content_type_id: int, title: string, author_id: int, author_name: string, submitted_at: string, submitted_by: int, created_by: int, editors: list<int>}>
+     * @return list<array{entity_type: string, entity_id: int, locale: string, content_type_id: int, category_id: int, title: string, author_id: int, author_name: string, submitted_at: string, submitted_by: int, created_by: int, editors: list<int>}>
      */
     public function pending(int $limit = 1000): array
     {
         $prefix = $this->db->getPrefix();
         $rows = $this->db->get_results(
-            "SELECT d.entity_type, d.entity_id, d.locale, d.submitted_at, d.submitted_by, d.created_by, d.editors_json, e.content_type_id,
+            "SELECT d.entity_type, d.entity_id, d.locale, d.submitted_at, d.submitted_by, d.created_by, d.editors_json, e.content_type_id, COALESCE(p.category_id, s.category_id) AS category_id,
                     COALESCE(p.title, s.title, e.title, '') AS title, COALESCE(p.author_id, s.author_id, e.author_id) AS author_id,
                     COALESCE(NULLIF(u.display_name, ''), u.username, '') AS author_name
              FROM {$this->table} d
@@ -176,6 +193,7 @@ final class ContentDraftRepository
             'entity_id' => (int) $row->entity_id,
             'locale' => (string) $row->locale,
             'content_type_id' => (int) $row->content_type_id,
+            'category_id' => (int) $row->category_id,
             'title' => (string) $row->title,
             'author_id' => (int) $row->author_id,
             'author_name' => (string) $row->author_name,

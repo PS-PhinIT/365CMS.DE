@@ -884,7 +884,7 @@ final class SeoSitemapService
         foreach ($this->iterateRowsByIdDesc(
             "SELECT id, slug, title, updated_at
              FROM {$this->prefix}pages
-             WHERE status = 'published'
+             WHERE " . \cms_post_publication_where() . "
                AND (CHAR_LENGTH(TRIM(COALESCE(title, ''))) > 0
                     OR CHAR_LENGTH(TRIM(COALESCE(content, ''))) > 0)",
             'id'
@@ -975,7 +975,7 @@ final class SeoSitemapService
             // aber keine EN-Seiteninhalte mehr im Speicher). 4.4.0: dieselbe Bedingung wie Auslieferung und hreflang.
             "SELECT id, slug, slug_en, title_en, updated_at
              FROM {$this->prefix}pages
-             WHERE status = 'published'
+             WHERE " . \cms_post_publication_where() . "
                AND (CHAR_LENGTH(TRIM(COALESCE(title_en, ''))) > 0
                     OR CHAR_LENGTH(TRIM(COALESCE(content_en, ''))) > 0)",
             'id'
@@ -1078,7 +1078,7 @@ final class SeoSitemapService
             "SELECT e.id, e.slug, tr.slug AS localized_slug, GREATEST(e.updated_at, tr.updated_at) AS updated_at, e.published_at, e.created_at
              FROM {$this->prefix}{$group} e
              INNER JOIN {$this->prefix}" . TranslationRepository::TABLE . " tr ON tr.site_id = ? AND tr.entity_type = ? AND tr.entity_id = e.id AND tr.locale = ? AND tr.status = ?
-             WHERE " . ($type === 'post' ? \cms_post_publication_where('e') : "e.status = 'published'"),
+             WHERE " . \cms_post_publication_where('e'),
             'e.id',
             [TranslationRepository::SITE_ID, $type, $locale, TranslationRepository::PUBLISHED]
         ) as $rows) {
@@ -1221,7 +1221,7 @@ final class SeoSitemapService
             "SELECT p.id, p.slug, p.updated_at, p.title, p.featured_image, sm.og_image
              FROM {$this->prefix}pages p
              LEFT JOIN {$this->prefix}seo_meta sm ON sm.content_type = 'page' AND sm.content_id = p.id
-             WHERE p.status = 'published' AND COALESCE(sm.robots_index, 1) = 1",
+             WHERE " . \cms_post_publication_where('p') . ' AND COALESCE(sm.robots_index, 1) = 1',
             'p.id'
         ) as $pages) {
             foreach ($pages as $page) {

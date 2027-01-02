@@ -344,6 +344,10 @@ class Router
         $this->requestContext = Services\ContentLocalizationService::getInstance()->resolveRequestContext($uri);
         $routingUri = (string)($this->requestContext['base_uri'] ?? $uri);
         $this->routingUri = $routingUri;
+        // 4.6.1 (B46-05): vor jedem Validator; ein eben erschienener Inhalt darf nicht hinter einem alten Stand verschwinden.
+        if (!str_starts_with($routingUri . '/', '/admin/')) {
+            Services\Content\PublicationClock::tick();
+        }
 
         $this->applyRequestCacheHeaders($routingUri, $method);
 
@@ -381,7 +385,19 @@ class Router
                 (string)($_SERVER['HTTP_HOST'] ?? '')
             );
             if (is_array($redirect) && !empty($redirect['target_url']) && !Services\Downloads\DownloadPage::hidesRedirect($uri, (string) $redirect['target_url'])) {
-                $this->redirectToRuleTarget((string)$redirect['target_url'], (int)($redirect['redirect_type'] ?? 301));
+                // 4.6.1 (B46-09): Führt die Regel auf einen eigenen Inhalt, entscheidet erst dessen Sichtbarkeit.
+                $verdict = Routing\RedirectGate::check($this, (string) $redirect['target_url']);
+                if ($verdict === Routing\RedirectGate::LOGIN) {
+                    $this->redirect(Routing\ContentVisibility::loginRedirectPath($this->getRequestLocale()), 302);
+                    return;
+                }
+                if ($verdict === Routing\RedirectGate::GONE) {
+                    $this->renderError(410);
+                    return;
+                }
+                if ($verdict === Routing\RedirectGate::OPEN) {
+                    $this->redirectToRuleTarget((string)$redirect['target_url'], (int)($redirect['redirect_type'] ?? 301));
+                }
             }
         }
 
@@ -769,7 +785,7 @@ class Router
             // 4.4.0 (V44-02): fehlende Sprachfassung einer Seite, nur mit der Einstellung „Zur deutschen Fassung“.
             if ($locale !== 'de' && Services\Content\Translation\LocaleRegistry::fallbackFor('page') === 'redirect') {
                 $sourcePage = $pageManager->getPageBySlug($slug, 'de');
-                if ($sourcePage !== null && (string) ($sourcePage['status'] ?? '') === 'published' && $pageManager->pageMatchesLocaleAvailability($sourcePage, 'de')
+                if ($sourcePage !== null && $pageManager->pageMatchesLocaleAvailability($sourcePage, 'de')
                     && Routing\ContentVisibility::decide($sourcePage, 'manage_pages') === Routing\ContentVisibility::PUBLIC) {
                     $this->redirect($this->buildLocalizedPagePath($sourcePage, 'de'), 302);
                     return;

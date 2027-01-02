@@ -105,7 +105,7 @@ git clone https://github.com/PS-PhinIT/365CMS.DE.git
 
 **2. Point the web root to `CMS/`**, or upload the contents of `CMS/` to your web root.
 
-**3. Run the installer** at `https://example.com/install.php`. It has six steps: system check, database, site and core modules, admin sidebar profile, administrator account, finish. The installer writes `config/app.php` with generated keys, creates database schema `v36` (154 tables) and locks itself with `config/install.lock`.
+**3. Run the installer** at `https://example.com/install.php`. It has six steps: system check, database, site and core modules, admin sidebar profile, administrator account, finish. The installer writes `config/app.php` with generated keys, creates database schema `v37` (158 tables) and locks itself with `config/install.lock`.
 
 **4. Log in** at `/cms-login`, open `/admin`, set up mail delivery and backups, then run the security audit at `/admin/security-audit`.
 

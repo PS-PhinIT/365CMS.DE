@@ -941,8 +941,9 @@ class Bootstrap
         Hooks::addAction('cms_cron_hourly', static function (): void {
             Services\Alerts\AlertService::instance()->flushSuppressed();
         }, 60);
-        // FUN-410-53: Geplante Beiträge, die seit dem letzten Lauf live gingen, gehören in die Sitemap – ohne
-        // Speicher-Hook verwarf bisher nur der Tages-Cron das gespeicherte Bundle.
+        // FUN-410-53: Geplante Inhalte, die seit dem letzten Lauf live gingen, gehören in die Sitemap – ohne
+        // Speicher-Hook verwarf bisher nur der Tages-Cron das gespeicherte Bundle. Seit 4.6.1 räumt der erste Aufruf nach dem Termin
+        // auf (PublicationClock); dieser Lauf fängt Termine auf, die ohne Speicher-Hook in die Datenbank kamen.
         Hooks::addAction('cms_cron_hourly', static function (): void {
             try {
                 $now = date('Y-m-d H:i:s');
@@ -950,7 +951,7 @@ class Bootstrap
                 if ($last !== '') {
                     $db = Database::instance();
                     $live = false;
-                    foreach (['posts', 'content_entries'] as $scheduledTable) {
+                    foreach (['posts', 'pages', 'content_entries'] as $scheduledTable) {
                         try {
                             $live = $live || (string) $db->get_var(
                                 "SELECT 1 FROM {$db->getPrefix()}{$scheduledTable} WHERE status = 'published' AND published_at > ? AND published_at <= ? LIMIT 1",
@@ -967,6 +968,7 @@ class Bootstrap
                     }
                 }
                 update_option('sitemap_scheduled_check_at', $now);
+                Services\Content\PublicationClock::refresh();
             } catch (\Throwable) {
             }
         }, 46);
@@ -982,6 +984,7 @@ class Bootstrap
                 // Release-Prüfung 4.1.0 (PERF, cache:1): Beitragslisten und Navigation anderer Seiten ändern sich mit,
                 // auch bei Speichern über API oder Cron (ohne schreibende Admin-Anfrage).
                 CacheManager::bumpSiteContentVersion();
+                Services\Content\PublicationClock::refreshLater();
             }, 90);
         }
         // Release-Prüfung 4.1.0 (PERF, cache:1): Seitenweite Änderungen ohne eigene Inhalts-Hooks (Einstellungen,

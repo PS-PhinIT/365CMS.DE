@@ -119,7 +119,12 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
                                 $trsTableOnly = \CMS\Services\Content\Translation\TranslationRepository::isTableOnly($trsItem['type']); ?>
                                 <tr>
                                     <td>
+                                        <?php $trsOpens = TranslationsModule::opensSource($trsItem['type']); ?>
+                                        <?php if ($trsOpens): ?>
                                         <a class="fw-bold" href="<?php echo $trsEsc($trsEditBase . (int) $trsItem['id']); ?>"><?php echo $trsEsc($trsItem['title'] !== '' ? $trsItem['title'] : '#' . $trsItem['id']); ?></a>
+                                        <?php else: ?>
+                                        <span class="fw-bold"><?php echo $trsEsc($trsItem['title'] !== '' ? $trsItem['title'] : '#' . $trsItem['id']); ?></span>
+                                        <?php endif; ?>
                                         <div class="small text-secondary"><?php echo $trsT('content_changes.type.' . $trsItem['type']); ?> · <?php echo $trsT('content_changes.status.' . $trsItem['status']); ?></div>
                                     </td>
                                     <td><span class="badge bg-blue-lt"><?php echo $trsT('translations_status.source'); ?></span></td>
@@ -132,7 +137,7 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
                                             <?php if (!empty($trsCell['in_draft'])): ?><span class="badge bg-purple-lt text-purple"><?php echo $trsT(!empty($trsCell['in_review']) ? 'content_drafts.badge_review' : 'translations_status.in_draft'); ?></span><?php endif; ?>
                                             <div class="d-flex flex-wrap gap-1 mt-1">
                                                 <?php if ($trsStatus === 'missing' && $trsLocale === 'en' && ($trsItem['type'] === 'content_entry' || !empty($trsCell['in_draft']))): ?>
-                                                    <a class="btn btn-sm btn-outline-secondary" href="<?php echo $trsEsc($trsEditBase . (int) $trsItem['id'] . '&lang=en'); ?>"><?php echo $trsT('translations_status.action.edit'); ?></a>
+                                                    <?php if ($trsOpens): ?><a class="btn btn-sm btn-outline-secondary" href="<?php echo $trsEsc($trsEditBase . (int) $trsItem['id'] . '&lang=en'); ?>"><?php echo $trsT('translations_status.action.edit'); ?></a><?php endif; ?>
                                                 <?php elseif ($trsStatus === 'missing'): ?>
                                                     <form method="post" action="/admin/translations" class="d-inline">
                                                         <?php echo $trsCsrf; ?>
@@ -147,7 +152,7 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
                                                         <?php endif; ?>
                                                     </form>
                                                 <?php else: ?>
-                                                    <a class="btn btn-sm btn-outline-secondary" href="<?php echo $trsEsc($trsLocale === 'en' && !$trsTableOnly ? $trsEditBase . (int) $trsItem['id'] . '&lang=en' : TranslationsModule::editUrl($trsItem['type'], (int) $trsItem['id'], $trsLocale)); ?>"><?php echo $trsT('translations_status.action.edit'); ?></a>
+                                                    <?php if ($trsOpens || $trsLocale !== 'en' || $trsTableOnly): ?><a class="btn btn-sm btn-outline-secondary" href="<?php echo $trsEsc($trsLocale === 'en' && !$trsTableOnly ? $trsEditBase . (int) $trsItem['id'] . '&lang=en' : TranslationsModule::editUrl($trsItem['type'], (int) $trsItem['id'], $trsLocale)); ?>"><?php echo $trsT('translations_status.action.edit'); ?></a><?php endif; ?>
                                                     <?php if ($trsLocale === 'en' && !$trsTableOnly): ?><a class="btn btn-sm btn-ghost-secondary" href="<?php echo $trsEsc(TranslationsModule::editUrl($trsItem['type'], (int) $trsItem['id'], 'en')); ?>"><?php echo $trsT('translations_status.action.seo'); ?></a><?php endif; ?>
                                                 <?php endif; ?>
                                                 <?php if ($trsLocale === 'en' && !empty($data['ai']) && in_array($trsItem['type'], ['post', 'page'], true) && $trsStatus !== 'current'): ?>
@@ -182,10 +187,12 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
             <?php endif; ?>
         </div>
         <p class="text-secondary small mt-3"><?php echo $trsT('translations_status.hint'); ?></p>
-        <?php require __DIR__ . '/translation-texts.php'; ?>
+        <?php if (!empty($data['is_admin'])) { require __DIR__ . '/translation-texts.php'; } ?>
         <?php require __DIR__ . '/translation-exchange.php'; ?>
+        <?php if (!empty($data['is_admin'])): ?>
         <?php require __DIR__ . '/translation-service.php'; ?>
         <?php require __DIR__ . '/translation-languages.php'; ?>
+        <?php endif; ?>
         <?php endif; ?>
     </div>
 </div>

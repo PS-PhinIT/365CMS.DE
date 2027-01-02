@@ -56,6 +56,7 @@ Von oben nach unten folgen Site-Umschalter, Menübaum und Benutzerbereich.
 | [plugins/](plugins/README.md) | *Plugins* (Plugins verwalten, Plugin-Marktplatz, Plugin-Zuweisung, Module) | *Erweitern* |
 | [seo/](seo/README.md) | *SEO* (optional); Weiterleitungen und 404-Monitor unter *Werkzeuge* | *SEO & Marketing* (optional); Weiterleitungen und 404-Monitor unter *Struktur* |
 | [users-groups/](users-groups/README.md) | *Benutzer* | *Personen* |
+| [Bereiche und „Rechte prüfen“](users-groups/CONTENT-RULES.md) | *Benutzer → Rollen & Rechte* | *Personen* |
 | [Als Benutzer ansehen](users-groups/VIEW-AS.md) | *Benutzer*; Protokoll unter *Website-Zustand* | *Personen*; Protokoll unter *Berichte* |
 | [member/](member/README.md) | *Mitgliederbereich* (optional, Kachelseite) | *Mitgliederbereich* (optional, Kachelseite) |
 | [community/](community/README.md) | *Community* und *Community-Verwaltung* (optional) | *Community* und *Community-Verwaltung* (optional) |

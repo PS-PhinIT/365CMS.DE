@@ -49,12 +49,15 @@ final class MenuBuilder
     private \Closure $fileExists;
     /** @var \Closure(string, string): string */
     private \Closure $translate;
+    /** @var (\Closure(string): bool)|null */
+    private ?\Closure $canOpen;
 
     /**
      * @param callable(list<string>): bool  $can           true, wenn eine der Capabilities vorhanden ist
      * @param callable(string): bool        $isPageEnabled Modulstatus je Seiten-Slug (CoreModuleService)
      * @param callable(string): bool        $fileExists    Seitendatei relativ zu ABSPATH vorhanden
      * @param (callable(string, string): string)|null $translate Schlüssel, deutscher Fallback → Text
+     * @param (callable(string): bool)|null $canOpen öffnet das Konto diese Adresse? ohne Angabe wird nicht gefragt (4.6.1)
      */
     public function __construct(
         callable $can,
@@ -62,7 +65,9 @@ final class MenuBuilder
         callable $fileExists,
         private readonly bool $marketplaceEnabled = true,
         ?callable $translate = null,
+        ?callable $canOpen = null,
     ) {
+        $this->canOpen = $canOpen !== null ? \Closure::fromCallable($canOpen) : null;
         $this->can = \Closure::fromCallable($can);
         $this->isPageEnabled = \Closure::fromCallable($isPageEnabled);
         $this->fileExists = \Closure::fromCallable($fileExists);
@@ -93,6 +98,9 @@ final class MenuBuilder
             return self::HIDDEN_MARKETPLACE;
         }
         if ($item->capabilities !== [] && !($this->can)($item->capabilities)) {
+            return self::HIDDEN_CAPABILITY;
+        }
+        if ($this->canOpen !== null && !($this->canOpen)($item->route)) {
             return self::HIDDEN_CAPABILITY;
         }
 
@@ -293,7 +301,8 @@ final class MenuBuilder
                     continue;
                 }
 
-                $isTiles = $node['display'] === LayoutValidator::DISPLAY_TILES;
+                // Die Kachelseite bleibt Administratoren vorbehalten: Andere Konten sehen die Gruppe aufgeklappt im Menü.
+                $isTiles = $node['display'] === LayoutValidator::DISPLAY_TILES && ($this->canOpen === null || ($this->canOpen)(self::tilesRoute($node['id'], $rootGroup)));
                 $nodes[] = [
                     'kind' => 'group',
                     'id' => $node['id'],

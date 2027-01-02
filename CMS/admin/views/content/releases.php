@@ -74,11 +74,11 @@ $rlTotal = array_sum($data['counts']);
                             <?php foreach ($rlList['items'] as $rlItem): ?>
                                 <tr data-release="<?= $rlItem['id'] ?>">
                                     <td><a href="<?= $rlE(ReleaseService::ROUTE . '?id=' . $rlItem['id']) ?>"><?= $rlE($rlItem['title']) ?></a>
-                                        <?php if ($rlItem['status'] === ReleaseRepository::FAILED && (string) $rlItem['last_error'] !== ''): ?><div class="small text-danger"><?= $rlE($rlItem['last_error']) ?></div><?php endif; ?></td>
+                                        <?php if ($rlItem['status'] === ReleaseRepository::FAILED && ($rlError = ReleaseService::lastError($rlItem)) !== ''): ?><div class="small text-danger"><?= $rlE($rlError) ?></div><?php endif; ?></td>
                                     <td><span class="badge <?= $rlBadges[$rlItem['status']] ?? 'bg-secondary-lt' ?>"><?= $rlT('status_' . $rlItem['status']) ?></span>
                                         <?php $rlWhen = match ($rlItem['status']) { ReleaseRepository::SCHEDULED => $rlItem['scheduled_at'], ReleaseRepository::PUBLISHED => $rlItem['published_at'], ReleaseRepository::REVERTED => $rlItem['reverted_at'], default => null }; ?>
                                         <?php if ($rlWhen !== null): ?><div class="small text-secondary"><?= $rlE($rlDate($rlWhen)) ?></div><?php endif; ?></td>
-                                    <td><?= $rlItem['items'] ?></td>
+                                    <td><?= $rlItem['items'] ?><?php if (!empty($rlItem['hidden'])): ?><div class="small text-secondary"><?= $rlT('area_more') ?></div><?php endif; ?></td>
                                     <td><?= $rlE($rlItem['creator'] !== '' ? $rlItem['creator'] : '–') ?></td>
                                     <td class="text-nowrap"><?= $rlE($rlDate($rlItem['updated_at'])) ?></td>
                                 </tr>

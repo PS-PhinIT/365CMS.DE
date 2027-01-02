@@ -35,6 +35,15 @@ if (in_array((string) ($activePage ?? ''), $pagesSlugs, true)) {
     $topbarCtaHref = '/admin/users?action=edit';
 }
 
+// 4.6.1: Konten mit `content.editors` sehen nur, was sie öffnen dürfen.
+$topbarShowHelp = $topbarShowCta = true;
+if (\CMS\Services\AdminMenu\DelegatedAdminAccess::isEditor()) {
+    $topbarShowHelp = \CMS\Services\AdminMenu\CommandCatalog::canOpen('/admin/documentation');
+    $topbarCtaType = str_starts_with($topbarCtaHref, '/admin/pages') ? 'page' : 'post';
+    $topbarShowCta = \CMS\Services\AdminMenu\CommandCatalog::canOpen($topbarCtaHref)
+        && (!in_array($topbarCtaHref, ['/admin/posts?action=edit', '/admin/pages?action=edit'], true) || \CMS\Services\Content\Access\EditorActions::anywhere($topbarCtaType)['create']);
+}
+
 // Toolbar „Cache & Wartung“ (nur mit manage_system); der Hinweis auf aktive Wartung gilt für alle Admins.
 $topbarCanSystem = \CMS\Auth::instance()->hasCapability(\CMS\Services\AdminToolbarService::CAPABILITY);
 $topbarMaintenance = \CMS\Services\AdminToolbarService::maintenanceActive();
@@ -101,14 +110,14 @@ if ($topbarSectionLabel !== '' && $topbarSectionLabel !== $topbarCurrentPageLabe
                 </div>
             </div>
         <?php endif; ?>
-        <a class="cms-topbar__help" href="<?= htmlspecialchars($topbarBaseUrl . '/admin/documentation', ENT_QUOTES, 'UTF-8') ?>">
+        <?php if ($topbarShowHelp): ?><a class="cms-topbar__help" href="<?= htmlspecialchars($topbarBaseUrl . '/admin/documentation', ENT_QUOTES, 'UTF-8') ?>">
             <i class="ti ti-help-circle" aria-hidden="true"></i>
             <span class="cms-topbar__action-label">Hilfe</span>
-        </a>
-        <a class="btn btn-primary cms-topbar__cta" href="<?= htmlspecialchars($topbarBaseUrl . $topbarCtaHref, ENT_QUOTES, 'UTF-8') ?>">
+        </a><?php endif; ?>
+        <?php if ($topbarShowCta): ?><a class="btn btn-primary cms-topbar__cta" href="<?= htmlspecialchars($topbarBaseUrl . $topbarCtaHref, ENT_QUOTES, 'UTF-8') ?>">
             <i class="ti ti-plus" aria-hidden="true"></i>
             <span class="cms-topbar__action-label"><?= htmlspecialchars($topbarCtaLabel, ENT_QUOTES, 'UTF-8') ?></span>
-        </a>
+        </a><?php endif; ?>
     </div>
 </header>
 <div class="cms-maintenance-banner<?= $topbarMaintenance ? '' : ' d-none' ?>" role="status" data-cms-maintenance-banner>

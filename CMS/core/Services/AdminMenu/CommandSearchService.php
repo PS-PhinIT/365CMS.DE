@@ -20,6 +20,9 @@ use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\ContentEditPermission;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsScope;
 use CMS\Services\CoreModuleService;
 use CMS\Services\TranslationService;
 
@@ -119,22 +122,33 @@ final class CommandSearchService
         $contentStatus = "CASE WHEN c.status = 'published' AND c.published_at > ? THEN 'scheduled' ELSE c.status END";
         $visible = "c.status <> 'trash' AND c.trashed_at IS NULL";
         $own = static fn (bool $all): string => $all ? '' : ' AND c.author_id = ?';
+        // 4.6.1: Mit Bereichsregeln dieselbe Menge wie die Liste.
+        $actor = RightsActor::forUser($this->userId, $this->can);
+        $area = static function (string $type, array $source) use ($actor): array {
+            if (ContentRights::restricts($actor, $type)) {
+                $scope = RightsScope::forType($actor, ContentRights::VIEW, $type, 'c');
+                $source['where'] .= ' AND ' . $scope->sql;
+                array_push($source['params'], ...$scope->params);
+            }
+
+            return $source;
+        };
 
         if ($modules->isAdminPageEnabled('posts') && ($this->canOpen)('/admin/posts') && array_any(['edit_all_posts', 'edit_own_posts', 'posts.view'], $this->can)) {
             $all = ($this->can)('edit_all_posts');
-            $sources[] = ['key' => 'post', 'table' => 'posts', 'entity' => 'post', 'label' => (string) __('command_palette.type.post'), 'icon' => 'article', 'route' => '/admin/posts?action=edit&id=',
-                'where' => $visible . $own($all), 'params' => $all ? [] : [$this->userId], 'status' => $contentStatus];
+            $sources[] = $area('post', ['key' => 'post', 'table' => 'posts', 'entity' => 'post', 'label' => (string) __('command_palette.type.post'), 'icon' => 'article', 'route' => '/admin/posts?action=edit&id=',
+                'where' => $visible . $own($all), 'params' => $all ? [] : [$this->userId], 'status' => $contentStatus]);
         }
         if ($modules->isAdminPageEnabled('pages') && ($this->canOpen)('/admin/pages') && ($this->can)('manage_pages')) {
-            $sources[] = ['key' => 'page', 'table' => 'pages', 'entity' => 'page', 'label' => (string) __('command_palette.type.page'), 'icon' => 'file', 'route' => '/admin/pages?action=edit&id=',
-                'where' => $visible, 'params' => [], 'status' => $contentStatus];
+            $sources[] = $area('page', ['key' => 'page', 'table' => 'pages', 'entity' => 'page', 'label' => (string) __('command_palette.type.page'), 'icon' => 'file', 'route' => '/admin/pages?action=edit&id=',
+                'where' => $visible, 'params' => [], 'status' => $contentStatus]);
         }
         $locale = TranslationService::getInstance()->getLocale();
         foreach (ContentTypeRepository::getInstance()->active() as $type) {
             $all = ($this->can)($type->manageCapability());
             if (($all || ($this->can)($type->editCapability())) && ($this->canOpen)($type->adminUrl())) {
-                $sources[] = ['key' => 'entry.' . $type->key, 'table' => 'content_entries', 'entity' => 'content_entry', 'label' => $type->singularFor($locale), 'icon' => $type->icon,
-                    'route' => $type->adminUrl(['action' => 'edit']) . '&id=', 'where' => $visible . ' AND c.content_type_id = ?' . $own($all), 'params' => $all ? [$type->id] : [$type->id, $this->userId], 'status' => $contentStatus];
+                $sources[] = $area($type->key, ['key' => 'entry.' . $type->key, 'table' => 'content_entries', 'entity' => 'content_entry', 'label' => $type->singularFor($locale), 'icon' => $type->icon,
+                    'route' => $type->adminUrl(['action' => 'edit']) . '&id=', 'where' => $visible . ' AND c.content_type_id = ?' . $own($all), 'params' => $all ? [$type->id] : [$type->id, $this->userId], 'status' => $contentStatus]);
             }
         }
         if ($modules->isAdminPageEnabled('knowledgebase') && ($this->canOpen)('/admin/knowledgebase') && ($this->can)('manage_knowledgebase')) {

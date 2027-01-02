@@ -19,8 +19,8 @@ const CMS_ADMIN_EDITORIAL_CALENDAR_READ_CAPABILITY = 'view_editorial_calendar';
 
 function cms_admin_editorial_calendar_can_access(): bool
 {
-    return Auth::instance()->isAdmin()
-        && Auth::instance()->hasCapability(CMS_ADMIN_EDITORIAL_CALENDAR_READ_CAPABILITY);
+    return (Auth::instance()->isAdmin()
+        && Auth::instance()->hasCapability(CMS_ADMIN_EDITORIAL_CALENDAR_READ_CAPABILITY)) || \CMS\Services\AdminMenu\DelegatedAdminAccess::opensEditor('editorial-calendar');
 }
 
 $sectionPageConfig = [

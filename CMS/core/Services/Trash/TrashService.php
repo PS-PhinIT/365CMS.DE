@@ -17,6 +17,7 @@ namespace CMS\Services\Trash;
 use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Logger;
+use CMS\Services\AdminMenu\DelegatedAdminAccess;
 use CMS\Services\ContentTypes\BatchDeleteProvider;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
 use CMS\Services\ContentTypes\TrashItem;
@@ -102,7 +103,10 @@ final class TrashService
             return [];
         }
 
-        return array_filter($this->providers(), fn (TrashProvider $provider): bool => $this->canManage($provider));
+        // 4.6.1: `content.editors` öffnet nur Beiträge, Seiten und Einträge; Medien und Hub-Sites bleiben Administratoren vorbehalten.
+        $contentOnly = DelegatedAdminAccess::isEditor();
+
+        return array_filter($this->providers(), fn (TrashProvider $provider): bool => (!$contentOnly || $provider instanceof AbstractContentTrashProvider) && $this->canManage($provider));
     }
 
     public function retentionDays(): int

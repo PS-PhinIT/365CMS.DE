@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Translation;
 
 use CMS\AuditLogger;
+use CMS\Auth;
+use CMS\Services\Content\Access\RightsText;
 use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\ContentStatus;
@@ -62,14 +64,16 @@ final class XliffExchangeService
 
     /**
      * @param list<array{0: string, 1: int}> $contents Typ und ID; Inhalte ohne Recht oder ohne Text fallen weg
-     * @return array{xml: string, count: int}
+     * @return array{xml: string, count: int, locked: int} `locked`: Texte, die das Konto nach seinen Bereichsregeln nicht schreiben darf (4.6.1)
      */
     public function export(array $contents, string $locale): array
     {
         $rules = TranslationGlossary::getInstance()->rules($locale);
         $files = [];
+        $locked = 0;
+        $userId = (int) (Auth::instance()->currentUser()->id ?? 0);
         foreach (array_slice($contents, 0, self::MAX_CONTENTS) as [$type, $id]) {
-            $entity = self::supports($type, $locale) && TranslationEditorService::canEdit($type, $id) ? $this->editor->entity($type, $id) : null;
+            $entity = self::supports($type, $locale) && TranslationEditorService::canEdit($type, $id, locale: $locale) ? $this->editor->entity($type, $id) : null;
             if ($entity === null) {
                 continue;
             }
@@ -78,7 +82,12 @@ final class XliffExchangeService
             $targets = $existing !== null ? $texts->pair(ContentTexts::fromSource($existing)) : [];
             $state = $existing !== null && TranslationStatusService::getInstance()->statusOf($type, $id, $locale) === 'current' ? 'translated' : 'needs-review-translation';
             $units = [];
+            $guard = $this->editor->guard($type, $entity, $locale, $userId);
             foreach ($texts->texts as $key => [$text, $html]) {
+                if ($guard !== null && !$guard->writesGroup(self::group($key))) {
+                    $locked += ContentTexts::hasWords($text) ? 1 : 0;
+                    continue;
+                }
                 $unitId = XliffDocument::unitId($text, $html);
                 if (!isset($units[$unitId]) && ContentTexts::hasWords($text)) {
                     $units[$unitId] = [
@@ -100,7 +109,18 @@ final class XliffExchangeService
         return [
             'xml' => $files !== [] ? XliffDocument::write($files, LocaleRegistry::SOURCE, LocaleRegistry::languageTag($locale), '365CMS ' . Version::CURRENT) : '',
             'count' => count($files),
+            'locked' => $locked,
         ];
+    }
+
+    /** Feldgruppe einer Einheit (4.6.1): Titel, Kurztext, SEO-Angabe oder ein Stück des Textes. */
+    private static function group(int|string $key): string
+    {
+        return match (true) {
+            $key === 'title', $key === 'excerpt' => $key,
+            str_starts_with((string) $key, 'meta.') => 'seo',
+            default => 'text',
+        };
     }
 
     /** @param list<array{source: string, target: string, case: bool, note: string}> $rules */
@@ -158,6 +178,10 @@ final class XliffExchangeService
                 continue;
             }
             $entity = TranslationEditorService::canEdit($type, $id) ? $this->editor->entity($type, $id) : null;
+            if ($entity !== null && !TranslationEditorService::canEdit($type, $id, locale: $locale)) {
+                $messages[RightsText::get('xliff.locale', ['locale' => LocaleRegistry::label($locale)])][] = '„' . $label . '“';
+                continue;
+            }
             if ($entity === null) {
                 $messages['Diesen Inhalt gibt es nicht oder dir fehlt die Berechtigung.'][] = '„' . $label . '“';
                 continue;
@@ -207,7 +231,7 @@ final class XliffExchangeService
             $existing = $into['existing'] ?? $existing;
         }
         // Auch ein eingereichter Text darf sich nicht unter der Prüfung ändern.
-        if (!$toDraft && ($public || ($columns && ($entity['status'] ?? '') !== ContentStatus::DRAFT)) && !$this->editor->canPublish($type, $entity, $userId)) {
+        if (!$toDraft && ($public || ($columns && ($entity['status'] ?? '') !== ContentStatus::DRAFT)) && !$this->editor->canPublish($type, $entity, $userId, locale: $locale)) {
             return $failed(ApprovalStages::isActive(TranslationEditorService::workflowType($type, $id)) ? ApprovalStages::text('import_waiting') : 'Nicht übernommen, dafür fehlt das Freigaberecht.');
         }
 
@@ -220,11 +244,23 @@ final class XliffExchangeService
         $unchecked = 0;
         $gaps = 0;
         $broken = 0;
+        $locked = [];
+        $guard = $this->editor->guard($type, $entity, $locale, $userId);
+        if ($guard !== null && $previous === null && !$guard->writesGroup('title')) {
+            return $failed(RightsText::get('locked.title'));
+        }
         foreach ($texts->texts as $key => [$text, $html]) {
             if (!ContentTexts::hasWords($text)) {
                 continue;
             }
             $target = $targets[XliffDocument::unitId($text, $html)] ?? null;
+            // 4.6.1: Was die Rolle nur lesen darf, bleibt; der Bericht nennt es, wenn die Datei dazu einen Text enthält.
+            if ($guard !== null && !$guard->writesGroup(self::group($key))) {
+                if ($target !== null) {
+                    $locked[] = self::group($key);
+                }
+                continue;
+            }
             $value = $target !== null ? XliffDocument::render($text, $html, $target) : null;
             // Die bisherige Übersetzung kam ungeprüft zurück: Sie kann zu einem älteren deutschen Text gehören.
             if ($value !== null && $target->getAttribute('state') === 'needs-review-translation' && self::plain($value) === self::plain($kept[$key] ?? '')) {
@@ -244,6 +280,10 @@ final class XliffExchangeService
             return $failed('Nicht übernommen, die Datei enthält nur die bisherigen, noch als „zu prüfen“ gekennzeichneten Übersetzungen.');
         }
         if ($translated === []) {
+            if ($locked !== []) {
+                return $failed(self::lockedNotice($locked));
+            }
+
             return $failed($broken > 0 ? 'Nicht übernommen, in allen Texten fehlen Formatmarken.' : 'Nicht übernommen, die Datei enthält keine Übersetzung zum heutigen deutschen Text.');
         }
         // Lücken füllte der deutsche Text. Das geht nur in einem neuen Entwurf.
@@ -259,6 +299,10 @@ final class XliffExchangeService
         // Zusätzliche Angaben ohne Übersetzung bleiben leer statt deutsch; nicht ausgetauschte Angaben (Canonical, Bilder) bleiben.
         $meta = array_filter($values['meta'] ?? [], static fn (string $field): bool => isset($complete['meta.' . $field]), ARRAY_FILTER_USE_KEY)
             + (is_array($existing['source_meta'] ?? null) ? $existing['source_meta'] : []);
+        if ($guard !== null) {
+            $stored = ['title' => (string) ($existing['title'] ?? ''), 'excerpt' => (string) ($existing['excerpt'] ?? ''), 'content' => (string) ($existing['content'] ?? ''), 'meta' => (array) ($existing['source_meta'] ?? [])];
+            ['meta' => $meta] = $values = $guard->keepLocked(['meta' => $meta] + $values, $stored, TranslationEditorService::RIGHT_GROUPS);
+        }
 
         if ($toDraft) {
             $source = !$wasCurrent && $missing + $broken + $unchecked > 0 ? $into['source'] : '';
@@ -266,6 +310,7 @@ final class XliffExchangeService
 
             return $error !== '' ? $failed($error) : ['saved' => true, 'draft' => true, 'message' => implode(' ', array_filter([
                 self::gapNotice($missing, $broken, $unchecked),
+                self::lockedNotice($locked),
                 $missing + $broken + $unchecked > 0 ? 'Bitte vor dem Veröffentlichen prüfen.' : '',
                 $withdrawn ? ContentDraftService::text('saved_withdrawn') : '',
                 $held ? ContentDraftService::text('held') : '',
@@ -276,7 +321,7 @@ final class XliffExchangeService
                 : (isset($columnWriters[$type]) ? $columnWriters[$type]($id, array_diff_key($values, ['meta' => 1]), $userId) : ['success' => false, 'error' => 'Dieser Bereich lässt sich nicht einlesen.']);
             if (!empty($result['success'])) {
                 TranslationStatusService::getInstance()->markCurrent($type, $id, $locale, $userId, self::METHOD);
-                if ($meta !== []) {
+                if ($meta !== [] && ($guard === null || $guard->writesGroup('seo'))) {
                     $result = $this->editor->save($type, $id, $locale, ['meta' => $meta], $userId, self::METHOD);
                 }
             }
@@ -293,10 +338,19 @@ final class XliffExchangeService
 
         return ['saved' => true, 'message' => implode(' ', array_filter([
             self::gapNotice($missing, $broken, $unchecked),
+            self::lockedNotice($locked),
             $outdated ? 'Die Fassung bleibt „Veraltet“.' : '',
             $previous !== null && !$texts->sameStructure($previous) ? 'Die bisherige Fassung war anders aufgebaut und ist ersetzt.' : '',
             $public ? ContentDraftService::getInstance()->waitingNotice($type, $id) : '',
         ]))];
+    }
+
+    /** „2 Texte übersprungen, weil deine Rolle sie nur lesen darf: Text, SEO.“ @param list<string> $groups je Text seine Feldgruppe */
+    private static function lockedNotice(array $groups): string
+    {
+        return $groups === [] ? '' : RightsText::get(count($groups) === 1 ? 'xliff.locked_one' : 'xliff.locked_many', [
+            'count' => count($groups), 'fields' => implode(', ', array_map(RightsText::fieldGroup(...), array_values(array_unique($groups)))),
+        ]);
     }
 
     private static function gapNotice(int $missing, int $broken, int $unchecked): string

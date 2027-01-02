@@ -85,6 +85,9 @@ final class CommandCatalog
         if (preg_match('#^/admin(?:/|$)#i', $path) !== 1) {
             return true;
         }
+        if (preg_match('#^/admin/?$#i', $path) === 1) {
+            return DelegatedAdminAccess::opensStart();
+        }
         if (preg_match('#^/admin/([a-zA-Z0-9_-]+)$#', $path, $match) !== 1 || $match[1] === DelegatedAdminAccess::ADMIN_UI_PAGE || !DelegatedAdminAccess::routerAllows($match[1])) {
             return false;
         }

@@ -24,10 +24,13 @@ use CMS\Auth;
 use CMS\Services\TranslationStatusService;
 
 const CMS_ADMIN_TRANSLATIONS_CAPABILITY = 'manage_translations';
+/** Ansichten und Aktionen, die für die ganze Website gelten oder den Übersetzungsdienst nutzen: nur für Administratoren. */
+const CMS_ADMIN_TRANSLATIONS_ADMIN_VIEWS = ['terms', 'hub', 'glossary'];
+const CMS_ADMIN_TRANSLATIONS_ADMIN_ACTIONS = ['save_locales', 'save_terms', 'save_hub', 'save_service', 'save_glossary', 'delete_glossary', 'import_glossary', 'translate', 'translate_batch', 'suggest', 'suggest_terms', 'suggest_hub'];
 
 function cms_admin_translations_can_access(): bool
 {
-    return Auth::instance()->isAdmin() && Auth::instance()->hasCapability(CMS_ADMIN_TRANSLATIONS_CAPABILITY);
+    return (Auth::instance()->isAdmin() && Auth::instance()->hasCapability(CMS_ADMIN_TRANSLATIONS_CAPABILITY)) || \CMS\Services\AdminMenu\DelegatedAdminAccess::opensEditor('translations');
 }
 
 /** @return list<string> */
@@ -73,7 +76,7 @@ require_once __DIR__ . '/modules/translations/TranslationsModule.php';
 function cms_admin_translations_ai_enabled(): bool
 {
     try {
-        return \CMS\Services\CoreModuleService::getInstance()->isModuleEnabled('ai_services')
+        return Auth::instance()->isAdmin() && \CMS\Services\CoreModuleService::getInstance()->isModuleEnabled('ai_services')
             && (Auth::instance()->hasCapability('manage_ai_services') || Auth::instance()->hasCapability('use_ai_translation')
                 || Auth::instance()->hasCapability('edit_all_posts') || Auth::instance()->hasCapability('manage_pages'));
     } catch (\Throwable) {
@@ -93,6 +96,11 @@ $sectionPageConfig = [
         $action = $_GET['action'] ?? '';
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' || !in_array($action, ['edit', 'terms', 'hub', 'glossary', 'xliff'], true)) {
             return [];
+        }
+        if (in_array($action, CMS_ADMIN_TRANSLATIONS_ADMIN_VIEWS, true) && !Auth::instance()->isAdmin()) {
+            $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('translations_status.error.not_found')];
+            header('Location: ' . TranslationsModule::ROUTE, true, 303);
+            exit;
         }
         $scalar = static fn (string $key): string => is_scalar($_GET[$key] ?? null) ? (string) $_GET[$key] : '';
         $module = new TranslationsModule();
@@ -137,10 +145,11 @@ $sectionPageConfig = [
             'types' => $types,
             'locales' => $service->locales(),
             'languages' => ($module = new TranslationsModule())->localeData(),
-            'texts' => $module->textOverview(),
-            'hubs' => $module->hubs(),
-            'service' => $module->serviceData(),
-            'glossary_terms' => count(\CMS\Services\Content\Translation\TranslationGlossary::getInstance()->terms()),
+            'is_admin' => $isAdmin = Auth::instance()->isAdmin(),
+            'texts' => $isAdmin ? $module->textOverview() : [],
+            'hubs' => $isAdmin ? $module->hubs() : [],
+            'service' => $isAdmin ? $module->serviceData() : ['ready' => false, 'label' => ''],
+            'glossary_terms' => $isAdmin ? count(\CMS\Services\Content\Translation\TranslationGlossary::getInstance()->terms()) : 0,
             'ai' => cms_admin_translations_ai_enabled(),
             'result' => $service->matrix($filters, max(1, (int) $scalar('page'))),
         ];
@@ -161,6 +170,9 @@ $sectionPageConfig = [
         $return = is_scalar($post['return'] ?? null) ? (string) $post['return'] : '/admin/translations';
         $userId = (int) (Auth::instance()->currentUser()->id ?? 0);
         $action = is_scalar($post['action'] ?? null) ? (string) $post['action'] : '';
+        if (in_array($action, CMS_ADMIN_TRANSLATIONS_ADMIN_ACTIONS, true) && !Auth::instance()->isAdmin()) {
+            return ['success' => false, 'error' => __('content_editors.admin_only'), '__redirect' => TranslationsModule::ROUTE];
+        }
         $module = new TranslationsModule();
         // Schaltflächen der Arbeitsfassung (4.5.0) stehen im Formular, dessen `action` sonst „save“ heißt.
         $draftAction = is_scalar($post['_action'] ?? null) ? (string) $post['_action'] : '';
@@ -221,7 +233,7 @@ $sectionPageConfig = [
             return ['success' => false, 'error' => __('translations_status.error.not_found'), '__redirect' => $return];
         }
 
-        if ($type === 'content_entry' && !\CMS\Services\Content\Translation\TranslationEditorService::canEdit($type, $id)) {
+        if (($type === 'content_entry' || !Auth::instance()->isAdmin()) && !\CMS\Services\Content\Translation\TranslationEditorService::canEdit($type, $id, locale: $locale)) {
             return ['success' => false, 'error' => __('translations_status.error.not_found'), '__redirect' => $return];
         }
 

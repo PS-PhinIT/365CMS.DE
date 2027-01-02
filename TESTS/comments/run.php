@@ -80,11 +80,11 @@ final class CommentTestDatabase extends \CMS\Database
         $this->sqlite = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_OBJ]);
         $this->sqlite->exec("CREATE TABLE cms_comments (id INTEGER PRIMARY KEY, post_id INTEGER, user_id INTEGER, author TEXT, author_email TEXT,
             author_ip TEXT, content TEXT, status TEXT, post_date TEXT DEFAULT CURRENT_TIMESTAMP, edited_at TEXT, edited_by INTEGER)");
-        $this->sqlite->exec('CREATE TABLE cms_posts (id INTEGER PRIMARY KEY, title TEXT, slug TEXT, status TEXT, allow_comments INTEGER)');
+        $this->sqlite->exec('CREATE TABLE cms_posts (id INTEGER PRIMARY KEY, title TEXT, slug TEXT, status TEXT, allow_comments INTEGER, published_at TEXT)');
         $this->sqlite->exec('CREATE TABLE cms_settings (option_name TEXT, option_value TEXT, autoload INTEGER)');
         $this->sqlite->exec('CREATE TABLE cms_spam_blacklist (id INTEGER PRIMARY KEY, type TEXT, value TEXT)');
         $this->sqlite->exec("CREATE TABLE cms_login_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT DEFAULT '', ip_address TEXT, action TEXT, attempted_at TEXT)");
-        $this->sqlite->exec("INSERT INTO cms_posts VALUES (42, 'Test', 'test', 'published', 1)");
+        $this->sqlite->exec("INSERT INTO cms_posts VALUES (42, 'Test', 'test', 'published', 1, NULL)");
     }
 
     public function prepare(string $sql): \PDOStatement|false
@@ -324,7 +324,6 @@ T::run('Kommentare seitenweise unter dem Beitrag (PERF-07)', static function () 
 T::run('Moderationsliste seitenweise: Gesamtzahl, Seite 2, letzte Seite, Filter (Audit 4.3.6 PERF-03)', static function () use ($db): void {
     $db->sqlite->exec('DELETE FROM cms_comments');
     // Spalten, die die Moderationsliste für den Beitragslink liest.
-    $db->sqlite->exec('ALTER TABLE cms_posts ADD COLUMN published_at TEXT');
     $db->sqlite->exec('ALTER TABLE cms_posts ADD COLUMN created_at TEXT');
     $db->sqlite->exec("INSERT INTO cms_posts (id, title, slug, status, allow_comments) VALUES (43, 'Zweiter Beitrag', 'zweiter', 'published', 1)");
     for ($i = 1; $i <= 260; $i++) {

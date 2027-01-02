@@ -113,7 +113,7 @@ final class MemberContentService
 
         $comments = [];
         foreach ($rows as $row) {
-            $isPublic = (string) ($row->post_status ?? '') === 'published' && (string) ($row->slug ?? '') !== '';
+            $isPublic = Content\Publication::isPublic(['status' => $row->post_status ?? '', 'published_at' => $row->published_at ?? null]) && (string) ($row->slug ?? '') !== '';
             $comments[] = [
                 'id' => (int) ($row->id ?? 0),
                 'post_id' => (int) ($row->post_id ?? 0),

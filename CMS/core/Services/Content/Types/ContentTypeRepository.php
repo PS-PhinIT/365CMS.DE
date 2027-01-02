@@ -183,6 +183,10 @@ final class ContentTypeRepository
         $settings['per_page'] = $perPage > 0 ? min(100, $perPage) : 12;
         // Ohne Angabe (älteres Austauschpaket) bleibt die vorhandene Zuordnung.
         $settings['schema'] = array_key_exists('schema', $input) ? EntrySchema::normalize($input['schema']) : ($existing->schema ?? []);
+        // Die Vorgabe für Zugriffsregeln (4.6.1) gehört nicht zu diesem Formular; AccessRuleRepository setzt sie samt Merker.
+        if ($existing?->accessRuleId !== null) {
+            $settings['access_rule_id'] = $existing->accessRuleId;
+        }
 
         $values = [
             'label' => $label,

@@ -44,6 +44,8 @@ final class AlertChecks
             LockOverdueCheck::create($settings),
             // Freigabestufen, die zu lange warten (4.5.1).
             ApprovalOverdueCheck::create($db),
+            // Merker der Bereichsregeln und Zugriffsregeln (4.6.1).
+            RuleFlagCheck::create($db),
         ];
     }
 

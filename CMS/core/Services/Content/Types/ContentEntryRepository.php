@@ -11,6 +11,7 @@ namespace CMS\Services\Content\Types;
 
 use CMS\Database;
 use CMS\Services\AdminLists\ListRegistry;
+use CMS\Services\Content\Access\RightsScope;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
 
@@ -151,7 +152,7 @@ final class ContentEntryRepository
     }
 
     /**
-     * @param array{status?:string, search?:string, author?:int} $filter author > 0: nur Einträge dieses Kontos
+     * @param array{status?:string, search?:string, author?:int, scope?:RightsScope|null} $filter author > 0: nur Einträge dieses Kontos; scope mit Alias `e`
      * @param string|null $sort Sortierschlüssel aus ListRegistry (4.5.4); null = zuletzt geänderte zuerst
      * @return array{items: list<array<string, mixed>>, total:int, page:int, pages:int}
      */
@@ -173,10 +174,10 @@ final class ContentEntryRepository
         return ['items' => array_map(static fn (object $row): array => (array) $row, $items), 'total' => $total, 'page' => $page, 'pages' => $pages];
     }
 
-    /** @return array<string, int> Status => Anzahl; `all` ohne Papierkorb */
-    public function statusCounts(ContentTypeDefinition $type, int $authorId = 0): array
+    /** @param RightsScope|null $scope Bereich des Kontos mit Alias `e` (4.6.1) @return array<string, int> Status => Anzahl; `all` ohne Papierkorb */
+    public function statusCounts(ContentTypeDefinition $type, int $authorId = 0, ?RightsScope $scope = null): array
     {
-        [$where, $params] = $this->adminWhere($type, ['status' => 'any', 'author' => $authorId]);
+        [$where, $params] = $this->adminWhere($type, ['status' => 'any', 'author' => $authorId, 'scope' => $scope]);
         $counts = ['all' => 0];
         foreach ($this->db->get_results("SELECT e.status, COUNT(*) AS n FROM {$this->table} e WHERE {$where} GROUP BY e.status", $params) ?: [] as $row) {
             $counts[(string) $row->status] = (int) $row->n;
@@ -213,6 +214,11 @@ final class ContentEntryRepository
         if ((int) ($filter['author'] ?? 0) > 0) {
             $where[] = 'e.author_id = ?';
             $params[] = (int) $filter['author'];
+        }
+        $scope = $filter['scope'] ?? null;
+        if ($scope !== null && !$scope->isUnrestricted()) {
+            $where[] = $scope->sql;
+            array_push($params, ...$scope->params);
         }
         $search = trim((string) ($filter['search'] ?? ''));
         if ($search !== '') {

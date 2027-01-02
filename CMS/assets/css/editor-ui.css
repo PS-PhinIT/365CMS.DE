@@ -1128,6 +1128,11 @@
     background: #ffffff;
 }
 
+/* 4.6.1: ohne Zugang zur Mediathek bleiben Hochladen und Adresse */
+[data-editorjs-no-library] .cms-editorjs-library-button {
+    display: none;
+}
+
 .editorjs-holder .cms-editorjs-image-source-field {
     display: grid;
     gap: .3rem;

@@ -26,7 +26,7 @@ final class CustomFieldSettings
     public const TAXONOMIES = ['category' => 'Kategorien', 'tag' => 'Schlagwörter'];
 
     private const TEXTS = ['placeholder' => 150, 'prefix' => 50, 'suffix' => 50, 'default' => 2000, 'message' => 2000];
-    public const KEYS = ['width', 'placeholder', 'prefix', 'suffix', 'default', 'message', 'step', 'sources', 'multiple', 'conditions'];
+    public const KEYS = ['width', 'placeholder', 'prefix', 'suffix', 'default', 'message', 'step', 'sources', 'multiple', 'conditions', 'teaser'];
 
     /** @return array<string, mixed> */
     public static function read(string $json): array
@@ -49,6 +49,10 @@ final class CustomFieldSettings
         }
         if (!empty($raw['multiple'])) {
             $settings['multiple'] = true;
+        }
+        // 4.6.1: Wert auch zeigen, wenn eine Zugriffsregel den Text sperrt (ContentAccess::redact()).
+        if (!empty($raw['teaser'])) {
+            $settings['teaser'] = true;
         }
         $sources = is_array($raw['sources'] ?? null) ? array_values(array_filter($raw['sources'], 'is_string')) : [];
         if ($sources !== []) {
@@ -106,6 +110,9 @@ final class CustomFieldSettings
         }
         if ($type === CustomFieldTypes::TAXONOMY || $type === CustomFieldTypes::USER) {
             $settings['multiple'] = !empty($input['multiple']);
+        }
+        if (!CustomFieldTypes::isSection($type)) {
+            $settings['teaser'] = !empty($input['teaser']);
         }
         if (!CustomFieldTypes::isSection($type)) {
             $conditions = FieldConditions::normalize($input['conditions'] ?? null);

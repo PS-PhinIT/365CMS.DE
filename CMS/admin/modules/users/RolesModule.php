@@ -14,6 +14,11 @@ if (!defined('ABSPATH')) {
 use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Access\AccessRule;
+use CMS\Services\Access\AccessRuleRepository;
+use CMS\Services\Access\AccessText;
+use CMS\Services\Content\Access\ContentRuleRepository;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\RoleReferences;
 use CMS\Services\UserService;
 
@@ -41,7 +46,7 @@ class RolesModule
         'ai'       => ['manage_ai_services', 'use_ai_translation', 'use_ai_rewrite', 'use_ai_summary', 'use_ai_seo_meta'],
         'analytics'=> ['view_analytics'],
         'comments' => ['comments.view', 'comments.moderate', 'comments.delete'],
-        'content'  => ['manage_trash', 'view_editorial_calendar', 'manage_translations', 'import_export', 'blocks.reusable', 'content.review', 'content.releases', 'content.approve_emergency', 'lists.share'],
+        'content'  => ['manage_trash', 'view_editorial_calendar', 'manage_translations', 'import_export', 'blocks.reusable', 'content.review', 'content.releases', 'content.approve_emergency', 'lists.share', 'content.editors', 'content_access.manage'],
         'forms'    => ['manage_forms', 'view_form_submissions'],
         'downloads'=> ['manage_downloads', 'upload_downloads', 'view_download_stats'],
         'uploads'  => ['uploads.inbox', 'uploads.invite', 'uploads.settings'],
@@ -285,7 +290,8 @@ class RolesModule
 
         $result = $this->writePermissions($permissions, true);
         if (!empty($result['success'])) {
-            $result['message'] = 'Standardrechte wurden wiederhergestellt.';
+            $result['message'] = 'Standardrechte wurden wiederhergestellt.'
+                . (RuleFlags::hasAreaRules() ? ' ' . __('admin.roles.reset_keeps_rules') : '');
         }
 
         return $result;
@@ -333,9 +339,14 @@ class RolesModule
                     );
                 }
             }
+            // 4.6.1: Die neue Rolle bekommt auch die Bereichsregeln der Vorlage; Reste einer früheren Rolle mit diesem Namen entfallen.
+            $copiedRules = ContentRuleRepository::getInstance()->copyRole($templateRole, $slug);
 
             if ($startedTransaction && $pdo->inTransaction()) {
                 $pdo->commit();
+            }
+            if ($copiedRules > 0) {
+                $this->auditAreaRules('copied', 'Bereichsregeln in neue Rolle übernommen', $templateRole, $slug, null, ContentRuleRepository::getInstance()->describeRole($slug));
             }
 
             return ['success' => true, 'message' => 'Neue Rolle wurde angelegt.'];
@@ -344,6 +355,7 @@ class RolesModule
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
+            RoleReferences::flush();
 
             return $this->buildRoleOperationFailure('Rolle konnte nicht angelegt werden.', $e, 'add_role');
         }
@@ -481,6 +493,8 @@ class RolesModule
                 throw new \RuntimeException('Die Rollen-Löschung konnte nicht bestätigt werden.');
             }
 
+            $accessRules = RuleFlags::hasAccessRules() ? AccessRuleRepository::getInstance()->rulesWith(AccessRule::ROLE, $role) : [];
+            $areaRules = RuleFlags::hasAreaRules() ? ContentRuleRepository::getInstance()->describeRole($role) : [];
             $references = RoleReferences::replace($role, '');
 
             if ($startedTransaction && $pdo->inTransaction()) {
@@ -489,11 +503,15 @@ class RolesModule
 
             RoleReferences::flush();
             $this->auditRoleReferences($role, '', $references);
+            if ($areaRules !== []) {
+                $this->auditAreaRules('removed', 'Bereichsregeln mit der Rolle gelöscht', $role, '', $areaRules, null);
+            }
             $this->announceRoleChanges($affectedUserIds, $role, $fallbackRole, UserService::ROLE_SOURCE_ROLE_DELETED);
             $this->announceRole('cms_role_deleted', $role, $fallbackRole);
 
             return ['success' => true, 'message' => 'Rolle wurde gelöscht.'
                 . (in_array('mfa', $references, true) && $affectedUserIds !== [] ? ' ' . str_replace('{role}', $fallbackRole, (string) __('admin.roles.deleted_mfa')) : '')
+                . $this->accessRuleHint($accessRules)
                 . $this->ldapRoleHint($role)];
         } catch (\Throwable $e) {
             $pdo = $this->db->getPdo();
@@ -504,6 +522,17 @@ class RolesModule
             RoleReferences::flush();
             return $this->buildRoleOperationFailure('Rolle konnte nicht gelöscht werden.', $e, 'delete_role');
         }
+    }
+
+    /**
+     * Regeln, die mit einer Rolle entstehen oder entfallen (4.6.1); einzelne Änderungen protokolliert ContentRuleRepository.
+     *
+     * @param list<array<string, mixed>>|null $before
+     * @param list<array<string, mixed>>|null $after
+     */
+    private function auditAreaRules(string $event, string $text, string $from, string $to, ?array $before, ?array $after): void
+    {
+        AuditLogger::instance()->log(AuditLogger::CAT_SECURITY, 'users.role.area_rules_' . $event, $text . ': ' . ($to !== '' ? $to : $from), 'role', null, ['from' => $from, 'to' => $to, 'before' => $before, 'after' => $after], 'warning');
     }
 
     /** @param list<string> $areas Ergebnis von RoleReferences::replace() */
@@ -520,6 +549,22 @@ class RolesModule
                 'warning'
             );
         }
+    }
+
+    /**
+     * Zugriffsregeln, die die gelöschte Rolle nannten (4.6.1); die ohne weitere Bedingung sperren jetzt.
+     *
+     * @param array<int, AccessRule> $rules Stand vor dem Löschen
+     */
+    private function accessRuleHint(array $rules): string
+    {
+        if ($rules === []) {
+            return '';
+        }
+        $names = static fn (array $list): string => AccessText::names(array_values(array_map(static fn (AccessRule $rule): string => $rule->name, $list)));
+        $empty = array_filter($rules, static fn (AccessRule $rule): bool => count($rule->conditions) === 1);
+
+        return ' ' . AccessText::get('role_removed', ['names' => $names($rules)]) . ($empty !== [] ? ' ' . AccessText::get('role_removed_empty', ['names' => $names($empty)]) : '');
     }
 
     /** Die LDAP-Standardrolle steht in der Konfigurationsdatei und lässt sich hier nicht ändern. */

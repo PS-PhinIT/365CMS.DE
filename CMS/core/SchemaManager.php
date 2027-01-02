@@ -69,8 +69,11 @@ class SchemaManager
      *
      * v36 (Release 4.6.0, nur hinzufügend): Spalten und Index der E-Rechnung an `invoices` (Services\Schema\SchemaV36). Keine neue
      * Tabelle, es werden keine Daten übernommen.
+     *
+     * v37 (Release 4.6.1, nur hinzufügend): Tabellen FEATURE_TABLES_V37 (Bereiche der Rollen, Zugriffsregeln) und die Spalte
+     * `access_rule_id` samt Index an Beiträgen, Seiten, Einträgen und Kategorien (Services\Schema\SchemaV37). Ab Werk gibt es keine Regeln.
      */
-    public const SCHEMA_VERSION = 'v36';
+    public const SCHEMA_VERSION = 'v37';
 
     /**
      * Tabellen der Core-Funktionen seit v25 (Formulare, Downloads, Feed-Aggregator) in Abhängigkeitsreihenfolge.
@@ -198,6 +201,9 @@ class SchemaManager
      */
     public const FEATURE_TABLES_V35 = ['admin_list_views', 'accessibility_checks', 'accessibility_findings', 'view_as_sessions', 'view_as_requests'];
 
+    /** Schema v37 (4.6.1): Bereichsregeln der Rollen und Zugriffsregeln für Inhalte. @var list<string> */
+    public const FEATURE_TABLES_V37 = ['role_content_rules', 'role_content_rule_categories', 'access_rules', 'access_rule_conditions'];
+
     /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
     public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions', 'downloads_items', 'kb_entries'];
 
@@ -214,8 +220,9 @@ class SchemaManager
     public const REQUIRED_COLUMNS = [
         'users' => ['password_changed_at'],
         'passkey_credentials' => ['user_verified'],
-        'posts' => ['title_en', 'content_updated_at', 'author_display_url', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'has_locale_de', 'has_locale_en', 'custom_fields_json'],
-        'pages' => ['content_updated_at', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'custom_fields_json'],
+        'posts' => ['title_en', 'content_updated_at', 'author_display_url', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'has_locale_de', 'has_locale_en', 'custom_fields_json', 'access_rule_id'],
+        'pages' => ['content_updated_at', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'custom_fields_json', 'access_rule_id'],
+        'post_categories' => ['access_rule_id'],
         'kb_entries' => ['expires_at', 'review_due_at', 'custom_fields_json'],
         'downloads_items' => ['custom_fields_json', 'cover_texts_json', 'cover_source_url'],
         'invoices' => ['einvoice_format', 'einvoice_version', 'xml_path', 'xml_sha256'],
@@ -239,7 +246,7 @@ class SchemaManager
         'custom_field_groups' => ['id', 'name', 'slug', 'target_types_json', 'settings_json', 'sort_order', 'is_active', 'created_at', 'updated_at'],
         'custom_fields' => ['id', 'group_id', 'name', 'field_key', 'type', 'help_text', 'rules_json', 'options_json', 'settings_json', 'parent_id', 'sort_order', 'is_public', 'is_searchable', 'is_exportable', 'is_active', 'created_at', 'updated_at'],
         'content_types' => ['id', 'slug', 'label', 'settings_json', 'route_prefix', 'field_schema_version', 'is_active', 'created_at', 'updated_at'],
-        'content_entries' => ['id', 'content_type_id', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'author_id', 'custom_fields_json', 'published_at', 'previous_status', 'trash_slug', 'trash_slug_en', 'trashed_at', 'trashed_by', 'created_at', 'updated_at'],
+        'content_entries' => ['id', 'content_type_id', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'author_id', 'custom_fields_json', 'published_at', 'previous_status', 'trash_slug', 'trash_slug_en', 'trashed_at', 'trashed_by', 'created_at', 'updated_at', 'access_rule_id'],
         'content_entry_revisions' => ['id', 'entry_id', 'revision_type', 'fingerprint', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'custom_fields_json', 'created_by', 'created_at', 'source'],
         'content_translations' => ['id', 'site_id', 'entity_type', 'entity_id', 'scope_id', 'locale', 'slug', 'title', 'content_json', 'excerpt', 'status', 'meta_json', 'source_locale', 'source_version', 'method', 'updated_by', 'created_at', 'updated_at', 'published_at'],
         'content_translation_revisions' => ['id', 'entity_type', 'entity_id', 'locale', 'snapshot_json', 'created_by', 'created_at', 'source'],
@@ -270,6 +277,10 @@ class SchemaManager
         'accessibility_findings' => ['id', 'check_id', 'rule_key', 'severity', 'fingerprint', 'field', 'block_index', 'excerpt', 'first_seen_at', 'ignored_at', 'ignored_by', 'ignore_reason'],
         'view_as_sessions' => ['id', 'admin_id', 'admin_name', 'target_id', 'reason', 'started_at', 'expires_at', 'ended_at', 'end_reason'],
         'view_as_requests' => ['id', 'view_id', 'requested_at', 'method', 'path', 'result'],
+        'role_content_rules' => ['id', 'site_id', 'role', 'content_type', 'name', 'category_mode', 'include_children', 'include_uncategorized', 'own_only', 'actions', 'locales_json', 'fields_json', 'version', 'created_at', 'updated_at'],
+        'role_content_rule_categories' => ['rule_id', 'category_id'],
+        'access_rules' => ['id', 'site_id', 'name', 'notice_de', 'notice_en', 'button_url', 'settings_json', 'version', 'created_at', 'updated_at'],
+        'access_rule_conditions' => ['id', 'rule_id', 'kind', 'value'],
     ];
 
     /**
@@ -319,6 +330,7 @@ class SchemaManager
             'idx_posts_status_views' => ['status', 'views'],
             'idx_posts_created' => ['created_at'],
             'idx_posts_author_status_published' => ['author_id', 'status', 'published_at'],
+            'idx_posts_access_rule' => ['access_rule_id'],
         ],
         'comments' => [
             'idx_comments_post_status_date' => ['post_id', 'status', 'post_date'],
@@ -401,6 +413,12 @@ class SchemaManager
             'idx_view_as_session_started' => ['started_at'],
         ],
         'view_as_requests' => ['idx_view_as_request_view' => ['view_id', 'requested_at']],
+        // v37 (4.6.1): Inhalte einer Zugriffsregel; über 5 000 Zeilen erst im Datenbank-Update (SchemaV37::INDEXES).
+        'pages' => ['idx_pages_access_rule' => ['access_rule_id']],
+        'content_entries' => ['idx_content_entries_access_rule' => ['access_rule_id']],
+        'post_categories' => ['idx_post_categories_access_rule' => ['access_rule_id']],
+        'role_content_rule_categories' => ['idx_rule_category' => ['category_id']],
+        'access_rule_conditions' => ['idx_access_condition_value' => ['kind', 'value']],
     ];
 
     /**
@@ -570,6 +588,7 @@ class SchemaManager
                 trashed_at DATETIME DEFAULT NULL,
                 trashed_by INT UNSIGNED DEFAULT NULL,
                 custom_fields_json LONGTEXT DEFAULT NULL,
+                access_rule_id INT UNSIGNED NULL,
                 INDEX idx_slug_en (slug_en),
                 INDEX idx_status (status),
                 INDEX idx_author (author_id),
@@ -577,7 +596,8 @@ class SchemaManager
                 INDEX idx_trashed_at (trashed_at),
                 INDEX idx_planned_at (planned_at),
                 INDEX idx_expires (status, expires_at),
-                INDEX idx_review_due (review_due_at)
+                INDEX idx_review_due (review_due_at),
+                INDEX idx_pages_access_rule (access_rule_id)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c}",
 
             'page_revisions' => "CREATE TABLE IF NOT EXISTS {$p}page_revisions (
@@ -793,8 +813,10 @@ class SchemaManager
                 sort_order INT DEFAULT 0,
                 replacement_category_id INT UNSIGNED DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                access_rule_id INT UNSIGNED NULL,
                 INDEX idx_slug_en (slug_en),
-                INDEX idx_parent (parent_id)
+                INDEX idx_parent (parent_id),
+                INDEX idx_post_categories_access_rule (access_rule_id)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c}",
 
             'posts' => "CREATE TABLE IF NOT EXISTS {$p}posts (
@@ -835,6 +857,7 @@ class SchemaManager
                 trashed_at DATETIME DEFAULT NULL,
                 trashed_by INT UNSIGNED DEFAULT NULL,
                 custom_fields_json LONGTEXT DEFAULT NULL,
+                access_rule_id INT UNSIGNED NULL,
                 INDEX idx_slug_en (slug_en),
                 INDEX idx_author (author_id),
                 INDEX idx_category (category_id),
@@ -846,7 +869,8 @@ class SchemaManager
                 INDEX idx_review_due (review_due_at),
                 INDEX idx_posts_status_views (status, views),
                 INDEX idx_posts_created (created_at),
-                INDEX idx_posts_author_status_published (author_id, status, published_at)
+                INDEX idx_posts_author_status_published (author_id, status, published_at),
+                INDEX idx_posts_access_rule (access_rule_id)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c}",
 
             'post_revisions' => "CREATE TABLE IF NOT EXISTS {$p}post_revisions (
@@ -2655,12 +2679,14 @@ class SchemaManager
                 trashed_by INT UNSIGNED DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                access_rule_id INT UNSIGNED NULL,
                 UNIQUE KEY uniq_type_slug (content_type_id, slug),
                 UNIQUE KEY uniq_type_slug_en (content_type_id, slug_en),
                 KEY idx_type_status_published (content_type_id, status, published_at),
                 KEY idx_type_updated (content_type_id, updated_at),
                 KEY idx_status_trashed (status, trashed_at),
-                KEY idx_author (author_id)
+                KEY idx_author (author_id),
+                KEY idx_content_entries_access_rule (access_rule_id)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Eigene Inhaltstypen: Einträge aller Typen'",
 
             'content_entry_revisions' => "CREATE TABLE IF NOT EXISTS {$p}content_entry_revisions (
@@ -3248,6 +3274,56 @@ class SchemaManager
                 KEY idx_view_as_request_view (view_id, requested_at),
                 FOREIGN KEY (view_id) REFERENCES {$p}view_as_sessions(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Als Benutzer ansehen: Aufrufe'",
+
+            // v37 (4.6.1): Ohne Regel für Rolle und Inhaltstyp gelten die Rechte der Rolle für alle Inhalte des Typs.
+            'role_content_rules' => "CREATE TABLE IF NOT EXISTS {$p}role_content_rules (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                site_id INT UNSIGNED NOT NULL DEFAULT 1,
+                role VARCHAR(50) NOT NULL,
+                content_type VARCHAR(40) NOT NULL,
+                name VARCHAR(80) NOT NULL,
+                category_mode VARCHAR(10) NOT NULL DEFAULT 'all',
+                include_children TINYINT(1) NOT NULL DEFAULT 1,
+                include_uncategorized TINYINT(1) NOT NULL DEFAULT 0,
+                own_only TINYINT(1) NOT NULL DEFAULT 0,
+                actions VARCHAR(120) NOT NULL,
+                locales_json TEXT NULL,
+                fields_json TEXT NULL,
+                version INT UNSIGNED NOT NULL DEFAULT 1,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                UNIQUE KEY uq_role_content_rule (site_id, role, content_type, name)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Bereiche der Rollen: Regeln'",
+
+            'role_content_rule_categories' => "CREATE TABLE IF NOT EXISTS {$p}role_content_rule_categories (
+                rule_id INT UNSIGNED NOT NULL,
+                category_id INT UNSIGNED NOT NULL,
+                PRIMARY KEY (rule_id, category_id),
+                KEY idx_rule_category (category_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Bereiche der Rollen: Kategorien einer Regel'",
+
+            'access_rules' => "CREATE TABLE IF NOT EXISTS {$p}access_rules (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                site_id INT UNSIGNED NOT NULL DEFAULT 1,
+                name VARCHAR(120) NOT NULL,
+                notice_de TEXT NULL,
+                notice_en TEXT NULL,
+                button_url VARCHAR(500) NULL,
+                settings_json TEXT NULL,
+                version INT UNSIGNED NOT NULL DEFAULT 1,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                UNIQUE KEY uq_access_rules_name (site_id, name)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Zugriff auf Inhalte: Regeln'",
+
+            'access_rule_conditions' => "CREATE TABLE IF NOT EXISTS {$p}access_rule_conditions (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                rule_id INT UNSIGNED NOT NULL,
+                kind VARCHAR(20) NOT NULL,
+                value VARCHAR(100) NOT NULL DEFAULT '',
+                UNIQUE KEY uq_access_condition (rule_id, kind, value),
+                KEY idx_access_condition_value (kind, value)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Zugriff auf Inhalte: Bedingungen einer Regel'",
         ];
     }
 
@@ -4148,7 +4224,7 @@ class SchemaManager
     private function ensureFeatureSchema(): void
     {
         $queries = self::getSchemaQueries($this->prefix, $this->charset);
-        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31, self::FEATURE_TABLES_V32, self::FEATURE_TABLES_V33, self::FEATURE_TABLES_V34, self::FEATURE_TABLES_V35) as $table) {
+        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31, self::FEATURE_TABLES_V32, self::FEATURE_TABLES_V33, self::FEATURE_TABLES_V34, self::FEATURE_TABLES_V35, self::FEATURE_TABLES_V37) as $table) {
             if (!isset($queries[$table])) {
                 continue;
             }
@@ -4305,6 +4381,16 @@ class SchemaManager
             }
         } catch (\Throwable $e) {
             error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v36) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
+        }
+        // v37 (4.6.1): access_rule_id an den Inhalten, Reste nach dem Einspielen einer älteren Sicherung, Merker der Regeln.
+        try {
+            foreach (\CMS\Services\Schema\SchemaV37::migrate($this->db, false) as $element => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log(sprintf('SchemaManager::ensureFeatureSchema(%s) failed: %s', $element, $this->sanitizeDiagnosticText(substr($outcome, 8))));
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v37) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
         }
         // Eine aus dem früheren Plugin übernommene Tabelle bekommt content_text erst durch NewsletterInstaller, samt dieser Spalte.
         if ($this->db->columnExists($this->prefix . 'newsletter_campaigns', 'content_text')) {

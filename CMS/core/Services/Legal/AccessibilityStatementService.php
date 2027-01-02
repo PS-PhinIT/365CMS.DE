@@ -410,7 +410,7 @@ final class AccessibilityStatementService
             return null;
         }
 
-        if ($page === null || (string) ($page['status'] ?? '') !== 'published' || !empty($page['trashed_at'])) {
+        if ($page === null || !\CMS\Services\Content\Publication::isPublic($page) || !empty($page['trashed_at'])) {
             return null;
         }
 

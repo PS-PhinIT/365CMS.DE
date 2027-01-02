@@ -70,11 +70,15 @@ class ContentReleasesModule
         // Vor der Prüfung: Speichert dazwischen jemand, passt das Kennzeichen nicht mehr, und die Seite zeigt zuerst den neuen Stand.
         $seen = in_array($release['status'], ReleaseRepository::OPEN, true) ? $this->releases->seen($items) : '';
 
+        // Inhalte außerhalb des Bereichs: Die Seite sagt nur, dass es weitere gibt, weder wie viele noch was ihnen fehlt (4.6.1).
+        $hidden = $this->releases->hidesItems($release['id']);
+
         return [
             'release' => $release,
             'items' => $items,
+            'hidden' => $hidden,
             // Bei veröffentlichten Paketen prüft sie die Rücknahme, solange die Frist läuft; bei fehlgeschlagenen zeigt sie, was noch im Weg steht.
-            'report' => match ($release['status']) {
+            'report' => $hidden ? null : match ($release['status']) {
                 ReleaseRepository::DRAFT, ReleaseRepository::FAILED => $this->releases->check($release['id'], $this->userId),
                 ReleaseRepository::SCHEDULED => $this->releases->check($release['id'], $this->userId, null, max(time(), strtotime((string) $release['scheduled_at']) ?: 0)),
                 default => $this->releases->checkRevert($release, $this->userId),

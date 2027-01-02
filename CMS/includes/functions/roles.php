@@ -189,6 +189,10 @@ function cms_get_default_role_definitions(): array {
                 // 4.5.4: Listenansichten teilen; Website als Mitglied ansehen (verlangt zusätzlich die Rolle „admin“).
                 'lists.share' => true,
                 'users.view_as' => true,
+                // 4.6.1: Beiträge und Seiten in der Verwaltung öffnen; ab Werk keine andere Rolle.
+                'content.editors' => true,
+                // 4.6.1: Zugriffsregeln für Inhalte; ab Werk keine andere Rolle.
+                'content_access.manage' => true,
             ],
         ],
         'editor' => [
@@ -557,6 +561,8 @@ function remove_role(string $role): void {
             "DELETE FROM {$db->prefix()}role_permissions WHERE role = ?",
             [$role]
         );
+        // 4.6.1: Eine später neu angelegte Rolle mit diesem Namen erbt keine Bereichsregeln.
+        \CMS\Services\Content\Access\ContentRuleRepository::getInstance()->deleteRole($role);
     } catch (\Throwable) {
     }
 }

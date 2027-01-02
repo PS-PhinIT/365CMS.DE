@@ -22,6 +22,8 @@ $pickerFilenamePrefix = (string)($pickerFilenamePrefix ?? 'ArtikelRahmen');
 // (`/uploads/…` in das Feld) oder `list` (Pfad als weitere Zeile, Vorschau dahinter).
 $pickerListUrl = (string)($pickerListUrl ?? '/api/media?action=list_images');
 $pickerAllowUpload = (bool)($pickerAllowUpload ?? true);
+// 4.6.1: Ohne Zugang zur Mediathek bleibt das Hochladen.
+$pickerLibrary = $pickerListUrl !== '/api/media?action=list_images' || !\CMS\Services\AdminMenu\DelegatedAdminAccess::isEditor() || \CMS\Services\Media\TemporaryUploads::opensLibrary();
 $pickerTarget = in_array($pickerTarget ?? '', ['path', 'list'], true) ? $pickerTarget : 'url';
 ?>
 
@@ -39,13 +41,13 @@ $pickerTarget = in_array($pickerTarget ?? '', ['path', 'list'], true) ? $pickerT
                         <input type="file" class="d-none" aria-label="Bild hochladen" tabindex="-1" accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.ico,image/jpeg,image/png,image/gif,image/webp,image/bmp,image/x-bmp,image/x-icon,image/vnd.microsoft.icon" data-role="featured-picker-upload">
                     </div><?php endif; ?>
 
-                    <div class="featured-picker__search">
+                    <?php if ($pickerLibrary): ?><div class="featured-picker__search">
                         <input type="search" class="form-control form-control-sm" aria-label="Bilder filtern" placeholder="Bilder filtern …" data-role="featured-picker-search">
-                    </div>
+                    </div><?php endif; ?>
                 </div>
 
                 <div class="featured-picker__status text-secondary small mb-3" data-role="featured-picker-status">
-                    Lade Bilder …
+                    <?= $pickerLibrary ? 'Lade Bilder …' : htmlspecialchars(__('content_editors.library_only'), ENT_QUOTES) ?>
                 </div>
 
                 <div class="featured-picker__grid" data-role="featured-picker-grid"></div>
@@ -70,6 +72,7 @@ $pickerTarget = in_array($pickerTarget ?? '', ['path', 'list'], true) ? $pickerT
     var token = <?= json_encode($pickerToken) ?>;
     var apiUrl = <?= json_encode('/api/media') ?>;
     var pickerListUrl = <?= json_encode($pickerListUrl) ?>;
+    var pickerLibrary = <?= $pickerLibrary ? 'true' : 'false' ?>;
     var pickerTarget = <?= json_encode($pickerTarget) ?>;
     var pickerIsNew = <?= $pickerIsNew ? 'true' : 'false' ?>;
     var pickerContentType = <?= json_encode($pickerContentType) ?>;
@@ -236,7 +239,7 @@ $pickerTarget = in_array($pickerTarget ?? '', ['path', 'list'], true) ? $pickerT
     }
 
     function loadItems() {
-        if (!statusEl) {
+        if (!statusEl || !pickerLibrary) {
             return;
         }
 

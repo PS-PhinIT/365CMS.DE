@@ -15,6 +15,7 @@ namespace CMS\Services\Content\Approval;
 use CMS\Auth;
 use CMS\Database;
 use CMS\Services\AdminMenu\DelegatedAdminAccess;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Drafts\ContentDraft;
@@ -101,6 +102,8 @@ final class ContentReviews
     public static function editorUrl(string $type, string $locale, string $editUrl): string
     {
         $opens = Auth::instance()->isAdmin()
+            || ($locale === '' && DelegatedAdminAccess::opensEditor(match ($type) { ContentWorkflow::TYPE_POST => 'posts', ContentWorkflow::TYPE_PAGE => 'pages', default => '' }))
+            || ($locale !== '' && DelegatedAdminAccess::opensEditor('translations'))
             || ($locale === '' && ContentWorkflow::draftEntity($type) === 'content_entry' && DelegatedAdminAccess::routerAllows(DelegatedAdminAccess::CONTENT_ENTRIES_PAGE));
 
         return $opens ? $editUrl : '';
@@ -158,7 +161,7 @@ final class ContentReviews
                 return null;
             }
             $authorId = (int) ($row['author_id'] ?? $row['entity']['author_id'] ?? 0);
-            if (!ApprovalInbox::getInstance()->mayOpen($type, $id, $authorId, $locale, $userId)) {
+            if (!ApprovalInbox::getInstance()->mayOpen($type, $id, $authorId, $locale, $userId, RuleFlags::hasAreaRules() ? ContentDraftService::subject($key, $row) : null)) {
                 return null;
             }
             $live = $provider->supports($key, $row);

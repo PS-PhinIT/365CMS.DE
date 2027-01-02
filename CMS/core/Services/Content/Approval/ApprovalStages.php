@@ -16,6 +16,9 @@ namespace CMS\Services\Content\Approval;
 use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsSubject;
 use CMS\Services\Content\CollaborationData;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Types\ContentTypeRepository;
@@ -108,9 +111,14 @@ final class ApprovalStages
      * Darf diese Rolle die Stufe entscheiden? Sie muss zur Stufe gehören (ein Admin gehört zu jeder), den Inhalt bearbeiten dürfen und bei
      * der letzten Stufe auch veröffentlichen. Wer schon beteiligt war, prüft {@see ApprovalRunService}.
      *
+     * Seit 4.6.1 zählt auch der Bereich der Rolle: „bearbeiten“, bei der letzten Stufe „veröffentlichen“, jeweils für die Sprache. Ohne Inhalt
+     * lautet die Frage, ob die Rolle das irgendwo darf.
+     *
      * @param list<string> $roles Rollen der Stufe
+     * @param int $userId Konto, das entscheidet; nur nötig, wenn eine Regel auf eigene Inhalte beschränkt
+     * @param ReviewScope|null $scope wie `$subject`, mit den Sprachen und der Zielkategorie einer Arbeitsfassung
      */
-    public static function roleDecides(string $type, string $role, array $roles, bool $last, string $locale = ''): bool
+    public static function roleDecides(string $type, string $role, array $roles, bool $last, string $locale = '', ?RightsSubject $subject = null, int $userId = 0, ?ReviewScope $scope = null): bool
     {
         if ($role === '' || ($role !== self::ROLE_ADMIN && !in_array($role, $roles, true))) {
             return false;
@@ -121,9 +129,22 @@ final class ApprovalStages
             default => ContentTypeRepository::getInstance()->byKey($type)?->manageCapability() ?? '',
         };
 
-        return $edit !== '' && self::roleCan($role, $edit)
-            && ($locale === '' || self::roleCan($role, 'manage_translations'))
-            && (!$last || self::roleCan($role, ContentWorkflow::capabilityFor($type)));
+        if ($edit === '' || !self::roleCan($role, $edit)
+            || ($locale !== '' && !self::roleCan($role, 'manage_translations'))
+            || ($last && !self::roleCan($role, ContentWorkflow::capabilityFor($type)))) {
+            return false;
+        }
+        $actor = RightsActor::forRole($role, $userId);
+        if (!ContentRights::restricts($actor, $type)) {
+            return true;
+        }
+        $action = $last ? ContentRights::PUBLISH : ContentRights::EDIT;
+        if ($scope !== null) {
+            return $scope->allows($actor, $action);
+        }
+        $locale = $locale !== '' ? $locale : ContentRights::MAIN_LOCALE;
+
+        return $subject !== null ? ContentRights::withinRules($actor, $action, $subject, $locale)->allowed : ContentRights::allowsAny($actor, $action, $type, $locale);
     }
 
     public static function roleCan(string $role, string $capability): bool

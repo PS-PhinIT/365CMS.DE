@@ -23,6 +23,11 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\PlainText;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsSubject;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\Approval\PublishGate;
@@ -35,6 +40,7 @@ use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\ContentLocalizationService;
+use CMS\Services\Content\Access\RightsText;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
 use CMS\Services\EditorJs\EditorJsSanitizer;
@@ -85,9 +91,28 @@ final class TranslationEditorService
     /**
      * Darf das Konto Übersetzungen dieses Inhalts bearbeiten?
      *
+     * Mit Nummer zählen auch die Bereichsregeln des angemeldeten Kontos (4.6.1): „bearbeiten“ in dieser Sprache. Wer `$can` angibt, prüft sie
+     * selbst für das handelnde Konto.
+     *
      * @param (\Closure(string): bool)|null $can Rechte des handelnden Kontos (4.5.0); ohne Angabe die des angemeldeten
+     * @param string|null $locale Sprache der Fassung; null: irgendeine
+     * @param RightsSubject|null $subject Inhalt, wenn er schon gelesen ist
      */
-    public static function canEdit(string $type, int $id = 0, ?\Closure $can = null): bool
+    public static function canEdit(string $type, int $id = 0, ?\Closure $can = null, ?string $locale = null, ?RightsSubject $subject = null): bool
+    {
+        if (!self::hasCapability($type, $id, $can)) {
+            return false;
+        }
+        if ($can !== null || $id <= 0 || !RuleFlags::hasAreaRules() || isset(FeatureTranslation::CAPABILITIES[$type])) {
+            return true;
+        }
+        $subject ??= RightsSubject::load($type, $id);
+
+        return $subject === null ? !ContentRights::restrictsAny(RightsActor::current()) : ContentRights::withinRules(RightsActor::current(), ContentRights::EDIT, $subject, $locale)->allowed;
+    }
+
+    /** Recht an Übersetzungen dieses Typs, ohne Bereichsregeln. @param (\Closure(string): bool)|null $can */
+    private static function hasCapability(string $type, int $id, ?\Closure $can): bool
     {
         $can ??= static fn (string $right): bool => Auth::instance()->hasCapability($right);
         if (!$can('manage_translations')) {
@@ -110,15 +135,29 @@ final class TranslationEditorService
     /**
      * @param array<string, mixed> $entity
      * @param (\Closure(string): bool)|null $can wie bei `canEdit()`
+     * @param string|null $locale Sprache der Fassung (4.6.1); null: irgendeine
      */
-    public function canPublish(string $type, array $entity, int $userId, ?\Closure $can = null): bool
+    public function canPublish(string $type, array $entity, int $userId, ?\Closure $can = null, ?string $locale = null): bool
     {
         if (isset(FeatureTranslation::CAPABILITIES[$type])) {
             // Diese Bereiche kennen keinen Freigabeablauf: Wer sie verwaltet, veröffentlicht auch.
             return $userId > 0 && ($can !== null ? $can(FeatureTranslation::CAPABILITIES[$type]) : Auth::instance()->hasCapability(FeatureTranslation::CAPABILITIES[$type]));
         }
 
-        return ContentWorkflow::instance()->canPublish(self::workflowType($type, (int) $entity['id']), $userId, (int) ($entity['author_id'] ?? 0), $can);
+        return ContentWorkflow::instance()->canPublish(self::workflowType($type, (int) $entity['id']), $userId, (int) ($entity['author_id'] ?? 0), $can)
+            && (!RuleFlags::hasAreaRules() || FieldGuard::allows($userId, ContentRights::PUBLISH, self::subject($type, $entity), $locale));
+    }
+
+    /** @param array<string, mixed> $entity */
+    private static function subject(string $type, array $entity): RightsSubject
+    {
+        return RightsSubject::ofRow(self::workflowType($type, (int) $entity['id']), $entity);
+    }
+
+    /** Bereichsregeln des Kontos an dieser Sprachfassung (4.6.1); null ohne Regeln. @param array<string, mixed>|null $entity */
+    public function guard(string $type, ?array $entity, string $locale, int $userId): ?FieldGuard
+    {
+        return $entity !== null && RuleFlags::hasAreaRules() && !isset(FeatureTranslation::CAPABILITIES[$type]) ? FieldGuard::of($userId, self::subject($type, $entity), $locale) : null;
     }
 
     /** Typ in ContentWorkflow; leer bei Bereichen ohne Freigabe und ohne Inhalt (4.5.1). */
@@ -196,6 +235,13 @@ final class TranslationEditorService
     /** @param array<string, mixed> $input @return array<string, mixed> */
     private function write(string $type, int $id, string $locale, array $input, int $userId, string $method, ?string $sourceVersion): array
     {
+        $guard = RuleFlags::hasAreaRules() ? $this->guard($type, $this->entity($type, $id), $locale, $userId) : null;
+        if ($guard !== null) {
+            $input = $this->protect($guard, $type, $id, $locale, $input, $userId);
+            if (isset($input['error'])) {
+                return self::error($input['error']);
+            }
+        }
         $held = $this->hold($type, $id, $locale, $input, $userId, $sourceVersion);
         if ($held !== null) {
             return $held;
@@ -225,7 +271,36 @@ final class TranslationEditorService
 
         return $change['meta_only']
             ? ['success' => true, 'message' => 'SEO-Angaben gespeichert.']
-            : ['success' => true, 'status' => $change['values']['status'], 'message' => 'Übersetzung gespeichert.' . $change['notice']];
+            : ['success' => true, 'status' => $change['values']['status'], 'message' => trim('Übersetzung gespeichert.' . $change['notice'] . ' ' . $guard?->notice())];
+    }
+
+    /** Feldgruppen einer Sprachfassung (4.6.1) */
+    public const RIGHT_GROUPS = ['title' => 'title', 'slug' => 'slug', 'excerpt' => 'excerpt', 'content' => 'text', 'meta' => 'seo'];
+
+    /**
+     * Eingaben, in denen gesperrte Felder ihren gespeicherten Wert tragen (4.6.1).
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed> mit `error`, wenn das Konto diese Fassung gar nicht speichern darf
+     */
+    private function protect(FieldGuard $guard, string $type, int $id, string $locale, array $input, int $userId): array
+    {
+        $entity = $this->entity($type, $id);
+        if ($entity === null || !FieldGuard::allows($userId, ContentRights::EDIT, self::subject($type, $entity), $locale)) {
+            return ['error' => 'Diesen Inhalt gibt es nicht mehr.'];
+        }
+        $groups = $locale === 'en' && !TranslationRepository::isTableOnly($type) ? ['meta' => 'seo'] : self::RIGHT_GROUPS;
+        $writable = array_filter($groups, static fn (string $group): bool => $guard->writesGroup($group));
+        if ($writable === []) {
+            return ['error' => RightsText::get('locked.kept', ['fields' => implode(', ', array_map(RightsText::fieldGroup(...), $groups))])];
+        }
+        $row = $this->repository->find($type, $id, $locale);
+        if ($row === null && isset($groups['title']) && !isset($writable['title'])) {
+            return ['error' => RightsText::get('locked.title')];
+        }
+        $stored = $row !== null ? self::snapshot($row) : ['meta' => []] + array_fill_keys(array_keys($groups), '');
+
+        return $guard->keepLocked($input, $stored, $groups);
     }
 
     /**
@@ -243,7 +318,7 @@ final class TranslationEditorService
         }
         $key = new DraftKey($type, $id, $columns ? '' : $locale);
         $drafts = ContentDraftService::getInstance();
-        if (!$drafts->isHeld($key, $userId)) {
+        if (!$drafts->isHeld($key, $userId, locale: $columns ? 'en' : '')) {
             return null;
         }
         if (!$columns) {
@@ -299,7 +374,7 @@ final class TranslationEditorService
         }
 
         $existing = $this->repository->find($type, $id, $locale);
-        $canPublish = $fieldsOnly || $this->canPublish($type, $entity, $userId);
+        $canPublish = $fieldsOnly || $this->canPublish($type, $entity, $userId, locale: $locale);
         if (!$canPublish && ($existing['status'] ?? '') === TranslationRepository::PUBLISHED) {
             return self::rejected('Diese Fassung ist veröffentlicht. Zum Ändern fehlt dir das Freigaberecht.');
         }
@@ -483,7 +558,11 @@ final class TranslationEditorService
             return self::error('Diese Sprachfassung gibt es nicht.');
         }
         // Löschen prüft keinen Text, deshalb genügt auch mit Freigabestufen das Freigaberecht.
-        if ($existing['status'] === TranslationRepository::PUBLISHED && !PublishGate::instance()->exempt(fn (): bool => $this->canPublish($type, $entity, $userId))) {
+        $guard = $this->guard($type, $entity, $locale, $userId);
+        if ($guard !== null && !$guard->writesGroup(null)) {
+            return self::error(RightsText::get('locked.delete'));
+        }
+        if ($existing['status'] === TranslationRepository::PUBLISHED && !PublishGate::instance()->exempt(fn (): bool => $this->canPublish($type, $entity, $userId, locale: $locale))) {
             return self::error('Diese Fassung ist veröffentlicht. Zum Löschen fehlt dir das Freigaberecht.');
         }
         $this->repository->addRevision($type, $id, $locale, self::snapshot($existing), $userId);
@@ -612,7 +691,7 @@ final class TranslationEditorService
         // Wie bei den übrigen Sprachen: noindex und Canonical einer öffentlichen Fassung ändert nur, wer veröffentlichen darf (4.4.6).
         // Englische Spalten gelten immer als veröffentlicht.
         // Mit Freigabestufen kommen Änderungen an öffentlichen Inhalten schon in die Arbeitsfassung (`hold()`); hier geht es um Entwürfe.
-        if (!$fieldsOnly && !(ApprovalStages::types() !== [] && PublishGate::instance()->hasStages(self::workflowType($type, $id))) && !$this->canPublish($type, $entity, $userId)) {
+        if (!$fieldsOnly && !(ApprovalStages::types() !== [] && PublishGate::instance()->hasStages(self::workflowType($type, $id))) && !$this->canPublish($type, $entity, $userId, locale: 'en')) {
             return self::rejected('Diese Fassung ist veröffentlicht. Zum Ändern fehlt dir das Freigaberecht.');
         }
 

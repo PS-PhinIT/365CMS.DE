@@ -34,7 +34,9 @@ $cePublished = strtotime((string) ($ceEntry['published_at'] ?? ''));
 $cePublishedDate = isset($ceForm['published_date']) ? (string) $ceForm['published_date'] : ($cePublished !== false ? date('Y-m-d', $cePublished) : '');
 $cePublishedTime = isset($ceForm['published_time']) ? (string) $ceForm['published_time'] : ($cePublished !== false ? date('H:i', $cePublished) : '');
 $ceImage = (string) ($ceEntry['featured_image'] ?? '');
-$ceEditor = static function (string $name, string $value, string $label) use ($ceE, $ceData): string {
+// Gesperrte Felder der Rolle (4.6.1); ohne Bereichsregel null.
+$fieldLocks = \CMS\Services\Content\Access\FieldLocks::forEditor($ceType->key, $ceId);
+$ceEditor = static function (string $name, string $value, string $label) use ($ceE, $ceData, $fieldLocks): string {
     $content = trim($value);
     try {
         if ($content !== '') {
@@ -45,6 +47,7 @@ $ceEditor = static function (string $name, string $value, string $label) use ($c
             'keep_unknown_blocks' => true,
             'known_texts' => array_map(static fn (string $suffix): string => (string) ($ceData['stored']['content' . $suffix] ?? ''), ['', '_en']),
             'height' => 360, 'context' => 'cms-content-entry', 'aria_label' => $label, 'content_width' => 920, 'content_padding_x' => 28,
+            'read_only' => $fieldLocks?->locks($name) ?? false,
         ]);
     } catch (\Throwable) {
         return '<textarea class="form-control" name="' . $ceE($name) . '" rows="10" aria-label="' . $ceE($label) . '">' . $ceE($value) . '</textarea>';
@@ -84,6 +87,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
 <?php if ($ceIsTrash): ?>
     <div class="alert alert-warning" role="status">Der Eintrag liegt im Papierkorb. Zum Bearbeiten zuerst in der Liste wiederherstellen.</div>
 <?php endif; ?>
+<?php $fieldLocks?->begin(); ?>
 <form method="post" action="<?= $ceE($ceRoute) ?>" id="entryForm">
     <input type="hidden" name="csrf_token" value="<?= $ceE($csrfToken) ?>">
     <input type="hidden" name="type" value="<?= $ceE($ceType->key) ?>">
@@ -210,6 +214,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
         </div>
     </div>
 </form>
+<?php $fieldLocks?->end(); ?>
 <?php
 $workflowFormAction = $ceType->adminUrl();
 $workflowFormCsrfToken = $csrfToken;

@@ -22,6 +22,7 @@ use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\ContentEditPermission;
+use CMS\Services\Content\Access\ContentRights;
 use CMS\Services\CsvExchange;
 use CMS\Services\PermalinkService;
 use CMS\Services\SEOService;
@@ -180,6 +181,10 @@ final class PostSeoMetaCsvService
     private function importRecords(string $csvContent): array
     {
         $summary = ['updated' => 0, 'unchanged' => 0, 'failed' => 0];
+        $refused = ContentRights::siteWideRefusal();
+        if ($refused !== null) {
+            return ['success' => false, 'error' => $refused, 'details' => [], 'summary' => $summary];
+        }
 
         try {
             $records = CsvExchange::parse(

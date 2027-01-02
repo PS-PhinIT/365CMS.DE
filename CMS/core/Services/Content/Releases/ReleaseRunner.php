@@ -23,6 +23,7 @@ use CMS\Hooks;
 use CMS\Logger;
 use CMS\PageManager;
 use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\Access\RightsActor;
 use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\CollaborationData;
@@ -248,7 +249,8 @@ final class ReleaseRunner
                 ContentDraftService::getInstance()->find(new DraftKey(ContentWorkflow::draftEntity($item['type']), $item['content_id'], $item['locale']));
             }
         }
-        $titles = $this->releases->titles($items);
+        // Mit dem Termin liest den Grund auch, wer alles sieht; er steht am Paket und im Alarm.
+        $titles = $this->releases->titles($items, $due ? null : RightsActor::forUser($userId, $can));
         $report = $this->preflight->check($release, $items, $userId, $can, due: $due);
         if (!$report['ok']) {
             // Wer auf den Knopf gedrückt hat, sieht die Gründe; Entwurf oder Termin bleiben.
@@ -433,7 +435,7 @@ final class ReleaseRunner
         }
         $report = $this->preflight->revert($release, $items, $userId, $can);
         if (!$report['ok']) {
-            return ['error' => ReleaseService::text('revert_blocked')] + $this->refused($report, $this->releases->titles($items));
+            return ['error' => ReleaseService::text('revert_blocked')] + $this->refused($report, $this->releases->titles($items, RightsActor::forUser($userId, $can)));
         }
         try {
             $contents = $this->contents($items);
@@ -491,7 +493,7 @@ final class ReleaseRunner
         }
         $report = $this->preflight->revert($release, $items, $userId, $can, true);
         if (!$report['ok']) {
-            throw new ReleaseBlocked(implode(' ', ReleasePreflight::sentences($report, $this->releases->titles($items))));
+            throw new ReleaseBlocked(implode(' ', ReleasePreflight::sentences($report, $this->releases->titles($items, RightsActor::forUser($userId, $can)))));
         }
         $moment = date('Y-m-d H:i:s');
         foreach ($items as $item) {

@@ -25,9 +25,16 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGroups;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RightsSubject;
+use CMS\Services\Content\Access\RightsText;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\Content\Approval\ReviewScope;
 use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\ContentLock;
 use CMS\Services\Content\ContentStatus;
@@ -297,6 +304,7 @@ final class ContentDraftService
      * @return array<string, mixed> `success`, `message` oder `error` mit `code`; dazu `draft`, `version`, `created` und `conflicts`: beim
      *         Fehler `draft_conflict` oder `draft_missing` die Einheiten, die eine andere Person geändert hat, sonst
      *         offene Widersprüche zur veröffentlichten Fassung. Mit `$read` außerdem `read` (neue Prüfsummen für das Fenster) und `unseen` (Änderungen der Fassung, die es noch nicht gezeigt hat).
+     *         `locked_notice`: Felder, die das Konto nur lesen darf (4.6.1); steht auch in `message`.
      *         `withdrawn`: Damit ist die Einreichung zurückgezogen. `message` sagt es schon, eine eigene Meldung muss es selbst sagen
      */
     public function save(DraftKey $key, array $fields, int $userId, string $editedLocale = 'de', string $knownVersion = '', bool $autosave = false, string $confirmedVersion = '', ?\Closure $can = null, ?array $read = null, array $choices = [], array $own = [], bool $keepSubmission = false): array
@@ -311,6 +319,20 @@ final class ContentDraftService
                 ? $this->rebase($provider, $draft, $published)
                 : ['fields' => $published, 'base' => $published, 'conflicts' => []];
             $rebased = $current['fields'];
+            $units = DraftFields::units($provider, $key->locale === '' && $editedLocale !== '' ? ($editedLocale === 'en' ? 'en' : 'de') : '');
+            $guard = $this->guard($provider, $key, $row, $userId);
+            $taken = [];
+            if ($guard !== null) {
+                $fields = $guard->strip($provider, $fields, $current['fields'], array_merge([], ...array_values(array_column($units, 'fields'))));
+                $locked = array_filter(DraftFields::units($provider), static fn (array $unit): bool => $guard->locksUnit($unit['fields']));
+                $choices = array_diff_key($choices, $locked);
+                // Bei gesperrten Feldern gibt es nichts zu entscheiden: Im Widerspruch gilt der veröffentlichte Wert.
+                foreach ($autosave ? [] : array_intersect($current['conflicts'], array_keys($locked)) as $name) {
+                    $value = DraftFields::pick($locked[$name]['fields'], $published, []);
+                    $current = ['fields' => array_replace($current['fields'], $value), 'base' => array_replace($current['base'], $value), 'conflicts' => array_values(array_diff($current['conflicts'], [$name]))];
+                    $taken[] = $name;
+                }
+            }
 
             $dropped = [];
             foreach ($draft !== null ? array_intersect_key(DraftFields::units($provider), $choices) : [] as $name => $unit) {
@@ -331,7 +353,6 @@ final class ContentDraftService
                 }
             }
 
-            $units = DraftFields::units($provider, $key->locale === '' && $editedLocale !== '' ? ($editedLocale === 'en' ? 'en' : 'de') : '');
             $fields = $provider->completeInput($fields, $current['fields']);
             $input = $read !== null
                 ? DraftFields::mergeRead($provider, $key, $units, $current['fields'], $fields, $read, $published, $own)
@@ -348,6 +369,10 @@ final class ContentDraftService
             if (!$change instanceof DraftChange) {
                 return $change + ['code' => self::CODE_INVALID];
             }
+            $refused = $guard !== null ? FieldGuard::targetRefusal($userId, $provider->workflowType($row), self::authorId($row), (int) ($current['fields']['category_id'] ?? 0), (int) ($change->fields['category_id'] ?? 0)) : null;
+            if ($refused !== null) {
+                return $refused + ['draft' => $draft];
+            }
 
             // Was die Eingabe nicht ändert, bleibt auch dann stehen, wenn die Prüfung es umschriebe, etwa ein Slug aus alten Zeiten.
             $stored = $this->keepUnchanged($provider, $change->fields, $current['fields'], $input['fields']);
@@ -356,12 +381,17 @@ final class ContentDraftService
             $seen = array_diff($input['seen'] ?? [], array_diff($dropped, $open));
             $result = $this->store($provider, $key, $draft, $stored, DraftFields::keepOpen($provider, $current['base'], $current['fields'], $stored, $published), $open, $published, $userId, $autosave, $rebased);
             $saved = $result['draft'] ?? null;
-            if ($result['success'] && $saved?->status === ContentDraft::STATUS_PENDING && !$autosave && !$keepSubmission && !$this->hasReviewRight($provider, $row, $userId, $can) && $this->closeSubmission($saved)) {
+            if ($result['success'] && $saved?->status === ContentDraft::STATUS_PENDING && !$autosave && !$keepSubmission && !$this->hasReviewRight($provider, $row, $saved, $userId, $can) && $this->closeSubmission($saved)) {
                 $this->recordStep($provider, $row, $saved, ContentWorkflow::ACTION_DRAFT_WITHDRAWN, 'withdrawn', $userId);
                 $result = ['draft' => $this->load($provider, $key), 'message' => $result['message'] . ' ' . self::text('saved_withdrawn'), 'withdrawn' => true] + $result;
             } elseif ($result['success'] && $saved?->status === ContentDraft::STATUS_PENDING && ApprovalStages::isActive($provider->workflowType($row))) {
                 $runs = ApprovalRunService::getInstance();
                 $runs->draftChanged($runs->draftSubject($provider, $row, $saved), $userId);
+            }
+
+            if ($guard !== null && $result['success']) {
+                $notice = trim($guard->notice() . ($taken === [] ? '' : ' ' . RightsText::get('locked.published_kept', ['fields' => self::unitLabels($taken, $key->type)])));
+                $result = ['message' => trim($result['message'] . ' ' . $notice), 'locked_notice' => $notice] + $result;
             }
 
             return $read !== null && $result['success'] ? $result + [
@@ -376,8 +406,47 @@ final class ContentDraftService
      *
      * @param array<string, mixed>|null $row aus `DraftProvider::row()`, wenn sie schon gelesen ist
      * @param (\Closure(string): bool)|null $can
+     * @param string $locale Nur diese Sprache ändert sich (4.6.1, Bereichsregeln); leer: Deutsch und Englisch
      */
-    public function isHeld(DraftKey $key, int $userId, ?DraftProvider $provider = null, ?array $row = null, ?\Closure $can = null): bool
+    public function isHeld(DraftKey $key, int $userId, ?DraftProvider $provider = null, ?array $row = null, ?\Closure $can = null, string $locale = ''): bool
+    {
+        return $this->heldByRules($key, $userId, $provider, $row, $locale) !== '' || $this->heldByGate($key, $userId, $provider, $row, $can);
+    }
+
+    /**
+     * Bereichsregeln (4.6.1): Darf die Rolle den öffentlichen Inhalt bearbeiten, aber nicht veröffentlichen, kommt die Änderung in die
+     * Arbeitsfassung.
+     *
+     * @param array<string, mixed>|null $row
+     * @param string $locale wie bei `isHeld()`
+     * @return string leer: nein; `all`: in jeder Sprache, die sie bearbeitet; `some`: in einer davon
+     */
+    public function heldByRules(DraftKey $key, int $userId, ?DraftProvider $provider = null, ?array $row = null, string $locale = ''): string
+    {
+        if (!RuleFlags::hasAreaRules()) {
+            return '';
+        }
+        $row ??= ($provider ?? $this->providerFor($key))?->row($key);
+        if ($row === null || !ContentStatus::isPublishing((string) ($row['status'] ?? ''))) {
+            return '';
+        }
+        $locales = match (true) {
+            $key->locale !== '' => [$key->locale],
+            $locale !== '' => [$locale],
+            default => [ContentRights::MAIN_LOCALE, 'en'],
+        };
+        ['held' => $held, 'free' => $free] = FieldGuard::unpublishable($userId, self::subject($key, $row), $locales);
+
+        return $held === [] ? '' : ($free === [] ? 'all' : 'some');
+    }
+
+    /**
+     * Freigabepflicht allein, ohne Bereichsregeln.
+     *
+     * @param array<string, mixed>|null $row
+     * @param (\Closure(string): bool)|null $can
+     */
+    public function heldByGate(DraftKey $key, int $userId, ?DraftProvider $provider = null, ?array $row = null, ?\Closure $can = null): bool
     {
         // Ohne Pflicht keine Abfrage.
         if (!$this->gate->isActive()) {
@@ -394,6 +463,30 @@ final class ContentDraftService
     }
 
     /**
+     * Feldschutz für diesen Inhalt (4.6.1); null, wenn für die Rolle keine Bereichsregel gilt.
+     *
+     * @internal
+     * @param array<string, mixed> $row aus `DraftProvider::row()`
+     */
+    public function guard(DraftProvider $provider, DraftKey $key, array $row, int $userId): ?FieldGuard
+    {
+        return RuleFlags::hasAreaRules() ? FieldGuard::of($userId, self::subject($key, $row), $key->locale) : null;
+    }
+
+    /**
+     * Inhalt für die Bereichsregeln; bei einer Sprachfassung zählt der Inhalt selbst.
+     *
+     * @internal
+     * @param array<string, mixed> $row aus `DraftProvider::row()`
+     */
+    public static function subject(DraftKey $key, array $row): RightsSubject
+    {
+        $row = is_array($row['entity'] ?? null) ? $row['entity'] : $row;
+
+        return ($key->type === RightsSubject::TYPE_ENTRY && !isset($row['content_type_id']) ? RightsSubject::load($key->type, $key->id) : null) ?? RightsSubject::ofRow($key->type, $row);
+    }
+
+    /**
      * Änderung eines Wegs, der sonst sofort veröffentlicht, in die Arbeitsfassung schreiben; nach `isHeld()`.
      *
      * @param array<string, mixed> $fields wie bei `save()`
@@ -403,7 +496,12 @@ final class ContentDraftService
      */
     public function hold(DraftKey $key, array $fields, int $userId, string $editedLocale = '', array $post = []): array
     {
-        $status = (string) ($this->providerFor($key)?->row($key)['status'] ?? '');
+        $provider = $this->providerFor($key);
+        $row = $provider?->row($key) ?? [];
+        $status = (string) ($row['status'] ?? '');
+        if ($row !== [] && $post !== [] && $key->locale === '') {
+            $fields = $this->guard($provider, $key, $row, $userId)?->onlySent($fields, $post) ?? $fields;
+        }
         $result = $this->save($key, $fields, $userId, $editedLocale);
         if ($result['success'] && !in_array($post['status'] ?? '', ['', $status], true)) {
             $result['details'] = [self::text('note_controls')];
@@ -450,7 +548,8 @@ final class ContentDraftService
             return $result;
         }
 
-        return ['message' => trim((($result['conflicts'] ?? []) === [] ? '' : $result['message'] . ' ') . self::text('held') . (empty($result['withdrawn']) ? '' : ' ' . self::text('saved_withdrawn')))] + $result;
+        return ['message' => trim((($result['conflicts'] ?? []) === [] ? '' : $result['message'] . ' ') . self::text('held') . (empty($result['withdrawn']) ? '' : ' ' . self::text('saved_withdrawn'))
+            . (($result['conflicts'] ?? []) === [] ? ' ' . ($result['locked_notice'] ?? '') : ''))] + $result;
     }
 
     /**
@@ -485,6 +584,10 @@ final class ContentDraftService
             if ($version !== '' && $draft->readable && !$this->isKnown($provider, $version, $draft, $this->rebase($provider, $draft, $provider->currentFields($key) ?? [])['fields'])) {
                 return $this->failure(self::CODE_CHANGED, 'changed') + ['version' => $draft->version, 'draft' => $draft];
             }
+            $refused = $this->discardRefusal($provider, $key, $row, $draft, $userId);
+            if ($refused !== null) {
+                return $refused;
+            }
             if (!$this->deleteDraft($provider, $row, $draft)) {
                 return $this->failure(self::CODE_CHANGED, 'changed');
             }
@@ -496,7 +599,123 @@ final class ContentDraftService
         }, true);
     }
 
+    /**
+     * Bereichsregeln (4.6.1): Mit der Fassung verschwänden auch Änderungen an Feldern, die das Konto nur lesen darf.
+     *
+     * @param array<string, mixed> $row
+     * @return array{success: false, code: string, error: string}|null
+     */
+    private function discardRefusal(DraftProvider $provider, DraftKey $key, array $row, ContentDraft $draft, int $userId): ?array
+    {
+        $guard = $this->guard($provider, $key, $row, $userId);
+        if ($guard === null) {
+            return null;
+        }
+        if ($draft->readable) {
+            $published = $provider->currentFields($key) ?? [];
+            $fields = $this->rebase($provider, $draft, $published)['fields'];
+            $locked = array_filter($this->changedUnits($provider, $fields, $published), static fn (array $unit): bool => !$guard->writesChanges($provider, $unit['fields'], $published, $fields));
+        } else {
+            // Was eine unlesbare Fassung ändert, weiß niemand.
+            $locked = array_filter(DraftFields::units($provider), static fn (array $unit): bool => $guard->locksUnit($unit['fields']));
+        }
+
+        return $locked === [] ? null : ['success' => false, 'code' => self::CODE_FORBIDDEN, 'error' => RightsText::get('locked.discard', ['fields' => self::unitLabels(array_keys($locked), $key->type)])];
+    }
+
     // ── Veröffentlichen ─────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Bereichsregeln (4.6.1): Veröffentlichen verlangt das Recht dazu für jede geänderte Sprache und, wenn die Fassung den Inhalt
+     * verschiebt, auch in der neuen Kategorie. Schreibrecht an den Feldern braucht es nicht: Wer freigibt, schreibt nicht.
+     *
+     * @param array<string, mixed>|null $row null: erst lesen, wenn es Regeln gibt
+     * @param array<string, mixed> $fields was veröffentlicht würde
+     * @param array<string, mixed> $published
+     * @param array<string, string> $controls
+     * @return array{success: false, code: string, error: string}|null
+     */
+    private function publishRefusal(DraftProvider $provider, DraftKey $key, ?array $row, array $fields, array $published, array $controls, int $userId): ?array
+    {
+        // Ohne Konto veröffentlicht das CMS selbst.
+        $row = $userId > 0 && RuleFlags::hasAreaRules() ? $row ?? $provider->row($key) : null;
+        $guard = $row !== null ? $this->guard($provider, $key, $row, $userId) : null;
+        if ($guard === null) {
+            return null;
+        }
+        $locales = array_intersect_key($controls, array_flip(FieldGroups::PUBLISHING)) !== [] ? [ContentRights::MAIN_LOCALE] : [];
+        $locales = array_unique([...$locales, ...$this->changedLocales($provider, $key, $fields, $published)]);
+        $refused = array_filter($locales, static fn (string $locale): bool => !$guard->publishes($locale));
+        if ($refused !== []) {
+            return ['success' => false, 'code' => self::CODE_FORBIDDEN, 'error' => RightsText::get('locked.publish', ['locales' => implode(', ', array_map(LocaleRegistry::label(...), $refused))])];
+        }
+
+        return FieldGuard::targetRefusal($userId, $provider->workflowType($row), self::authorId($row), (int) ($published['category_id'] ?? 0), (int) ($fields['category_id'] ?? 0), actions: [ContentRights::PUBLISH]);
+    }
+
+    /**
+     * Sprachen, in denen sich die Felder vom veröffentlichten Stand unterscheiden.
+     *
+     * @param array<string, mixed> $fields
+     * @param array<string, mixed> $published
+     * @return list<string>
+     */
+    private function changedLocales(DraftProvider $provider, DraftKey $key, array $fields, array $published): array
+    {
+        $locales = [];
+        foreach ($this->changedUnits($provider, $fields, $published) as $unit) {
+            foreach ($unit['fields'] as $field) {
+                if (!DraftFields::same($provider, [$field], $fields, $published)) {
+                    $locales[$key->locale !== '' ? $key->locale : FieldGroups::locale($field)] = true;
+                }
+            }
+        }
+
+        return array_keys($locales);
+    }
+
+    /**
+     * Bereich einer eingereichten Fassung: Wer sie freigibt, braucht das Recht dazu für jede geänderte Sprache und für die neue Kategorie.
+     *
+     * @internal
+     * @param array<string, mixed> $row aus `DraftProvider::row()`
+     */
+    public function reviewScope(DraftProvider $provider, array $row, ContentDraft $draft): ReviewScope
+    {
+        $subject = self::subject($draft->key, $row);
+
+        return $draft->key->locale !== '' ? ReviewScope::content($subject, $draft->key->locale) : ReviewScope::draft($subject, fn (): ?array => $this->reviewChangesOf($provider, $draft));
+    }
+
+    /**
+     * Was eingereichte Fassungen ändern, in einer Abfrage für alle.
+     *
+     * @internal für ReviewScope
+     * @param list<DraftKey> $keys
+     * @return array<string, array{locales: list<string>, category: int|null}|null> Schlüssel der Fassung => geänderte Sprachen und neue Kategorie; null: nicht lesbar
+     */
+    public function reviewChanges(array $keys): array
+    {
+        $changes = [];
+        foreach ($this->repository()->findMany($keys) as $name => $found) {
+            $provider = $this->providerFor($found->key);
+            $draft = $provider !== null ? $this->complete($provider, $found) : null;
+            $changes[$name] = $draft !== null ? $this->reviewChangesOf($provider, $draft) : null;
+        }
+
+        return $changes;
+    }
+
+    /** @return array{locales: list<string>, category: int|null}|null */
+    private function reviewChangesOf(DraftProvider $provider, ContentDraft $draft): ?array
+    {
+        if (!$draft->readable) {
+            return null;
+        }
+        [$from, $to] = [(int) ($draft->base['category_id'] ?? 0), (int) ($draft->fields['category_id'] ?? 0)];
+
+        return ['locales' => $this->changedLocales($provider, $draft->key, $draft->fields, $draft->base), 'category' => $from !== $to ? $to : null];
+    }
 
     /**
      * Arbeitsfassung veröffentlichen, über dieselben Phasen wie das direkte Speichern. Status und Termine des Inhalts bleiben, außer
@@ -532,7 +751,18 @@ final class ContentDraftService
                 return $inRelease;
             }
 
-            return $this->publishAttempts($provider, $key, $draft, $userId, $version, $controls);
+            $guard = $controls !== [] ? $this->guard($provider, $key, $row, $userId) : null;
+            if ($guard === null) {
+                return $this->publishAttempts($provider, $key, $draft, $userId, $version, $controls);
+            }
+            $controls = $guard->protectControls($provider, $controls, $provider->controls($row));
+            // „Veröffentlichen“ an einem öffentlichen Inhalt ändert dessen Status nicht, und der Termin trägt schon den gespeicherten Wert.
+            if (!$guard->publishes() && ContentStatus::isPublishing((string) ($row['status'] ?? '')) && in_array($controls['status'] ?? '', ['', (string) $row['status']], true)) {
+                $controls = array_diff_key($controls, array_flip(FieldGroups::PUBLISHING));
+            }
+            $result = $this->publishAttempts($provider, $key, $draft, $userId, $version, array_keys($controls) === ['workflow_comment'] ? [] : $controls);
+
+            return $result['success'] ? ['message' => $guard->withNotice((string) $result['message'])] + $result : $result;
         });
     }
 
@@ -621,6 +851,11 @@ final class ContentDraftService
             $merged['fields'] = $published;
         }
 
+        $refused = $this->publishRefusal($provider, $key, null, $merged['fields'], $published, $controls, $userId);
+        if ($refused !== null) {
+            return $refused + ['version' => $draft->version, 'draft' => $draft];
+        }
+
         $change = $provider->clean($key, $merged['fields'], $userId, $merged['fields'], false, $controls);
         if (!$change instanceof DraftChange) {
             return $change + ['code' => self::CODE_INVALID, 'version' => $draft->version, 'draft' => $draft];
@@ -672,11 +907,15 @@ final class ContentDraftService
         }
         $pending = $draft->status === ContentDraft::STATUS_PENDING;
         $refused = match (true) {
-            $this->gate->hasStages($provider->workflowType($row)) => $this->hasReviewRight($provider, $row, $userId, $can) ? null : $this->failure(self::CODE_FORBIDDEN, 'publish_forbidden'),
+            $this->gate->hasStages($provider->workflowType($row)) => $this->hasReviewRight($provider, $row, $draft, $userId, $can) ? null : $this->failure(self::CODE_FORBIDDEN, 'publish_forbidden'),
             $pending && ($review = $this->reviewRefusal($provider, $row, $draft, $userId, $can)) !== null => $review,
             !$provider->canPublish($row, $userId, $can) => $this->failure(self::CODE_FORBIDDEN, 'publish_forbidden'),
             default => null,
         };
+        if ($refused === null && RuleFlags::hasAreaRules()) {
+            $published = $provider->currentFields($key) ?? [];
+            $refused = $this->publishRefusal($provider, $key, $row, $this->rebase($provider, $draft, $published)['fields'], $published, [], $userId);
+        }
 
         return $refused ?? $this->publishBlocked($key, $userId);
     }
@@ -723,7 +962,12 @@ final class ContentDraftService
     {
         $change = $this->revertChange($key, $fields, $userId);
 
-        return $change instanceof DraftChange ? $this->providerFor($key)?->check($change) : $change;
+        if (!$change instanceof DraftChange) {
+            return $change;
+        }
+        $provider = $this->providerFor($key);
+
+        return $provider === null ? null : (RuleFlags::hasAreaRules() ? $this->publishRefusal($provider, $key, null, $change->fields, $provider->currentFields($key) ?? [], [], $userId) : null) ?? $provider->check($change);
     }
 
     /**
@@ -1158,7 +1402,7 @@ final class ContentDraftService
         $pending = $draft?->status === ContentDraft::STATUS_PENDING;
         $supported = $provider->supports($key, $row);
         $involved = $draft !== null ? self::involved($row, $draft) : [];
-        $right = $this->hasReviewRight($provider, $row, $userId, $can);
+        $right = $this->hasReviewRight($provider, $row, $draft, $userId, $can);
         $runs = ApprovalRunService::getInstance();
         $stages = $pending && $this->gate->hasStages($type) ? $runs->state($type, $key->id, $userId, $key->locale, $runs->draftSubject($provider, $row, $draft)) : null;
         if ($stages !== null) {
@@ -1189,7 +1433,7 @@ final class ContentDraftService
             'can_submit' => $supported && (!$pending || $draft->updatedAt > $draft->submittedAt),
             'involved' => in_array($userId, $involved, true),
             // Sonst steckte die Änderung fest: Diese Person darf sie nicht freigeben, und eine andere gibt es nicht.
-            'alone' => $pending && $right && in_array($userId, $involved, true) && !ContentWorkflow::instance()->hasReviewer($type, $involved),
+            'alone' => $pending && $right && in_array($userId, $involved, true) && !ContentWorkflow::instance()->hasReviewer($type, $involved, $this->reviewScope($provider, $row, $draft)),
             'right' => $right,
             'stages' => null,
         ];
@@ -1242,18 +1486,26 @@ final class ContentDraftService
         return in_array(ContentStatus::TRASH, [$row['status'] ?? '', $row['entity']['status'] ?? ''], true);
     }
 
-    /** @param array<string, mixed> $row */
-    private function hasReviewRight(DraftProvider $provider, array $row, int $userId, ?\Closure $can): bool
+    /** @param array<string, mixed> $row @param ContentDraft|null $draft null: noch keine Fassung, dann zählt das Recht in irgendeiner Sprache */
+    private function hasReviewRight(DraftProvider $provider, array $row, ?ContentDraft $draft, int $userId, ?\Closure $can): bool
     {
         $type = $provider->workflowType($row);
+        if ($type === '' || !$this->gate->hasRight($type, $userId, self::authorId($row), $can)) {
+            return false;
+        }
+        $actor = FieldGuard::restrictedActor($userId, $type);
+        if ($actor === null) {
+            return true;
+        }
 
-        return $type !== '' && $this->gate->hasRight($type, $userId, self::authorId($row), $can);
+        return $draft !== null ? $this->reviewScope($provider, $row, $draft)->allows($actor)
+            : ContentRights::withinRules($actor, ContentRights::PUBLISH, RightsSubject::ofRow($type, is_array($row['entity'] ?? null) ? $row['entity'] : $row))->allowed;
     }
 
     /** @param array<string, mixed> $row */
     private function mayWithdraw(DraftProvider $provider, array $row, ContentDraft $draft, int $userId, ?\Closure $can): bool
     {
-        return in_array($userId, self::involved($row, $draft), true) || !$this->hasReviewRight($provider, $row, $userId, $can);
+        return in_array($userId, self::involved($row, $draft), true) || !$this->hasReviewRight($provider, $row, $draft, $userId, $can);
     }
 
     /**
@@ -1268,7 +1520,7 @@ final class ContentDraftService
             $provider->workflowType($row) === '' => $this->failure(self::CODE_UNAVAILABLE, 'review_unavailable'),
             $draft === null => $this->failure(self::CODE_MISSING, 'missing'),
             $draft->status !== ContentDraft::STATUS_PENDING => $this->failure(self::CODE_REVIEW, 'not_pending'),
-            !$this->hasReviewRight($provider, $row, $userId, $can) => $this->failure(self::CODE_FORBIDDEN, 'review_forbidden'),
+            !$this->hasReviewRight($provider, $row, $draft, $userId, $can) => $this->failure(self::CODE_FORBIDDEN, 'review_forbidden'),
             in_array($userId, self::involved($row, $draft), true) => $this->failure(self::CODE_FORBIDDEN, 'review_involved'),
             default => null,
         };
@@ -1308,6 +1560,7 @@ final class ContentDraftService
                 'edit_url' => $provider->editUrl($key),
                 'submitter_id' => $step === 'submitted' ? $userId : $draft->submittedBy,
                 'editors' => $draft->editors,
+                'scope' => RuleFlags::hasAreaRules() && $row !== [] ? $this->reviewScope($provider, $row, $step === 'submitted' ? $this->load($provider, $key) ?? $draft : $draft) : null,
             ] + ($deciders !== null ? ['deciders' => $deciders] : []));
         }
         $this->audit('content.draft_' . $step, ContentWorkflow::actionLabel($action), $key, $userId);
@@ -1443,6 +1696,11 @@ final class ContentDraftService
             return $this->failure(self::CODE_UNAVAILABLE, 'unavailable');
         }
         $row = $provider->row($key);
+        $editable = $row !== null && $provider->canEdit($row, $userId, $can);
+        // Mit Bereichsregeln antworten fehlende Inhalte und solche außerhalb des Bereichs gleich (4.6.1).
+        if (!$editable && FieldGuard::outOfReach($userId, $key->type, $key->id)) {
+            return ['code' => self::CODE_UNAVAILABLE] + FieldGuard::unreachable();
+        }
         if ($row === null) {
             $content = $key->locale !== '' ? new DraftKey($key->type, $key->id) : null;
 
@@ -1454,7 +1712,7 @@ final class ContentDraftService
             });
         }
 
-        return $provider->canEdit($row, $userId, $can) ? ['provider' => $provider, 'row' => $row] : $this->failure(self::CODE_FORBIDDEN, 'forbidden');
+        return $editable ? ['provider' => $provider, 'row' => $row] : $this->failure(self::CODE_FORBIDDEN, 'forbidden');
     }
 
     /**
@@ -1488,9 +1746,16 @@ final class ContentDraftService
     private function load(DraftProvider $provider, DraftKey $key): ?ContentDraft
     {
         $draft = $this->repository()->find($key);
-        if ($draft === null || !$draft->readable) {
+
+        return $draft !== null ? $this->complete($provider, $draft) : null;
+    }
+
+    private function complete(DraftProvider $provider, ContentDraft $draft): ContentDraft
+    {
+        if (!$draft->readable) {
             return $draft;
         }
+        $key = $draft->key;
         $names = array_merge(...array_values($provider->fields()));
         $base = DraftFields::unpack($provider->dates(), $draft->base);
         $fields = DraftFields::unpack($provider->dates(), $draft->fields);

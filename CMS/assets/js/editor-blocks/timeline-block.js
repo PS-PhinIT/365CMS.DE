@@ -522,7 +522,7 @@
             var previewBox = el('div', 'cms-tl-editor__media-preview');
             var controls = el('div', 'cms-tl-editor__media-controls');
             var upload = button('btn btn-sm btn-outline-primary', 'Hochladen');
-            var library = button('btn btn-sm btn-outline-primary', 'Aus Mediathek');
+            var library = button('btn btn-sm btn-outline-primary cms-editorjs-library-button', 'Aus Mediathek');
             var clear = button('btn btn-sm btn-outline-danger', 'Entfernen');
             var file = el('input');
             var mediaStatus = el('span', 'cms-tl-editor__media-status');

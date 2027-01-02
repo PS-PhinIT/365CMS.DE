@@ -9,6 +9,9 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Drafts;
 
 use CMS\Auth;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\FieldGuard;
+use CMS\Services\Content\Access\RightsSubject;
 use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentSave;
@@ -133,13 +136,14 @@ abstract class EditorDraftProvider extends AbstractDraftProvider
 
     public function canEdit(array $row, int $userId, ?\Closure $can = null): bool
     {
-        return $userId > 0 && ContentEditPermission::canEdit($this->type(), (int) ($row['author_id'] ?? 0), $userId, $can ?? static fn (string $right): bool => Auth::instance()->hasCapability($right));
+        return $userId > 0 && ContentEditPermission::canEdit($this->type(), (int) ($row['author_id'] ?? 0), $userId, $can ?? static fn (string $right): bool => Auth::instance()->hasCapability($right), RightsSubject::ofRow($this->type(), $row));
     }
 
     public function canPublish(array $row, int $userId, ?\Closure $can = null): bool
     {
         // Ist der Inhalt inzwischen nicht mehr öffentlich, etwa nach Ablauf, wird auch nichts öffentlich.
         return $this->canEdit($row, $userId, $can)
+            && FieldGuard::allows($userId, ContentRights::PUBLISH, RightsSubject::ofRow($this->type(), $row))
             && (!ContentStatus::isPublishing((string) ($row['status'] ?? '')) || $this->gate->mayChangePublished($this->type(), $userId, (int) ($row['author_id'] ?? 0), $can));
     }
 

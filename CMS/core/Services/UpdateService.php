@@ -2081,29 +2081,51 @@ class UpdateService
         try {
             $expiresAt = date('Y-m-d H:i:s', time() + ($ttl ?? self::CACHE_DURATION));
             
-            // Delete existing cache
-            $stmt = $this->db->prepare("DELETE FROM {$this->db->getPrefix()}cache WHERE cache_key = ?");
-            if ($stmt) {
-                $stmt->execute([$key]);
+            $table = $this->db->getPrefix() . 'cache';
+
+            // 4.6.1 (A46-0-17): eine Anweisung. Löschen und Einfügen nacheinander legte bei gleichzeitigen Aufrufen denselben Schlüssel doppelt an.
+            $stmt = $this->db->prepare(
+                "INSERT INTO {$table} (cache_key, cache_value, expires_at) VALUES (?, ?, ?)
+                 ON DUPLICATE KEY UPDATE cache_value = VALUES(cache_value), expires_at = VALUES(expires_at), created_at = CURRENT_TIMESTAMP"
+            );
+            if (!$stmt) {
+                return false;
             }
-            // Abgelaufene Einträge anderer Schlüssel, etwa entfernter Plugins, räumt sonst nichts weg (4.3.9).
-            $stmt = $this->db->prepare("DELETE FROM {$this->db->getPrefix()}cache WHERE expires_at IS NOT NULL AND expires_at <= NOW()");
-            if ($stmt) {
-                $stmt->execute();
+            for ($attempt = 1; ; $attempt++) {
+                try {
+                    $stmt->execute([$key, json_encode($data), $expiresAt]);
+                    break;
+                } catch (\PDOException $e) {
+                    // 1213: Der Server hat eine von zwei Anweisungen abgebrochen, die aufeinander warteten.
+                    if ((int) ($e->errorInfo[1] ?? 0) !== 1213 || $attempt >= 5) {
+                        throw $e;
+                    }
+                    usleep(random_int(1_000, 20_000));
+                }
             }
-            
-            // Insert new cache
-            return $this->db->insert('cache', [
-                'cache_key' => $key,
-                'cache_value' => json_encode($data),
-                'expires_at' => $expiresAt,
-            ]) !== false;
+            $this->purgeExpiredCache($table);
+
+            return true;
         } catch (\Exception $e) {
             Logger::instance()->withChannel('updates.service')->warning('Update cache entry could not be stored.', [
                 'cache_key' => $key,
                 'exception' => $e,
             ]);
             return false;
+        }
+    }
+
+    /** Abgelaufene Einträge anderer Schlüssel, etwa entfernter Plugins, räumt sonst nichts weg (4.3.9). Scheitert das, räumt der nächste Aufruf auf. */
+    private function purgeExpiredCache(string $table): void
+    {
+        try {
+            // Über die Nummern: Ein DELETE über `expires_at` sperrte auch die Lücken, in die andere Aufrufe gerade einfügen.
+            $ids = array_map(intval(...), $this->db->get_col("SELECT id FROM {$table} WHERE expires_at IS NOT NULL AND expires_at <= NOW() ORDER BY id LIMIT 500"));
+            if ($ids !== []) {
+                $this->db->execute("DELETE FROM {$table} WHERE id IN (" . implode(', ', $ids) . ') AND expires_at <= NOW()');
+            }
+        } catch (\PDOException $e) {
+            Logger::instance()->withChannel('updates.service')->debug('Expired update cache entries could not be removed.', ['exception' => $e]);
         }
     }
 

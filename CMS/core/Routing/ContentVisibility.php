@@ -6,9 +6,10 @@
  * (`Router::dispatchDynamicPage()`, Standard-Permalinkstruktur) und von `ThemeRouter` (Beitragsseite und Seiten-Rückfall bei
  * `/%postname%`), damit private Seiten und die Entwurfsvorschau nicht von der Permalinkstruktur abhängen.
  *
- *  - `published`: öffentlich (die Prüfung auf Veröffentlichungsdatum und Sprache bleibt beim Aufrufer);
+ *  - `published`: öffentlich, sobald `published_at` erreicht ist (4.6.1, B46-05); bis dahin wie ein Entwurf. Die Zeile muss
+ *    `published_at` enthalten, die Prüfung der Sprache bleibt beim Aufrufer;
  *  - `private`: angemeldete Benutzer sehen den Inhalt, Anonyme werden zum Login geleitet (302, nicht cachebar);
- *  - jeder andere Status (Entwurf, Prüfung, geplant): Vorschau für Administratoren, Inhaber der Fähigkeit und den Autor,
+ *  - jeder andere Status (Entwurf, Prüfung): Vorschau für Administratoren, Inhaber der Fähigkeit und den Autor,
  *    mit `noindex` und ohne Cache. Alle anderen erhalten 404, auch Anonyme (kein Hinweis, dass der Slug existiert);
  *  - Papierkorb: immer 404.
  *
@@ -22,6 +23,11 @@ namespace CMS\Routing;
 use CMS\Auth;
 use CMS\CacheManager;
 use CMS\Services\CmsAuthPageService;
+use CMS\Services\Content\Access\ContentRights;
+use CMS\Services\Content\Access\RightsActor;
+use CMS\Services\Content\Access\RightsSubject;
+use CMS\Services\Content\ContentWorkflow;
+use CMS\Services\Content\Publication;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -36,9 +42,9 @@ final class ContentVisibility
     public const DENY = 'deny';
 
     /**
-     * Entscheidung für einen Inhalt nach seinem Status.
+     * Entscheidung für einen Inhalt nach Status und Termin.
      *
-     * @param array<string,mixed>|object $content Zeile mit `status` und `author_id`
+     * @param array<string,mixed>|object $content Zeile mit `status`, `published_at` und `author_id`
      * @param string $capability Fähigkeit, die eine Vorschau unveröffentlichter Inhalte erlaubt (`manage_pages`, `edit_all_posts`)
      * @return self::PUBLIC|self::MEMBER|self::LOGIN|self::PREVIEW|self::DENY
      */
@@ -46,7 +52,7 @@ final class ContentVisibility
     {
         $status = strtolower(trim((string) (is_array($content) ? ($content['status'] ?? '') : ($content->status ?? ''))));
 
-        if ($status === 'published') {
+        if ($status === 'published' && Publication::isReached((string) (is_array($content) ? ($content['published_at'] ?? '') : ($content->published_at ?? '')))) {
             return self::PUBLIC;
         }
 
@@ -63,11 +69,12 @@ final class ContentVisibility
 
     /**
      * Darf der angemeldete Betrachter einen unveröffentlichten Inhalt sehen? Anonyme nie; Administratoren, Inhaber der
-     * Fähigkeit und der Autor ja.
+     * Fähigkeit und der Autor ja. Hat die Rolle Bereichsregeln (4.6.1), muss der Inhalt zusätzlich in ihrem Bereich liegen.
      *
      * @param array<string,mixed>|object $content
+     * @param string|null $type `post`, `page` oder Schlüssel eines Inhaltstyps; ohne Angabe folgt er aus dem Recht
      */
-    public static function canViewUnpublished(array|object $content, string $capability): bool
+    public static function canViewUnpublished(array|object $content, string $capability, ?string $type = null): bool
     {
         $auth = Auth::instance();
         $viewer = $auth->currentUser();
@@ -80,11 +87,30 @@ final class ContentVisibility
             return false;
         }
 
-        if (Auth::isAdmin() || $auth->hasCapability($capability)) {
+        if (Auth::isAdmin()) {
             return true;
         }
 
-        return $authorId > 0 && $authorId === $viewerId;
+        return ($auth->hasCapability($capability) || ($authorId > 0 && $authorId === $viewerId)) && self::inArea($content, $type ?? self::typeOf($capability));
+    }
+
+    /** @param array<string,mixed>|object $content */
+    private static function inArea(array|object $content, string $type): bool
+    {
+        $actor = RightsActor::current();
+
+        return $type === '' || !ContentRights::restricts($actor, $type)
+            || ContentRights::withinRules($actor, ContentRights::VIEW, RightsSubject::ofRow($type, $content))->allowed;
+    }
+
+    private static function typeOf(string $capability): string
+    {
+        return match (true) {
+            $capability === 'edit_all_posts' => ContentWorkflow::TYPE_POST,
+            $capability === 'manage_pages' => ContentWorkflow::TYPE_PAGE,
+            str_starts_with($capability, 'manage_content_') => substr($capability, strlen('manage_content_')),
+            default => '',
+        };
     }
 
     /**
