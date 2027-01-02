@@ -224,7 +224,7 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [ ] 4.6.2: Zeitversetzte Freigabe, Pause, Testphase ohne Zahlungsmittel (V50-21, V50-22), Schema v38.
 - [ ] 4.6.3: Gutscheine, Testphase mit Zahlungsmittel (V50-22), Schema v39. Die Testphase wartet auf die rechtliche Prüfung der Kasse.
 - [x] 4.6.1: Läufe Z1 bis Z8 ([v4/4.6-AUDIT.md](v4/4.6-AUDIT.md#stufe-461), 02.01.2027).
-- [ ] 4.6.1: Läufe Z9 und Z10, Auslieferung. Dazu gehören Kernversion und `update.json`, `min_cms_version` des Themes cms-default 1.3.6, die volle Testreihe und das JSON-Beispiel in `UPDATES.md`. Der Text für das Changelog steht in [v4/4.6-README.md](v4/4.6-README.md#changelog-entwurf-461).
+- [ ] 4.6.1: Läufe Z9 und Z10, Auslieferung. Dazu gehören Kernversion und `update.json`, `min_cms_version` des Themes cms-default 1.3.6, die volle Testreihe und das JSON-Beispiel in `UPDATES.md`. Der Text für das Changelog steht in [v4/4.6-README.md](v4/4.6-README.md#changelog-461).
 - [ ] 4.6.1: Angabe für nicht frei zugängliche Inhalte in den strukturierten Daten mit der aktuellen Dokumentation der Suchmaschine vergleichen (Z4).
 - [ ] 4.6.1: Abfragen in der Suche, auf Listen als Administrator und bei eigenen Feldern unter die Grenze bringen (A46-1-17); eine Abfrage mehr auf Adressen der Redaktion für Rollen ohne `content.editors` (A46-1-06).
 - [ ] 4.6.1: `/admin/diagnose` ohne Fehler 500, wenn das Konto der Datenbank keine Tabellen anlegen darf (A46-1-25; ob ältere Versionen betroffen sind, ist nicht geprüft).

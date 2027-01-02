@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Zahlungen
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable
 > **Route:** `/admin/payments` | **Capability:** `payments.manage` | **CSRF-Aktion:** `admin_payments`
 
 ## English (summary)

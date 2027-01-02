@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Medienverwaltung
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable
 > **Route:** `/admin/media` | **Capability:** `manage_media` | **CSRF-Aktion:** `admin_media`
 
 ## English (summary)

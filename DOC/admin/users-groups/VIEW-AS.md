@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Als Benutzer ansehen
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable
 > **Routen:** `/admin/user-settings#view-as` (Schalter), `/admin/users?action=edit&id=<id>#view-as` (Start), `/admin/view-as-log` (Protokoll), `POST /view-as/end` (Ende) | **Recht:** `users.view_as` und Rolle `admin`
 
 ## English (summary)

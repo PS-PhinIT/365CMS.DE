@@ -1,6 +1,6 @@
 # 365CMS: Admin: Import/Export von Inhalten
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable
 
 ## English (summary)
 

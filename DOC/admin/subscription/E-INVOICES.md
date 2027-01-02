@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: E-Rechnung
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** veröffentlicht
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** veröffentlicht
 > **Route:** `/admin/invoices` | **Capability:** `invoices.view` (Liste, Abruf), `invoices.manage` (Erstellen, Storno), `manage_settings` (Karte „E-Rechnung“, Muster) | **CSRF-Aktion:** `admin_invoices`
 
 ## English (summary)

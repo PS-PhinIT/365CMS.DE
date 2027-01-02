@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | Workflow: Marketplace
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
 > **Quellen:** `CMS/admin/plugin-marketplace.php`, `CMS/admin/modules/plugins/PluginMarketplaceModule.php`, `CMS/admin/theme-marketplace.php`, `CMS/core/Services/UpdateService.php`, `CMS/marketplace/`
 
 ## English (summary)

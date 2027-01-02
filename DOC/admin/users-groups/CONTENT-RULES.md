@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Bereiche und „Rechte prüfen“
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable
 > **Routen:** `/admin/roles?tab=areas` (Regeln), `/admin/roles?tab=check` (Prüfseite) | **Recht:** Rolle `admin`
 
 ## English (summary)

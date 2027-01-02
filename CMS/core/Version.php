@@ -9,7 +9,7 @@ if (!defined('ABSPATH')) {
 
 final class Version
 {
-    public const CURRENT = '4.6.0';
+    public const CURRENT = '4.6.1';
     public const RELEASE_DATE = '2027-01-02';
     public const STATUS = 'stable';
 
