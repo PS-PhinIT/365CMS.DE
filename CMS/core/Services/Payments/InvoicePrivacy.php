@@ -6,7 +6,7 @@
  *   Rechnungen der Person (auch gesperrte, inkl. Rechnungsdaten) als JSON in den privaten Speicher
  *   `invoices/privacy-exports/`; herunterladbar unter *Abos → Rechnungen*. Exporte werden nach 30 Tagen gelöscht.
  * - Selbstauskunft im Mitgliederbereich (`cms_member_export_data`): Schlüssel `invoices`.
- * - Gelöscht wird nichts: Rechnungen unterliegen der Aufbewahrungspflicht (§ 147 AO, § 14b UStG, 10 Jahre); eine
+ * - Gelöscht wird nichts: Rechnungen unterliegen der Aufbewahrungspflicht (§ 147 AO, § 14b UStG, 8 Jahre); eine
  *   Löschanfrage setzt nur den Sperrvermerk (`InvoiceHooks`).
  *
  * @package CMSv2\Core\Services\Payments
@@ -39,7 +39,7 @@ final class InvoicePrivacy
             'type' => 'invoices',
             'generated_at' => date('c'),
             'subject' => ['user_id' => $userId > 0 ? $userId : null, 'email' => $email],
-            'retention_notice' => 'Rechnungen werden aufgrund gesetzlicher Aufbewahrungspflichten (§ 147 AO, § 14b UStG) zehn Jahre aufbewahrt; eine Löschung ist bis dahin nicht möglich, die Verarbeitung wird auf Antrag eingeschränkt.',
+            'retention_notice' => 'Rechnungen werden aufgrund gesetzlicher Aufbewahrungspflichten (§ 147 AO, § 14b UStG) acht Jahre aufbewahrt; eine Löschung ist bis dahin nicht möglich, die Verarbeitung wird auf Antrag eingeschränkt.',
             'invoices' => $invoices,
         ];
     }

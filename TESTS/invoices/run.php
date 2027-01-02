@@ -174,7 +174,7 @@ const INV_SELLER = [
 
 /**
  * @param array<string, string> $settings
- * @return array{db: Database, service: I, clock: \ArrayObject, settings: \ArrayObject, mails: \ArrayObject, html: \ArrayObject, pdf: \ArrayObject, dir: string}
+ * @return array{db: Database, service: I, clock: \ArrayObject, settings: \ArrayObject, mails: \ArrayObject, html: \ArrayObject, pdf: \ArrayObject, audit: \ArrayObject, dir: string}
  */
 function invFixture(array $settings = INV_SELLER, array $legal = [], ?Database $db = null, ?string $dir = null): array
 {
@@ -189,6 +189,20 @@ function invFixture(array $settings = INV_SELLER, array $legal = [], ?Database $
     $mails = new \ArrayObject();
     $html = new \ArrayObject();
     $pdf = new \ArrayObject(['fail' => false, 'before' => null]);
+    $audit = new \ArrayObject();
+    $render = static function (string $markup, string $attached = '') use ($html, $pdf): string {
+        if (is_callable($pdf['before'])) {
+            $before = $pdf['before'];
+            $pdf['before'] = null;
+            $before($attached);
+        }
+        if ($pdf['fail']) {
+            throw new \RuntimeException('Dompdf kaputt');
+        }
+        $html[] = $markup;
+
+        return "%PDF-1.4\n% Testattrappe\n" . invText($markup) . ($attached !== '' ? file_get_contents($attached) : '') . "\n%%EOF\n";
+    };
     $service = new I(
         $db,
         static fn (): int => (int) $clock['now'],
@@ -200,19 +214,7 @@ function invFixture(array $settings = INV_SELLER, array $legal = [], ?Database $
 
             return $path;
         },
-        static function (string $markup) use ($html, $pdf): string {
-            if (is_callable($pdf['before'])) {
-                $before = $pdf['before'];
-                $pdf['before'] = null;
-                $before();
-            }
-            if ($pdf['fail']) {
-                throw new \RuntimeException('Dompdf kaputt');
-            }
-            $html[] = $markup;
-
-            return "%PDF-1.4\n% Testattrappe\n" . invText($markup) . "\n%%EOF\n";
-        },
+        static fn (string $markup): string => $render($markup),
         static function (string $to, string $subject, string $body, string $path, string $name) use ($mails): bool {
             $mails[] = ['to' => $to, 'subject' => $subject, 'body' => $body, 'path' => $path, 'name' => $name];
 
@@ -226,10 +228,15 @@ function invFixture(array $settings = INV_SELLER, array $legal = [], ?Database $
 
             return true;
         },
-        static fn (): array => $legal
+        static fn (): array => $legal,
+        // Wie PDF/A-3: Die Attrappe trägt das XML, das beim Erzeugen auf der Platte liegt.
+        static fn (string $markup, string $xmlPath, string $rdf): string => $render($markup, $xmlPath),
+        static function (string $action, string $text, ?int $invoiceId, array $context) use ($audit): void {
+            $audit[] = [$action, $invoiceId, $context];
+        }
     );
 
-    return ['db' => $db, 'service' => $service, 'clock' => $clock, 'settings' => $store, 'mails' => $mails, 'html' => $html, 'pdf' => $pdf, 'dir' => $dir];
+    return ['db' => $db, 'service' => $service, 'clock' => $clock, 'settings' => $store, 'mails' => $mails, 'html' => $html, 'pdf' => $pdf, 'audit' => $audit, 'dir' => $dir];
 }
 
 /** @param array<string, mixed> $overrides */
@@ -299,7 +306,8 @@ if (($argv[1] ?? '') === '--db-worker') {
             usleep(50000);
         };
     }
-    $fixture = invFixture(INV_SELLER, [], $invoiceConnection, $workerDir);
+    // CMS_INV_EINVOICE: Einstellung der E-Rechnung in allen Prozessen (4.6.0), ohne Angabe aus.
+    $fixture = invFixture(['einvoice_mode' => (string) getenv('CMS_INV_EINVOICE') ?: 'off'] + INV_SELLER, [], $invoiceConnection, $workerDir);
     I::setInstance($fixture['service']);
     $fired = [];
     foreach (['cms_payment_refunded', 'cms_subscription_ended', 'cms_invoice_created'] as $hook) {
@@ -996,10 +1004,11 @@ T::run('Hooks aus Bereich 5a, Menü, Aufbewahrung', static function (): void {
     $rules = (new ReflectionProperty(\CMS\Services\DataRetentionService::class, 'registeredRules'))->getValue();
     $rule = $rules[InvoiceHooks::RETENTION_RULE] ?? null;
     T::check($rule instanceof \CMS\Services\Retention\RetentionRule && $rule->days() === 0 && $rule->prune() === 0, 'Aufbewahrungsregel registriert: Frist 0 = nie automatisch löschen');
-    $f['clock']['now'] = strtotime('2036-12-31 23:00:00');
-    T::same(0, $f['service']->countBeyondRetention(), 'Frist (Ausstellungsjahr 2026) läuft bis 31.12.2036');
-    $f['clock']['now'] = strtotime('2037-01-01 00:00:00');
-    T::check($f['service']->countBeyondRetention() > 0, 'ab 2037 nur gezählt (keine automatische Löschung)');
+    $f['clock']['now'] = strtotime('2034-12-31 23:00:00');
+    T::same(0, $f['service']->countBeyondRetention(), 'Frist (Ausstellungsjahr 2026) läuft bis 31.12.2034');
+    $f['clock']['now'] = strtotime('2035-01-01 00:00:00');
+    T::check($f['service']->countBeyondRetention() > 0, 'ab 2035 nur gezählt (keine automatische Löschung)');
+    T::check((int) $f['db']->get_var('SELECT COUNT(*) FROM cms_invoices') > 0, 'und nichts gelöscht');
     I::setInstance(null);
 });
 
@@ -1085,6 +1094,56 @@ T::run('Dompdf (echtes PDF, falls verfügbar)', static function (): void {
     } catch (\Throwable $e) {
         T::info('Dompdf-Rendering im Test nicht möglich: ' . $e->getMessage());
     }
+});
+
+T::run('B46-01: Aufbewahrung acht statt zehn Jahre, an jeder Stelle', static function (): void {
+    T::same(8, I::RETENTION_YEARS, 'Frist');
+    foreach (['core/Services/Payments/InvoiceService.php', 'core/Services/Payments/InvoicePrivacy.php', 'core/Services/FeatureHooks/InvoiceHooks.php', 'admin/views/subscriptions/invoices.php'] as $file) {
+        T::check(preg_match('/(?:\b10|zehn)[ -]?(?:Jahre|jähr)/u', str_replace('acht statt zehn Jahre', '', invSource($file))) !== 1, $file . ' nennt keine zehn Jahre');
+    }
+    T::check(str_contains((string) \CMS\Services\Payments\InvoicePrivacy::document(7, '', [])['retention_notice'], 'acht Jahre'), 'Auskunft');
+    T::check(str_contains(invSource('admin/modules/legal/LegalSitesModule.php'), '§ 257 HGB) acht Jahre ab Ende des Kalenderjahres'), 'Vorlage der Datenschutzerklärung');
+    foreach (['de' => '8 Jahre', 'en' => '8 years'] as $locale => $term) {
+        foreach (['member.invoices.retention_hint', 'retention.rule.invoices.archive_desc'] as $key) {
+            T::check(preg_match('/^  "' . preg_quote($key, '/') . '": ".*' . $term . '/m', invSource('lang/' . $locale . '.yaml')) === 1, $locale . ': ' . $key);
+        }
+    }
+});
+
+T::run('T460-82: USt-IdNr. aus dem Bestellablauf und Hinweis zur Befreiung (B46-04, D46-17)', static function (): void {
+    $note = 'Steuerfreie Leistung nach § 4 Nr. 21 UStG';
+    $austria = ['country' => 'AT', 'amount' => 100, 'tax_amount' => 0, 'total_amount' => 100];
+    $checkout = $austria + ['contact_data' => json_encode(['customer_type' => 'business', 'vat_id' => 'ATU12345678'])];
+    $issue = static function (array $settings, array $order, array $options = []): array {
+        $f = invFixture($settings + INV_SELLER);
+
+        return [$f['service']->createForOrder(invOrder($f['db'], $order), $options)['invoice'] ?? [], $f];
+    };
+    [$invoice, $f] = $issue(['exempt_note' => $note], $checkout);
+    T::same([I::TAX_STANDARD, $note, 'ATU12345678'], [$invoice['tax_mode'] ?? null, $invoice['snapshot']['tax_note'] ?? null, $invoice['snapshot']['customer']['vat_id'] ?? null], 'Befreiung bleibt, die Nummer steht auf der Rechnung');
+    T::check(str_contains(invText((string) $f['html'][0]), $note) && !str_contains(invText((string) $f['html'][0]), 'Reverse Charge'), 'PDF nennt die Befreiung, nicht Reverse Charge');
+    T::same(I::TAX_REVERSE_CHARGE, $issue([], $checkout)[0]['tax_mode'] ?? null, 'ohne Hinweis zur Befreiung: Reverse Charge wie bisher');
+    T::same(I::TAX_REVERSE_CHARGE, $issue(['exempt_note' => $note], $checkout, ['customer_vat_id' => 'ATU12345678'])[0]['tax_mode'] ?? null, 'Eingabe der Verwaltung wirkt wie in 4.5.4');
+    T::same(I::TAX_REVERSE_CHARGE, $issue(['exempt_note' => $note], $austria, ['customer_vat_id' => 'ATU12345678'])[0]['tax_mode'] ?? null, 'auch ohne Angabe des Kunden');
+    T::same(I::TAX_REVERSE_CHARGE, $issue(['exempt_note' => $note], $austria + ['contact_data' => json_encode(['ust_id' => 'ATU12345678'])])[0]['tax_mode'] ?? null, 'Bestellung eines Plugins ohne Kundentyp: wie in 4.5.4');
+    T::same(I::TAX_STANDARD, $issue([], ['country' => 'AT', 'contact_data' => $checkout['contact_data']])[0]['tax_mode'] ?? null, 'mit Steuer: Regelbesteuerung');
+});
+
+T::run('T460-84: Reverse Charge ohne eigene USt-IdNr. (B46-02)', static function (): void {
+    $seller = array_diff_key(INV_SELLER, ['vat_id' => 0]);
+    $f = invFixture($seller);
+    T::same(false, $f['service']->needsOwnVatIdHint(), 'kein Reverse Charge: kein Hinweis');
+    $order = ['country' => 'AT', 'amount' => 100, 'tax_amount' => 0, 'total_amount' => 100];
+    $invoice = $f['service']->createForOrder(invOrder($f['db'], $order), ['customer_vat_id' => 'ATU12345678'])['invoice'] ?? [];
+    T::same('RE-2026-00001', $invoice['invoice_number'] ?? null, 'die Rechnung entsteht wie in 4.5.4');
+    T::check(str_contains(invText((string) $f['html'][0]), 'Steuerschuldnerschaft') && !str_contains((string) $f['html'][0], 'eigene USt-IdNr'), 'das PDF bleibt ohne Hinweis');
+    T::same([true, true], [I::lacksOwnVatId($invoice['snapshot'] ?? []), $f['service']->needsOwnVatIdHint()], 'die Verwaltung weist darauf hin');
+    $f['settings']['vat_id'] = 'DE123456789';
+    T::same(false, $f['service']->needsOwnVatIdHint(), 'mit USt-IdNr. verschwindet der Hinweis');
+    T::same([true, false, true], [invFixture($seller + ['tax_mode' => I::TAX_REVERSE_CHARGE])['service']->needsOwnVatIdHint(), invFixture(INV_SELLER + ['tax_mode' => I::TAX_REVERSE_CHARGE])['service']->needsOwnVatIdHint(),
+        !I::lacksOwnVatId(['tax_mode' => I::TAX_STANDARD, 'seller' => []])], 'eingestellter Steuermodus, Nummer vorhanden, Regelbesteuerung');
+    $view = invSource('admin/views/subscriptions/invoices.php');
+    T::check(str_contains($view, "\$invData['own_vat_id_hint']") && str_contains(invSource('admin/invoices.php'), 'InvoiceService::lacksOwnVatId('), 'Hinweis auf der Seite und nach dem Erstellen');
 });
 
 T::run('Rechte je Aktion über HTTP: invoices.view nur lesend, invoices.manage, manage_settings (Audit 4.3.6 ACCESS-06)', static function (): void {
@@ -1203,6 +1262,8 @@ T::run('Einbindung (Quelltext)', static function (): void {
         T::info('CoreCatalog: Eintrag subscriptions.invoices noch nicht eingetragen (gemeinsame Datei)');
     }
 });
+
+require __DIR__ . '/einvoice.php';
 
 foreach ($invTempDirs as $dir) {
     invRemoveDir($dir);

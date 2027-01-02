@@ -53,7 +53,7 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 | Punkt | Stand | Weiterführend |
 |---|---|---|
 | Signierte Update-Pakete (OFFEN-27) | Signaturprüfung seit 4.2.9 im Code ([SECURITY.md](SECURITY.md) §8a); noch kein Vertrauensanker hinterlegt, die Pakete sind unsigniert, geprüft wird die SHA-256-Prüfsumme | [SECURITY.md](SECURITY.md) §8a |
-| E-Rechnung (ZUGFeRD/XRechnung) | nicht enthalten | [../admin/subscription/INVOICES.md](../admin/subscription/INVOICES.md) |
+| Empfang von E-Rechnungen, Peppol, UBL | nicht enthalten; Ausstellen als ZUGFeRD und XRechnung seit 4.6.0 | [../admin/subscription/E-INVOICES.md](../admin/subscription/E-INVOICES.md) |
 
 Behobene Befunde früherer Prüfungen stehen im [Changelog](../../Changelog.md). Der aktuelle Stand 4.3.7/v29 wird durch diese Statusseite, das Schema und die Tests verifiziert.
 

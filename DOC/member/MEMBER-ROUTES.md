@@ -71,6 +71,7 @@ POST-Aktionen der Core-Seiten (jeweils mit CSRF-Token und anschließender Weiter
 | `/member/<seite>` | `profile`, `security`, `notifications`, `messages`, `media`, `favorites`, `privacy`, `subscription`, `invoices` (Theme-Datei vor Core-Datei); `messages` und `media` leiten bei `onboarding.require_profile_completion` und leeren Pflichtfeldern auf das Profil |
 | `/member/subscription/invoices` | Rechnungsliste des eigenen Kontos (Route aus `InvoiceHooks`, seit 4.1.0); ohne aktives Modul `subscription_member_area` Weiterleitung auf die Startseite des Mitgliederbereichs |
 | `/member/invoices/<id>` | PDF-Download einer eigenen Rechnung (`InvoiceHooks`): Eigentums- und SHA-256-Prüfung, sonst 404 |
+| `/member/invoices/<id>/xml` | seit 4.6.0: XML einer eigenen E-Rechnung mit denselben Prüfungen; 404, wenn die Rechnung kein XML hat |
 | `/member/plugin/<slug>[/<aktion>[/<id>]]` | Plugin-Bereich aus der `PluginDashboardRegistry` (Community: `/member/plugin/community`) |
 | nicht angemeldet | Weiterleitung auf die Loginseite (`/cms-login?redirect=…`, Pfad je nach CMS-Loginseite) |
 | `/cms-verify-email?uid=…&token=…` | öffentlich (`PublicRouter`): Bestätigungslink einer neuen Registrierung. `GET` prüft den Link nur und zeigt eine Seite mit der Schaltfläche **E-Mail-Adresse bestätigen**; erst deren `POST` (Felder `uid`, `token`) bestätigt die Adresse, danach Weiterleitung auf die Loginseite |

@@ -9,6 +9,7 @@ Orders come from the public checkout `CMS/orders.php`, which the web server serv
 
 - Status filter: `pending`, `paid`, `cancelled`, `refunded`, `failed` (aliases `confirmed`/`completed` → `paid`).
 - Actions: `assign_subscription` (user, plan, cycle `monthly|yearly|lifetime`), `update_status`, `delete`. Since 4.3.3 a manual change to `paid` records `paid_at` once.
+- Since 4.6.0, with e-invoicing switched on, the checkout asks "I am ordering as" (business or private individual). Businesses must enter their company; VAT ID, invoice reference and, if offered, XRechnung are optional. The values are stored in `contact_data` and do not change price or tax. Switched off (default), the checkout is unchanged.
 - CSV export: `?export=orders` or `?export=usage` (respects the status filter).
 - Since 4.3.6 the order list is paged on the server (`?page=`, `?per_page=50|100|200`); before, only the newest 200 orders were shown. Since 4.4.6 the assignments are paged too (`?assignments_page=`), the assignment dialog can search all accounts and the CSV export has no row limit.
 
@@ -27,6 +28,25 @@ Bestellungen entstehen im öffentlichen Checkout `CMS/orders.php` (Aufruf `/orde
 7. begrenzt Bestellungen auf fünf je IP-Adresse und Stunde (`login_attempts`, Aktion `checkout_order`),
 8. fügt die Bestellung mit Status `pending` zunächst unter einer eindeutigen vorläufigen `order_number` ein und ersetzt sie anschließend anhand der echten Zeilen-ID durch die endgültige Nummer,
 9. reiht eine Bestätigung an die eingegebene E-Mail-Adresse und eine Kopie an `ADMIN_EMAIL` in die Mail-Warteschlange ein (`cms_mail()`).
+
+### Angaben für die E-Rechnung (seit 4.6.0)
+
+Ist die E-Rechnung unter *Abos → Rechnungen* eingeschaltet, fragt der Checkout „Ich bestelle als“ mit „Unternehmen“ und „Privatperson“. Ausgeschaltet (Vorgabe) oder ohne das Datenbank-Update bleiben Formular und gespeicherte Bestellung wie in 4.5.4.
+
+| Feld | Regel | `contact_data` |
+|---|---|---|
+| Ich bestelle als | Pflicht, nichts ist vorgewählt | `customer_type`: `business` oder `private` |
+| Firma | Pflicht bei Unternehmen | `company`, dazu die Spalte `company` |
+| USt-IdNr. | freiwillig; Leerzeichen, Punkte und Striche entfallen, Muster je Land (EU, Nordirland, Schweiz). Ob es die Nummer gibt, wird nicht abgefragt | `vat_id` |
+| Referenz für Ihre Rechnung | freiwillig, höchstens 100 Zeichen; Behörden tragen die Leitweg-ID ein | `buyer_reference` |
+| Ich brauche die Rechnung als XRechnung | nur wenn XRechnung auf Wunsch erlaubt ist, nur mit Adresse in Deutschland; die Referenz ist dann Pflicht | `einvoice_format`: `xrechnung` oder leer |
+
+- Bei Privatpersonen werden Firma, USt-IdNr., Referenz und Format nicht gespeichert, auch wenn sie mitgeschickt werden.
+- Preis und Steuer der Bestellung hängen nicht von diesen Angaben ab. Zur USt-IdNr. und dem Steuermodus der Rechnung siehe [INVOICES.md](INVOICES.md).
+- Kleinunternehmer mit der Einstellung „Für Geschäftskunden in Deutschland“ stellen einfache PDF aus; der Checkout bietet XRechnung dann nicht an.
+- Fehler stehen am Feld und sind mit ihm verbunden (`aria-describedby`), die Eingaben bleiben stehen. Ohne JavaScript sind alle Felder sichtbar; geprüft wird immer auf dem Server.
+- Die neuen Texte stehen in den Sprachdateien (`checkout.einvoice.*`) und folgen der Sprache der Website.
+- Verlängerungen übernehmen `contact_data`. Bestellungen ohne `customer_type`, auch solche von Plugins, zählen mit Firma als Unternehmen, sonst als Privatperson (`EInvoiceCustomer::forOrder()`, `type_source` ist dann `derived`).
 
 ### Bestellbestätigung
 

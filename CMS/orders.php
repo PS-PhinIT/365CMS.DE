@@ -134,6 +134,7 @@ use CMS\Database;
 use CMS\Logger;
 use CMS\Security;
 use CMS\Services\CoreModuleService;
+use CMS\Services\Payments\EInvoice\EInvoiceCustomer;
 use CMS\SubscriptionManager;
 use CMS\ThemeManager;
 
@@ -300,6 +301,26 @@ function cms_checkout_post_string(string $key, int $maxLength = 190): string
     return mb_substr($value, 0, $maxLength);
 }
 
+/**
+ * 4.6.0: Meldung zu einem Feld samt der Attribute, die das Feld mit ihr verbinden. Ohne Fehler leer bzw. nur der Verweis auf die Hilfe.
+ *
+ * @param array<string, string> $errors Feld → Meldung
+ */
+function cms_checkout_field_error(array $errors, string $field): string
+{
+    return isset($errors[$field])
+        ? '<p class="checkout-field-error" id="checkout-error-' . $field . '">' . htmlspecialchars($errors[$field]) . '</p>'
+        : '';
+}
+
+/** @param array<string, string> $errors Feld → Meldung */
+function cms_checkout_field_attributes(array $errors, string $field, string $helpId = ''): string
+{
+    $described = trim((isset($errors[$field]) ? 'checkout-error-' . $field : '') . ' ' . $helpId);
+
+    return (isset($errors[$field]) ? ' aria-invalid="true"' : '') . ($described !== '' ? ' aria-describedby="' . $described . '"' : '');
+}
+
 /** @return list<string> */
 function cms_checkout_available_payment_methods(string $setting): array
 {
@@ -443,7 +464,11 @@ if ($paymentMethods === []) {
 $defaultPaymentMethod = $paymentMethods[0] ?? 'invoice';
 $taxRate = max(0.0, min(100.0, (float) ($checkoutSettings['tax_rate'] ?? '19')));
 // 4.4.6: Als Kleinunternehmer (§ 19 UStG, Rechnungseinstellungen) keine Mehrwertsteuer ausweisen oder aufschlagen; die Rechnung tut es auch nicht.
-$smallBusiness = \CMS\Services\Payments\InvoiceService::getInstance()->settings()['tax_mode'] === \CMS\Services\Payments\InvoiceService::TAX_SMALL_BUSINESS;
+$invoiceSettings = \CMS\Services\Payments\InvoiceService::getInstance()->settings();
+$smallBusiness = $invoiceSettings['tax_mode'] === \CMS\Services\Payments\InvoiceService::TAX_SMALL_BUSINESS;
+// 4.6.0: „Ich bestelle als“ nur bei eingeschalteter E-Rechnung; sonst bleiben Formular, Prüfung und Bestellung wie in 4.5.4.
+$einvoiceOn = $invoiceSettings['einvoice_mode'] !== \CMS\Services\Payments\InvoiceService::EINVOICE_OFF;
+$xrechnungOffered = $einvoiceOn && EInvoiceCustomer::offersXrechnung($invoiceSettings);
 if ($smallBusiness) {
     $taxRate = 0.0;
 }
@@ -485,6 +510,8 @@ if (!isset($countryOptions[$selectedCountry])) {
 
 // Handle Form Submission
 $error = '';
+/** @var array<string, string> $fieldErrors Feld → Meldung, nur bei eingeschalteter E-Rechnung */
+$fieldErrors = [];
 $success = false;
 $orderId = 0;
 $confirmationSent = false;
@@ -511,7 +538,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ];
 
         $missingFields = array_filter(['last_name', 'email', 'address', 'zip', 'city'], static fn (string $field): bool => $contactData[$field] === '');
-        if ($missingFields !== []) {
+        if ($einvoiceOn) {
+            $checked = EInvoiceCustomer::fromInput([
+                'customer_type' => cms_checkout_post_string('customer_type', 20),
+                'company' => $contactData['company'],
+                'vat_id' => cms_checkout_post_string('vat_id', 60),
+                // Länger als erlaubt lesen, damit eine zu lange Referenz gemeldet statt still gekürzt wird.
+                'buyer_reference' => cms_checkout_post_string('buyer_reference', 500),
+                'xrechnung' => cms_checkout_post_string('xrechnung', 5),
+            ], $selectedCountry, $xrechnungOffered);
+            $contactData = array_merge($contactData, $checked['contact']);
+            foreach ($checked['errors'] as $field => [$message, $values]) {
+                $fieldErrors[$field] = \CMS\Services\TranslationService::getInstance()->translate($message, 'default', $values);
+            }
+            foreach ($missingFields as $field) {
+                $fieldErrors[$field] = __('checkout.einvoice.error.required');
+            }
+            if ($contactData['email'] !== '' && !filter_var($contactData['email'], FILTER_VALIDATE_EMAIL)) {
+                $fieldErrors['email'] = __('checkout.einvoice.error.email');
+            }
+        }
+        if ($fieldErrors !== []) {
+            $error = __('checkout.einvoice.error.summary');
+        } elseif ($missingFields !== []) {
             $error = 'Bitte füllen Sie alle Pflichtfelder aus (*).';
         } elseif (!filter_var($contactData['email'], FILTER_VALIDATE_EMAIL)) {
             $error = 'Bitte geben Sie eine gültige E-Mail-Adresse ein.';
@@ -664,7 +713,7 @@ ob_start();
         </div>
     <?php endif; ?>
 
-    <div class="checkout-grid" style="display: grid; grid-template-columns: 1fr 350px; gap: 40px;">
+    <div class="checkout-grid"<?php echo $einvoiceOn ? '' : ' style="display: grid; grid-template-columns: 1fr 350px; gap: 40px;"'; ?>>
         
         <!-- Left: Form -->
         <div class="checkout-form-section">
@@ -680,6 +729,21 @@ ob_start();
                 <form method="post" action="">
                     <input type="hidden" name="csrf_token" value="<?php echo Security::instance()->generateToken('checkout_process'); ?>">
                     
+<?php if ($einvoiceOn): $selectedCustomerType = cms_checkout_post_string('customer_type', 20); ?>
+                    <fieldset class="checkout-fieldset" role="radiogroup" aria-required="true"<?php echo cms_checkout_field_attributes($fieldErrors, 'customer_type'); ?>>
+                        <legend><?php echo htmlspecialchars(__('checkout.einvoice.type')); ?> *</legend>
+                        <div class="checkout-choices">
+                            <?php foreach (EInvoiceCustomer::TYPES as $customerType): ?>
+                            <label class="checkout-choice">
+                                <input type="radio" name="customer_type" value="<?php echo $customerType; ?>" required data-checkout-type<?php echo $selectedCustomerType === $customerType ? ' checked' : ''; ?>>
+                                <span><?php echo htmlspecialchars(__('checkout.einvoice.type.' . $customerType)); ?></span>
+                            </label>
+                            <?php endforeach; ?>
+                        </div>
+                        <?php echo cms_checkout_field_error($fieldErrors, 'customer_type'); ?>
+
+                    </fieldset>
+<?php endif; ?>
                     <div class="form-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 15px;">
                         <div class="form-group">
                             <label for="checkout-first-name" style="display: block; margin-bottom: 5px; font-weight: 500;">Vorname</label>
@@ -687,29 +751,67 @@ ob_start();
                         </div>
                         <div class="form-group">
                             <label for="checkout-last-name" style="display: block; margin-bottom: 5px; font-weight: 500;">Nachname *</label>
-                            <input id="checkout-last-name" autocomplete="family-name" type="text" name="last_name" class="form-control" required value="<?php echo htmlspecialchars(isset($_POST['last_name']) ? cms_checkout_post_string('last_name') : (string) ($user->last_name ?? '')); ?>" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
-                        </div>
+                            <input id="checkout-last-name" autocomplete="family-name" type="text" name="last_name" class="form-control" required<?php echo cms_checkout_field_attributes($fieldErrors, 'last_name'); ?> value="<?php echo htmlspecialchars(isset($_POST['last_name']) ? cms_checkout_post_string('last_name') : (string) ($user->last_name ?? '')); ?>" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                        <?php echo cms_checkout_field_error($fieldErrors, 'last_name'); ?></div>
                     </div>
 
+<?php if ($einvoiceOn): ?>
+                    <fieldset class="checkout-fieldset checkout-business" data-checkout-business>
+                        <legend><?php echo htmlspecialchars(__('checkout.einvoice.business')); ?></legend>
+                        <p class="checkout-help" data-checkout-business-note><?php echo htmlspecialchars(__('checkout.einvoice.business_note')); ?></p>
+                        <div class="checkout-field">
+                            <label for="checkout-company"><?php echo htmlspecialchars(__('checkout.einvoice.company')); ?> *</label>
+                            <input id="checkout-company" autocomplete="organization" type="text" name="company" class="form-control" data-checkout-company value="<?php echo htmlspecialchars(cms_checkout_post_string('company', 150)); ?>"<?php echo cms_checkout_field_attributes($fieldErrors, 'company'); ?>>
+                            <?php echo cms_checkout_field_error($fieldErrors, 'company'); ?>
+
+                        </div>
+                        <div class="checkout-field">
+                            <label for="checkout-vat-id"><?php echo htmlspecialchars(__('checkout.einvoice.vat_id')); ?></label>
+                            <input id="checkout-vat-id" type="text" name="vat_id" class="form-control" autocomplete="off" autocapitalize="characters" spellcheck="false" value="<?php echo htmlspecialchars(cms_checkout_post_string('vat_id', 60)); ?>"<?php echo cms_checkout_field_attributes($fieldErrors, 'vat_id', 'checkout-help-vat-id'); ?>>
+                            <p class="checkout-help" id="checkout-help-vat-id"><?php echo htmlspecialchars(__('checkout.einvoice.vat_id_help')); ?></p>
+                            <?php echo cms_checkout_field_error($fieldErrors, 'vat_id'); ?>
+
+                        </div>
+                        <div class="checkout-field">
+                            <label for="checkout-buyer-reference"><?php echo htmlspecialchars(__('checkout.einvoice.reference')); ?></label>
+                            <input id="checkout-buyer-reference" type="text" name="buyer_reference" class="form-control" autocomplete="off" spellcheck="false" data-checkout-reference value="<?php echo htmlspecialchars(cms_checkout_post_string('buyer_reference', 500)); ?>"<?php echo cms_checkout_field_attributes($fieldErrors, 'buyer_reference', 'checkout-help-buyer-reference'); ?>>
+                            <p class="checkout-help" id="checkout-help-buyer-reference"><?php echo htmlspecialchars(__('checkout.einvoice.reference_help')); ?></p>
+                            <?php echo cms_checkout_field_error($fieldErrors, 'buyer_reference'); ?>
+
+                        </div>
+                        <?php if ($xrechnungOffered): ?>
+                        <div class="checkout-field" data-checkout-xrechnung>
+                            <label class="checkout-choice">
+                                <input type="checkbox" name="xrechnung" value="1"<?php echo cms_checkout_post_string('xrechnung', 5) !== '' ? ' checked' : ''; ?><?php echo cms_checkout_field_attributes($fieldErrors, 'xrechnung', 'checkout-help-xrechnung'); ?>>
+                                <span><?php echo htmlspecialchars(__('checkout.einvoice.xrechnung')); ?></span>
+                            </label>
+                            <p class="checkout-help" id="checkout-help-xrechnung"><?php echo htmlspecialchars(__('checkout.einvoice.xrechnung_help')); ?></p>
+                            <?php echo cms_checkout_field_error($fieldErrors, 'xrechnung'); ?>
+
+                        </div>
+                        <?php else: echo cms_checkout_field_error($fieldErrors, 'xrechnung'); endif; ?>
+                    </fieldset>
+<?php else: ?>
                     <div class="form-group" style="margin-bottom: 15px;">
                         <label for="checkout-company" style="display: block; margin-bottom: 5px; font-weight: 500;">Firma</label>
                         <input id="checkout-company" autocomplete="organization" type="text" name="company" class="form-control" value="<?php echo htmlspecialchars(isset($_POST['company']) ? cms_checkout_post_string('company') : (string) ''); ?>" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
                     </div>
+<?php endif; ?>
 
                     <div class="form-group" style="margin-bottom: 15px;">
                         <label for="checkout-address" style="display: block; margin-bottom: 5px; font-weight: 500;">Adresse *</label>
-                        <input id="checkout-address" autocomplete="street-address" type="text" name="address" class="form-control" required value="<?php echo htmlspecialchars(isset($_POST['address']) ? cms_checkout_post_string('address') : (string) ''); ?>" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
-                    </div>
+                        <input id="checkout-address" autocomplete="street-address" type="text" name="address" class="form-control" required<?php echo cms_checkout_field_attributes($fieldErrors, 'address'); ?> value="<?php echo htmlspecialchars(isset($_POST['address']) ? cms_checkout_post_string('address') : (string) ''); ?>" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                    <?php echo cms_checkout_field_error($fieldErrors, 'address'); ?></div>
 
                     <div class="form-row" style="display: grid; grid-template-columns: 1fr 2fr; gap: 20px; margin-bottom: 15px;">
                         <div class="form-group">
                             <label for="checkout-zip" style="display: block; margin-bottom: 5px; font-weight: 500;">PLZ *</label>
-                            <input id="checkout-zip" autocomplete="postal-code" type="text" name="zip" class="form-control" required value="<?php echo htmlspecialchars(isset($_POST['zip']) ? cms_checkout_post_string('zip') : (string) ''); ?>" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
-                        </div>
+                            <input id="checkout-zip" autocomplete="postal-code" type="text" name="zip" class="form-control" required<?php echo cms_checkout_field_attributes($fieldErrors, 'zip'); ?> value="<?php echo htmlspecialchars(isset($_POST['zip']) ? cms_checkout_post_string('zip') : (string) ''); ?>" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                        <?php echo cms_checkout_field_error($fieldErrors, 'zip'); ?></div>
                         <div class="form-group">
                             <label for="checkout-city" style="display: block; margin-bottom: 5px; font-weight: 500;">Stadt *</label>
-                            <input id="checkout-city" autocomplete="address-level2" type="text" name="city" class="form-control" required value="<?php echo htmlspecialchars(isset($_POST['city']) ? cms_checkout_post_string('city') : (string) ''); ?>" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
-                        </div>
+                            <input id="checkout-city" autocomplete="address-level2" type="text" name="city" class="form-control" required<?php echo cms_checkout_field_attributes($fieldErrors, 'city'); ?> value="<?php echo htmlspecialchars(isset($_POST['city']) ? cms_checkout_post_string('city') : (string) ''); ?>" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                        <?php echo cms_checkout_field_error($fieldErrors, 'city'); ?></div>
                     </div>
 
                     <div class="form-group" style="margin-bottom: 15px;">
@@ -723,8 +825,8 @@ ob_start();
 
                     <div class="form-group" style="margin-bottom: 15px;">
                         <label for="checkout-email" style="display: block; margin-bottom: 5px; font-weight: 500;">E-Mail Adresse *</label>
-                        <input id="checkout-email" autocomplete="email" type="email" name="email" class="form-control" required value="<?php echo htmlspecialchars(isset($_POST['email']) ? cms_checkout_post_string('email') : (string) ($user->email ?? '')); ?>" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
-                    </div>
+                        <input id="checkout-email" autocomplete="email" type="email" name="email" class="form-control" required<?php echo cms_checkout_field_attributes($fieldErrors, 'email'); ?> value="<?php echo htmlspecialchars(isset($_POST['email']) ? cms_checkout_post_string('email') : (string) ($user->email ?? '')); ?>" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                    <?php echo cms_checkout_field_error($fieldErrors, 'email'); ?></div>
 
                     <div class="form-group" style="margin-bottom: 15px;">
                         <label for="checkout-payment-method" style="display: block; margin-bottom: 5px; font-weight: 500;">Zahlungsmethode</label>
@@ -827,6 +929,59 @@ $content = ob_get_clean();
 \CMS\Hooks::addAction('body_end', static function (): void {
     echo '<script ' . Security::instance()->nonceAttr() . '>document.querySelectorAll("[data-cms-print]").forEach(function(b){b.addEventListener("click",function(){window.print();});});</script>' . "\n";
 }, 50);
+
+if ($einvoiceOn && !$success) {
+    // 4.6.0: Regeln der Kasse mit Kundentyp. Ohne JavaScript bleiben alle Felder sichtbar, geprüft wird immer auf dem Server.
+    \CMS\Hooks::addAction('head', static function (): void {
+        echo '<style ' . Security::instance()->nonceAttr() . '>'
+            // Umbruch nach der Breite des Inhaltsbereichs, den das Theme vorgibt, nicht nach der des Fensters.
+            . '.checkout-grid{display:flex;flex-wrap:wrap;gap:24px 40px}.checkout-form-section{flex:999 1 420px;min-width:0}.checkout-summary-section{flex:1 1 300px;min-width:0}'
+            . '.checkout-grid input,.checkout-grid select{box-sizing:border-box;max-width:100%}'
+            . '.checkout-fieldset{min-width:0;margin:0 0 20px;padding:0;border:0}.checkout-fieldset[hidden],.checkout-field[hidden]{display:none}'
+            . '.checkout-fieldset legend{padding:0;margin-bottom:5px;font-weight:600}'
+            . '.checkout-business{padding:15px;border:1px solid #cbd5e1;border-radius:6px}.checkout-business legend{padding:0 6px;margin:0}'
+            . '.checkout-choices{display:flex;flex-wrap:wrap;gap:4px 24px}.checkout-choice{display:flex;gap:10px;align-items:center;min-height:32px}.checkout-choice input{flex:none;width:18px;height:18px;margin:0}'
+            . '.checkout-field{margin-bottom:15px}.checkout-field:last-child{margin-bottom:0}.checkout-field>label:not(.checkout-choice){display:block;margin-bottom:5px;font-weight:500}'
+            . '.checkout-field .form-control{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:6px}'
+            . '.checkout-fieldset .checkout-help{margin:5px 0 0;font-size:.875rem;color:#475569}.checkout-grid .checkout-field-error{margin:5px 0 0;font-size:.875rem;font-weight:600;color:#991b1b}'
+            . '.checkout-grid .form-control[aria-invalid="true"]{border-color:#991b1b}'
+            . '</style>' . "\n";
+    }, 30);
+    \CMS\Hooks::addAction('body_end', static function (): void {
+        echo '<script ' . Security::instance()->nonceAttr() . '>' . <<<'JS'
+(function () {
+    var business = document.querySelector("[data-checkout-business]");
+    if (!business) { return; }
+    var form = business.form;
+    var company = form.querySelector("[data-checkout-company]");
+    var reference = form.querySelector("[data-checkout-reference]");
+    var wish = form.querySelector("[data-checkout-xrechnung]");
+    var wishBox = wish ? wish.querySelector("input") : null;
+    var country = form.elements.country;
+    form.querySelector("[data-checkout-business-note]").hidden = true;
+    // Ausgeblendete Felder sind gesperrt: Der Browser schickt sie nicht mit, die Eingaben bleiben beim Umschalten stehen.
+    function update() {
+        var type = form.querySelector("[data-checkout-type]:checked");
+        var active = !!type && type.value === "business";
+        business.hidden = !active;
+        business.disabled = !active;
+        company.required = active;
+        if (wish) {
+            wish.hidden = country.value !== "DE";
+            wishBox.disabled = wish.hidden;
+        }
+        reference.required = active && !!wishBox && wishBox.checked && !wishBox.disabled;
+    }
+    form.addEventListener("change", update);
+    window.addEventListener("pageshow", update);
+    update();
+    var invalid = form.querySelector(".form-control[aria-invalid=true], [role=radiogroup][aria-invalid=true] input");
+    if (invalid) { invalid.focus(); }
+})();
+JS
+            . '</script>' . "\n";
+    }, 50);
+}
 
 // Render with Theme
 ThemeManager::instance()->render('page', [

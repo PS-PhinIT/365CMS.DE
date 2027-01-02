@@ -161,6 +161,7 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | Managed API and integrations | [admin/system-settings/API-INTEGRATIONS.md](admin/system-settings/API-INTEGRATIONS.md) |
 | Online payments Stripe / Mollie | [admin/subscription/PAYMENTS.md](admin/subscription/PAYMENTS.md) |
 | Invoices and credit notes | [admin/subscription/INVOICES.md](admin/subscription/INVOICES.md) |
+| E-invoices (ZUGFeRD, XRechnung) / E-Rechnung: Einrichtung, Fristen, Grenzen | [admin/subscription/E-INVOICES.md](admin/subscription/E-INVOICES.md) |
 | Roles and capabilities (RBAC) | [admin/users-groups/RBAC.md](admin/users-groups/RBAC.md) |
 | Community (forum): structure, permissions, moderation, privacy / Community (Forum): Struktur, Rechte, Moderation, Datenschutz | [admin/community/README.md](admin/community/README.md) |
 | Performance | [admin/performance/PERFORMANCE.md](admin/performance/PERFORMANCE.md) |

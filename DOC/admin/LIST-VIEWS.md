@@ -27,7 +27,7 @@ Ansicht, Filter und Sortierung bleiben beim Blättern und nach Aktionen mit der 
 | Benutzer | Rolle, Status | registriert, Name, E-Mail, Rolle, Status | E-Mail, Rolle, Gruppen, Support-Kontext, Status, Registriert |
 | Kommentare | Status, Autor, Links, Inhalt | Datum | Beitrag, Status, Datum |
 | Bestellungen | Status | angelegt, Betrag, Status | Kunde, Betrag, Status, Zahlung, Datum |
-| Rechnungen | keine | Datum, Nummer, Bruttobetrag | Datum, Empfänger, Brutto, Status |
+| Rechnungen | Format (seit 4.6.0, sobald es E-Rechnungen gibt) | Datum, Nummer, Bruttobetrag | Datum, Empfänger, Brutto, Status, Format (wie der Filter) |
 
 Auswahl, Titel und Aktionen sind immer sichtbar. Die Spalte *Autor* erscheint bei Beiträgen und Seiten ohne eigene Auswahl nur, wenn die Seite
 Inhalte mehrerer Autoren zeigt.

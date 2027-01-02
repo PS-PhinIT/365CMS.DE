@@ -1,0 +1,20 @@
+<div class="checkout-container cms-s-cfd3231e204c">
+    
+            <div class="checkout-success cms-s-77ed3f55a206">
+            <div class="cms-s-72f72a11a8f4">✓</div>
+            <h1>Vielen Dank für Ihre Bestellung!</h1>
+            <p class="lead">Ihre Bestellnummer lautet: <strong>BST000000-0000</strong></p>
+                        <p>Wir haben Ihnen eine Bestätigung an <strong>kasse@example.test</strong> gesendet.</p>
+                        
+            <div class="order-actions cms-s-26b620b0ffbe">
+                <button type="button" class="btn btn-secondary" data-cms-print><span aria-hidden="true">🖨️</span> Drucken / PDF</button>
+            </div>
+            
+            <div class="cms-s-8914d26e8fd8">
+                <a href="/" class="btn btn-primary">Zurück zur Startseite</a>
+            </div>
+        </div>
+    </div>
+
+                </div>
+                            

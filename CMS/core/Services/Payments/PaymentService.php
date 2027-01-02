@@ -525,6 +525,7 @@ final class PaymentService
         $this->pendingUnexpectedRenewal = null;
         $this->pendingOpenCases = [];
         $this->processing = true;
+        InvoiceAlerts::hold();
         try {
             $outcome = $this->process($provider, $event);
             // 4.4.6: Endstatus in derselben Transaktion, sonst verbuchte eine Übernahme nach einem Abbruch zwischen Commit
@@ -538,6 +539,7 @@ final class PaymentService
                 self::assertTransactionAlive($pdo);
                 $pdo->commit();
             }
+            InvoiceService::afterTransaction(true);
         } catch (\Throwable $e) {
             // FUN-410-37: Nach einem Rollback wird kein Anbieter-Abo angelegt (die Wiederholung legt es dann an).
             $this->pendingRecurring = null;
@@ -547,6 +549,9 @@ final class PaymentService
             if ($ownTransaction && $pdo->inTransaction()) {
                 $pdo->rollBack();
             }
+            // 4.6.0: Mit der Zahlung ist auch die Rechnung zurückgerollt; ihre Dateien und Alarme entfallen.
+            InvoiceService::afterTransaction(false);
+            InvoiceAlerts::discard();
             Logger::instance()->withChannel('payments')->error('Zahlungsereignis fehlgeschlagen.', ['provider' => $provider, 'event' => $eventId, 'exception' => $e::class]);
             // SEC-410-04: Interner Fehler (z. B. Datenbank kurz weg) ist kein endgültiges Ergebnis. Den Eintrag wieder
             // entfernen, damit die Wiederholung des Anbieters (Antwort 500) erneut verarbeitet statt als Duplikat
@@ -563,6 +568,7 @@ final class PaymentService
         } finally {
             $this->processing = false;
         }
+        InvoiceAlerts::flush();
         $recurringError = $this->runPendingRecurring();
         $this->reportAfterCancel();
         $this->reportUnexpectedRenewal();
@@ -1211,10 +1217,12 @@ final class PaymentService
             $invoice = InvoiceService::getInstance()->cancelForOrder($orderId, $reason);
             if (empty($invoice['success'])) {
                 Logger::instance()->withChannel('payments')->warning('Stornorechnung nach Erstattung nicht erstellt.', ['order_id' => $orderId, 'error' => (string) ($invoice['error'] ?? '')]);
+                InvoiceAlerts::cancellationFailed($orderId, $invoice);
             }
             $changed = $changed || (!empty($invoice['success']) && empty($invoice['skipped']));
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('payments')->warning('Stornorechnung nach Erstattung fehlgeschlagen.', ['order_id' => $orderId, 'exception' => $e->getMessage()]);
+            InvoiceAlerts::cancellationFailed($orderId);
         }
 
         $userId = (int) ($order['user_id'] ?? 0);

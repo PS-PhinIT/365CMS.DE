@@ -1,2 +1,5 @@
 # Gebündelte, generierte Dateien: Zeilenenden nie umschreiben (Prüfsummen in DOC/assets/commonmark/README.md).
 CMS/assets/commonmark/* -text
+# Muster der E-Rechnung werden Byte für Byte verglichen, das CII-Schema bleibt unverändert.
+TESTS/einvoice/fixtures/** -text
+TESTS/einvoice/schema/** -text

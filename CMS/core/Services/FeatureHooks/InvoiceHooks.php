@@ -1,7 +1,7 @@
 <?php
 /**
  * Rechnungen (4.1.0, Bereich 5b): Rechnung bei Zahlungseingang und Abo-Verlängerung, Mitgliederrouten
- * (`/member/subscription/invoices`, `GET /member/invoices/{id}` mit Eigentumsprüfung), Menüpunkt im
+ * (`/member/subscription/invoices`, `GET /member/invoices/{id}` und `…/{id}/xml` mit Eigentumsprüfung), Menüpunkt im
  * Mitgliederbereich, Sperrvermerk statt Löschung bei DSGVO-Löschungen und Aufbewahrungsregel (nur Anzeige).
  *
  * Vertrag mit Bereich 5a (Zahlungen):
@@ -10,6 +10,8 @@
  *   nach einer Verlängerung (eigene bezahlte Zeile in `orders`).
  * Zahlungen im Testmodus (`$event['test_mode']` bzw. `$testMode`) erzeugen keine automatische Rechnung (Audit 4.2.0,
  * TMP-AP08-2): Testkäufe verbrauchten sonst Nummern im fortlaufenden Rechnungskreis, die nur per Storno zu bereinigen sind.
+ *
+ * Scheitert die Automatik bei eingeschalteter E-Rechnung, meldet sie einen Alarm (4.6.0, `InvoiceAlerts`).
  *
  * @package CMSv2\Core\Services
  */
@@ -22,6 +24,7 @@ use CMS\Auth;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\DataRetentionService;
+use CMS\Services\Payments\InvoiceAlerts;
 use CMS\Services\Payments\InvoiceService;
 use CMS\Services\Payments\UnpaidOrders;
 use CMS\Services\Retention\RetentionRule;
@@ -36,6 +39,7 @@ final class InvoiceHooks
     public const UNPAID_ORDERS_RULE = 'orders.unpaid';
     public const MEMBER_LIST_ROUTE = '/member/subscription/invoices';
     public const MEMBER_DOWNLOAD_ROUTE = '/member/invoices/:id';
+    public const MEMBER_XML_ROUTE = '/member/invoices/:id/xml';
 
     public static function register(): void
     {
@@ -52,6 +56,17 @@ final class InvoiceHooks
             $router->addRoute('GET', self::MEMBER_DOWNLOAD_ROUTE, static function (string $id = '') use ($router): void {
                 self::serveMemberDownload($router, $id);
             });
+            $router->addRoute('GET', self::MEMBER_XML_ROUTE, static function (string $id = '') use ($router): void {
+                self::serveMemberDownload($router, $id, true);
+            });
+        }, 20);
+
+        // Entwarnung: Die Rechnung ist da, oder die Zahlung ist erstattet und braucht keine mehr.
+        Hooks::addAction('cms_invoice_created', static function (mixed $invoiceId = 0, mixed $type = '', mixed $orderId = 0): void {
+            InvoiceAlerts::resolve($type === InvoiceService::TYPE_CANCELLATION ? InvoiceAlerts::CANCELLATION_FAILED : InvoiceAlerts::INVOICE_FAILED, (int) $orderId, 'Der Beleg ist erstellt.');
+        }, 20);
+        Hooks::addAction('cms_payment_refunded', static function (mixed $orderId = 0): void {
+            InvoiceAlerts::resolve(InvoiceAlerts::INVOICE_FAILED, (int) $orderId, 'Die Zahlung ist erstattet.');
         }, 20);
 
         Hooks::addFilter('member_menu_items', [self::class, 'addMemberMenuItem'], 20);
@@ -111,10 +126,7 @@ final class InvoiceHooks
                 self::skipTestPayment((int) $orderId);
                 return;
             }
-            $result = $service->createForOrder((int) $orderId, ['source' => 'payment']);
-            if (empty($result['success'])) {
-                Logger::instance()->withChannel('invoices')->warning('Automatische Rechnung nicht erstellt.', ['order' => (int) $orderId, 'error' => (string) ($result['error'] ?? '')]);
-            }
+            self::createAutomatically($service, (int) $orderId, ['source' => 'payment'], 'Automatische Rechnung nicht erstellt.');
         });
     }
 
@@ -133,11 +145,26 @@ final class InvoiceHooks
             if ((int) $periodEnd > 0) {
                 $options['period_end'] = (int) $periodEnd;
             }
-            $result = $service->createForOrder((int) $renewalOrderId, $options);
-            if (empty($result['success'])) {
-                Logger::instance()->withChannel('invoices')->warning('Rechnung zur Verlängerung nicht erstellt.', ['order' => (int) $renewalOrderId, 'error' => (string) ($result['error'] ?? '')]);
-            }
+            self::createAutomatically($service, (int) $renewalOrderId, $options, 'Rechnung zur Verlängerung nicht erstellt.');
         });
+    }
+
+    /** @param array<string, mixed> $options */
+    private static function createAutomatically(InvoiceService $service, int $orderId, array $options, string $failure): void
+    {
+        $result = [];
+        try {
+            $result = $service->createForOrder($orderId, $options);
+            if (!empty($result['success'])) {
+                return;
+            }
+            Logger::instance()->withChannel('invoices')->warning($failure, ['order' => $orderId, 'error' => (string) ($result['error'] ?? '')]);
+        } finally {
+            // Ausgeschaltet bleibt es beim Eintrag im Protokoll wie in 4.5.4.
+            if (empty($result['success']) && $service->settings()['einvoice_mode'] !== InvoiceService::EINVOICE_OFF) {
+                InvoiceAlerts::invoiceFailed($orderId, $result);
+            }
+        }
     }
 
     private static function skipTestPayment(int $orderId): void
@@ -179,7 +206,7 @@ final class InvoiceHooks
             RetentionRule::text('retention.rule.' . self::RETENTION_RULE, 'Rechnungen'),
             RetentionRule::text(
                 'retention.rule.' . self::RETENTION_RULE . '_desc',
-                'Aufbewahrung 10 Jahre ab Ende des Ausstellungsjahres (§ 147 AO, § 14b UStG). Keine automatische Löschung; DSGVO-Löschungen setzen einen Sperrvermerk.'
+                'Aufbewahrung 8 Jahre ab Ende des Ausstellungsjahres (§ 147 AO, § 14b UStG). Keine automatische Löschung; DSGVO-Löschungen setzen einen Sperrvermerk.'
             ),
             static fn (): int => 0,
             static fn (): int => 0,
@@ -201,9 +228,10 @@ final class InvoiceHooks
     }
 
     /**
-     * Rechnungs-PDF ausliefern (Mitgliederbereich). Fremde oder unbekannte Rechnungen → 404, ohne die Existenz zu verraten.
+     * Rechnungs-PDF oder XML der E-Rechnung ausliefern (Mitgliederbereich). Fremde oder unbekannte Rechnungen und Rechnungen ohne XML
+     * → 404, ohne die Existenz zu verraten.
      */
-    public static function serveMemberDownload(object $router, string $id): void
+    public static function serveMemberDownload(object $router, string $id, bool $xml = false): void
     {
         $auth = Auth::instance();
         if (!$auth->isLoggedIn()) {
@@ -215,21 +243,37 @@ final class InvoiceHooks
         }
         $userId = (int) ($auth->getCurrentUser()->id ?? 0);
         $canViewAll = $auth->isAdmin() && $auth->hasCapability('invoices.view');
-        $file = ctype_digit($id) ? InvoiceService::getInstance()->downloadFor((int) $id, $userId, $canViewAll) : null;
+        $service = InvoiceService::getInstance();
+        $file = match (true) {
+            !ctype_digit($id) => null,
+            $xml => $service->xmlDownloadFor((int) $id, $userId, $canViewAll),
+            default => $service->downloadFor((int) $id, $userId, $canViewAll),
+        };
         if ($file === null) {
             $router->render404();
 
             return;
         }
-        self::sendPdf($file['path'], $file['filename']);
+        $xml ? self::sendXml($file['path'], $file['filename']) : self::sendPdf($file['path'], $file['filename']);
     }
 
     public static function sendPdf(string $path, string $filename): never
     {
+        self::send($path, $filename, 'application/pdf');
+    }
+
+    /** XML der E-Rechnung immer als Anhang, nie zur Anzeige im Browser (4.6.0). */
+    public static function sendXml(string $path, string $filename): never
+    {
+        self::send($path, $filename, 'application/xml');
+    }
+
+    private static function send(string $path, string $filename, string $type): never
+    {
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
-        header('Content-Type: application/pdf');
+        header('Content-Type: ' . $type);
         header('Content-Disposition: attachment; filename="' . str_replace(['"', '\\', "\r", "\n"], '', $filename) . '"');
         header('Content-Length: ' . (string) filesize($path));
         header('X-Content-Type-Options: nosniff');
