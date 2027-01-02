@@ -52,7 +52,7 @@ Erlaubte Hosts: `365cms.de`, `www.365cms.de`, `365network.de`, `www.365network.d
   "type": "core",
   "version": "4.5.4",
   "min_php": "8.4.1",
-  "released": "2027-01-01",
+  "released": "2027-01-02",
   "schema_version": "v35",
   "download_url": "https://365cms.de/marketplace/core/365cms/365CMS-4.5.4-update.zip",
   "changelog_url": "https://raw.githubusercontent.com/PS-PhinIT/365CMS.DE/main/Changelog.md",
