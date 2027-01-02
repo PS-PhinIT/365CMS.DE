@@ -918,7 +918,7 @@ final class ApprovalRunService
         $key = $subject->key;
         $error = match ($subject->kind) {
             ApprovalSubject::DRAFT => ContentDraftService::getInstance()->publishBlocked($key, $userId),
-            ApprovalSubject::CONTENT => ContentWorkflow::instance()->publishBlocked($subject->type, $key->id, $subject->publishAt),
+            ApprovalSubject::CONTENT => ContentWorkflow::instance()->publishBlocked($subject->type, $key->id, $subject->type === ContentWorkflow::TYPE_PAGE ? null : $subject->publishAt),
             default => TranslationEditorService::getInstance()->publishBlocked($key->type, $key->id, $key->locale, $userId),
         };
 

@@ -14,6 +14,8 @@ namespace CMS\Services\Content\Translation;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Access\ContentAccess;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\Approval\PublishGate;
@@ -62,7 +64,18 @@ final class EnglishTextWriter
     private static function write(string $type, int $id, array $english, array $data): bool
     {
         $table = self::table($type);
-        $data += self::columns($type, $english) + ['updated_at' => date('Y-m-d H:i:s')];
+        $data += self::columns($type, $english);
+        if ($id > 0 && RuleFlags::hasAccessRules()) {
+            // Was EnglishTextReader wegen einer Zugriffsregel leer geliefert hat, kommt nicht leer zurück in den Inhalt (4.6.1).
+            $stored = Database::instance()->get_row('SELECT * FROM ' . Database::instance()->getPrefix() . $table . ' WHERE id = ?', [$id]);
+            $data = $stored === null ? $data : ContentAccess::withoutBlanks((array) $stored, $data, $type);
+            if ($data === null) {
+                Database::instance()->last_error = (string) __('content_access.block.lost_refused');
+
+                return false;
+            }
+        }
+        $data += ['updated_at' => date('Y-m-d H:i:s')];
         if ($id > 0 && PublishGate::instance()->heldIds($type, [$id], true) !== []) {
             // Freigabepflicht: Plugins und Themes ändern veröffentlichte Texte nicht für ein Konto ohne Freigaberecht.
             Database::instance()->last_error = (string) __('content_drafts.held_refused');

@@ -136,6 +136,8 @@ class EditorService
             id="<?php echo htmlspecialchars($editorId); ?>" 
             name="<?php echo htmlspecialchars($name); ?>" 
             hidden style="display:none;"></textarea>
+        <?php $blockRuleNotice = str_starts_with((string) ($settings['context'] ?? ''), 'member_') ? '' : \CMS\Services\Access\BlockRules::htmlEditorNotice(); ?>
+        <?php if ($blockRuleNotice !== ''): ?><p class="form-hint" data-block-rules-notice><?php echo htmlspecialchars($blockRuleNotice); ?></p><?php endif; ?>
         <script <?= \CMS\Security::instance()->nonceAttr() ?>>
         (function() {
             var _initialContent = <?php echo $jsContent; ?>;

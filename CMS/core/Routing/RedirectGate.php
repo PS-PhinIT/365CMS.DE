@@ -25,7 +25,8 @@ if (!defined('ABSPATH')) {
  * Darf eine gespeicherte Weiterleitung ihr Ziel nennen? (4.6.1, B46-09)
  *
  * Nach einer Umbenennung führt eine Regel von der alten auf die neue Adresse. Ist der Inhalt inzwischen privat, geplant oder ein
- * Entwurf, verriete die Umleitung dessen neue Adresse. Deshalb gilt zuerst {@see ContentVisibility} für den Inhalt hinter dem Ziel.
+ * Entwurf, verriete die Umleitung dessen neue Adresse. Deshalb gilt zuerst {@see ContentGate} für den Inhalt hinter dem Ziel,
+ * samt Zugriffsregel.
  *
  * Nur eigene Beiträge, Seiten und Einträge zählen. Fremde Adressen, Plugins, Übersichten und Unbekanntes bleiben offen wie bisher.
  * Eine Abfrage fällt nur an, wenn eine Regel greift.
@@ -36,6 +37,8 @@ final class RedirectGate
     public const OPEN = 'open';
     /** privat, niemand angemeldet: zur Anmeldung, ohne das Ziel zu nennen */
     public const LOGIN = 'login';
+    /** verborgen, angemeldet ohne Leserecht: 403, ohne das Ziel zu nennen */
+    public const DENIED = 'denied';
     /** abgelaufen, mit der Einstellung „410“ */
     public const GONE = 'gone';
     /** nicht öffentlich: Die alte Adresse antwortet wie jede unbekannte */
@@ -45,7 +48,7 @@ final class RedirectGate
     {
     }
 
-    /** @return self::OPEN|self::LOGIN|self::GONE|self::HIDDEN */
+    /** @return self::OPEN|self::LOGIN|self::DENIED|self::GONE|self::HIDDEN */
     public static function check(Router $router, string $target): string
     {
         try {
@@ -54,12 +57,15 @@ final class RedirectGate
             if ($found === null) {
                 return self::OPEN;
             }
-            [$row, $capability] = $found;
+            [$row, $capability, $type] = $found;
 
-            return match (ContentVisibility::decide($row, $capability)) {
+            return match (ContentGate::decide($row, $capability, $type)) {
                 ContentVisibility::LOGIN => self::LOGIN,
+                ContentGate::FORBIDDEN => self::DENIED,
                 ContentVisibility::DENY => ContentExpiryService::instance()->frontendStatusFor($row) === 410 ? self::GONE : self::HIDDEN,
-                default => self::OPEN,
+                ContentVisibility::PUBLIC, ContentVisibility::MEMBER, ContentVisibility::PREVIEW => self::OPEN,
+                // Ein Urteil, das diese Stelle nicht kennt, gibt das Ziel nicht preis.
+                default => self::HIDDEN,
             };
         } catch (\Throwable $e) {
             // Ohne Auskunft über das Ziel wird es nicht genannt.
@@ -72,7 +78,7 @@ final class RedirectGate
     /**
      * Inhalt, den die Website unter dieser Adresse zeigen würde, in der Reihenfolge des Routers.
      *
-     * @return array{0: array<string, mixed>, 1: string}|null Zeile und Recht für die Vorschau
+     * @return array{0: array<string, mixed>, 1: string, 2: string}|null Zeile, Recht für die Vorschau und Inhaltsart
      */
     private static function contentBehind(Router $router, string $path): ?array
     {
@@ -87,7 +93,7 @@ final class RedirectGate
             if (is_array($callback) && $callback[0] instanceof ThemeRouter && in_array($callback[1], ['renderBlogSingle', 'renderLegacyBlogSingle'], true)) {
                 $post = self::post($slug, $locale);
 
-                return $post !== null ? [$post, 'edit_all_posts'] : (count($route['params']) === 1 && $callback[1] === 'renderBlogSingle' ? self::page($slug, $locale) : null);
+                return $post !== null ? [$post, 'edit_all_posts', 'post'] : (count($route['params']) === 1 && $callback[1] === 'renderBlogSingle' ? self::page($slug, $locale) : null);
             }
 
             return self::entry($route['pattern'], $slug, $locale);
@@ -120,23 +126,23 @@ final class RedirectGate
         return $row !== null ? (array) $row : null;
     }
 
-    /** @return array{0: array<string, mixed>, 1: string}|null */
+    /** @return array{0: array<string, mixed>, 1: string, 2: string}|null */
     private static function page(string $slug, string $locale): ?array
     {
         if ($slug === '' || SiteTableService::getInstance()->hubExistsBySlug($slug)) {
             return null;
         }
-        $page = PageManager::instance()->getPageBySlug($slug, $locale);
+        $page = PageManager::instance()->storedPageBySlug($slug, $locale);
 
-        return $page !== null ? [$page, 'manage_pages'] : null;
+        return $page !== null ? [$page, 'manage_pages', 'page'] : null;
     }
 
-    /** @return array{0: array<string, mixed>, 1: string}|null */
+    /** @return array{0: array<string, mixed>, 1: string, 2: string}|null */
     private static function entry(string $pattern, string $slug, string $locale): ?array
     {
         $type = array_find(ContentTypeRepository::getInstance()->active(), static fn ($type): bool => '/' . $type->routePrefix . '/:slug' === $pattern);
-        $row = $type !== null && $slug !== '' ? ContentEntryRepository::getInstance()->findBySlug($type, $slug, $locale) : null;
+        $row = $type !== null && $slug !== '' ? ContentEntryRepository::getInstance()->storedBySlug($type, $slug, $locale) : null;
 
-        return $row !== null ? [$row, $type->manageCapability()] : null;
+        return $row !== null ? [$row, $type->manageCapability(), $type->key] : null;
     }
 }

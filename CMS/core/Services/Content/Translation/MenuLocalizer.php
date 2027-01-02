@@ -17,6 +17,7 @@ use CMS\Hooks;
 use CMS\Logger;
 use CMS\Router;
 use CMS\Routing\ThemeArchiveRepository;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\Cookies\CookiePage;
@@ -244,6 +245,8 @@ final class MenuLocalizer
      */
     private static function localizedSlugs(string $type, array $rows, string $locale): array
     {
+        // Was der Filter cms_content_access_decision ganz verbirgt, behält die Adresse aus dem Menü (4.6.1).
+        $rows = ContentAccess::redactRows($rows, $type);
         $own = [];
         if ($rows !== [] && LocaleRegistry::isTableLocale($locale)) {
             $db = Database::instance();

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Content\Types;
 
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\ContentTypes\SitemapEntryProvider;
 use CMS\Services\Content\Translation\TranslationRepository;
 
@@ -61,6 +62,7 @@ final class EntrySitemapProvider implements SitemapEntryProvider
      */
     private function entriesOf(array $rows): \Generator
     {
+        $rows = ContentAccess::indexedRows($rows, $this->type->key);
         $slugs = TranslationRepository::getInstance()->publishedSlugsFor('content_entry', array_map('intval', array_column($rows, 'id')));
         foreach ($rows as $row) {
             $entry = ['lastmod' => max((string) $row['updated_at'], (string) $row['published_at']), 'priority' => 0.6, 'changefreq' => 'monthly'];

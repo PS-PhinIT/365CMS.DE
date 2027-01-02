@@ -33,6 +33,7 @@ use CMS\Services\ContentTypes\ImportContext;
 use CMS\Services\ContentTypes\ImportPreview;
 use CMS\Services\ContentTypes\ImportResult;
 use CMS\Services\ContentTypes\PreviewsInBatches;
+use CMS\Services\Access\AccessExchange;
 use CMS\Services\Content\Access\ContentRights;
 use CMS\Services\PrivateStorageService;
 use CMS\Services\ReusableBlocks\ReusableBlockService;
@@ -175,7 +176,7 @@ final class ContentExchangeService
                 if ($handle === false) {
                     throw new \RuntimeException('Exportdatei nicht beschreibbar.');
                 }
-                foreach (TableReferences::export(array_values($batch->records)) as $record) {
+                foreach (AccessExchange::export($type, TableReferences::export(array_values($batch->records))) as $record) {
                     fwrite($handle, json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n");
                     $processed++;
                 }
@@ -506,6 +507,7 @@ final class ContentExchangeService
                         [$record, $missing] = TableReferences::import($record, $context);
                         $notices[] = TableReferences::notice($missing);
                     }
+                    [$record, $notices[]] = AccessExchange::importBlocks($record, $context);
                     $result = $provider->import($record, $context);
                 } catch (\Throwable $e) {
                     Logger::instance()->withChannel('exchange')->warning('Import-Datensatz fehlgeschlagen.', ['type' => $type, 'exception' => $e->getMessage()]);

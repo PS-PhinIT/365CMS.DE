@@ -117,6 +117,7 @@ self::PATTERN
 UploadPage::PATH
 
 # Dateien hinter /admin/:page
+/admin/access-rules
 /admin/accessibility-check
 /admin/accessibility-report
 /admin/admin-ui

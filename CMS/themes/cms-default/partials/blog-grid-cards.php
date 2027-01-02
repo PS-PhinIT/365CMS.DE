@@ -99,7 +99,7 @@ $svgs = [
             <?php endif; ?>
             <div class="card-footer">
                 <?php if ($gDate): ?><time<?php echo meridian_time_datetime_attribute((string) ($item->published_at ?? $item->created_at ?? '')); ?>><?php echo $gDate; ?></time><?php endif; ?>
-                <?php echo meridian_post_sponsored_badge($item), meridian_post_update_badge($item); ?>
+                <?php echo meridian_access_badge($item), meridian_post_sponsored_badge($item), meridian_post_update_badge($item); ?>
                 <a href="<?php echo htmlspecialchars(meridian_post_url($item), ENT_QUOTES, 'UTF-8'); ?>" class="read-link"><?php echo esc_html(meridian_t('theme.list.read')); ?></a>
             </div>
         </div>

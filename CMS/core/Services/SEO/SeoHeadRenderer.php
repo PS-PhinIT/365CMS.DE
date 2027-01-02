@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\SEO;
 
+use CMS\Services\Access\AccessDecision;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\SeoAnalysisService;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
@@ -217,7 +219,8 @@ final class SeoHeadRenderer
         $resolvedContext = [
             'title' => (string) ($this->readField($content, 'title') ?? SITE_NAME),
             'slug' => (string) ($this->readField($content, 'slug') ?? ''),
-            'content' => (string) ($this->readField($content, 'content') ?? ''),
+            // Gesperrt steht hier höchstens der Hinweis zum Zugang; eine Beschreibung ist er nicht (4.6.1).
+            'content' => in_array($this->readField($content, ContentAccess::KEY_STATE), [null, AccessDecision::FULL], true) ? (string) ($this->readField($content, 'content') ?? '') : '',
             'excerpt' => (string) ($this->readField($content, 'excerpt') ?? ''),
             'meta_title' => (string) ($this->readField($content, 'meta_title') ?? ''),
             'meta_description' => (string) ($this->readField($content, 'meta_description') ?? ''),
@@ -237,7 +240,8 @@ final class SeoHeadRenderer
         $updatedAt = (string) ($this->readField($content, 'updated_at') ?? $this->readField($content, 'created_at') ?? date(DATE_W3C));
         $resolvedOgImage = $meta['og_image'] !== '' ? $meta['og_image'] : ($featuredImage !== '' ? $featuredImage : ($this->requestImage !== '' ? $this->requestImage : $socialDefaults['image']));
         $resolvedOgImage = $this->absolutizeUrl($resolvedOgImage);
-        $isPublic = $this->isPubliclyVisibleContent($content);
+        // 4.6.1: Eine Zugriffsregel kann ihre Teaser aus Suchmaschinen herausnehmen.
+        $isPublic = $this->isPubliclyVisibleContent($content) && ContentAccess::isIndexedRow($content);
 
         return $this->applyRequestRobotsPolicy([
             'title' => $title,
@@ -262,6 +266,7 @@ final class SeoHeadRenderer
             'content_locale' => $locale,
             'content_title' => trim($resolvedContext['title']),
             'content_source' => $content,
+            'teaser' => ContentAccess::isTeaserRow($content),
             'updated_at' => (string) ($this->readField($content, 'content_updated_at') ?: $updatedAt),
             'published_at' => (string) ($this->readField($content, 'published_at') ?? $this->readField($content, 'created_at') ?? ''),
             'author_name' => trim((string) ($this->readField($content, 'author_name') ?? '')),
@@ -620,6 +625,7 @@ final class SeoHeadRenderer
             'content_type' => 'request',
             'alternates' => (array) ($this->requestMeta['alternates'] ?? []),
             'schema_entity' => (array) ($this->requestMeta['schema_entity'] ?? []),
+            'teaser' => !empty($this->requestMeta['teaser']),
             'updated_at' => date(DATE_W3C),
         ];
     }
@@ -674,6 +680,10 @@ final class SeoHeadRenderer
         // Fertige Strukturdaten eigener Inhaltstypen (4.4.2); der Renderer maskiert sie bei der Ausgabe.
         if (is_array($payload['schema_entity'] ?? null) && is_string($payload['schema_entity']['@type'] ?? null)) {
             $normalized['schema_entity'] = $payload['schema_entity'];
+        }
+        // Gesperrter Text, auf der Seite steht der Hinweis zum Zugang (4.6.1).
+        if (!empty($payload['teaser'])) {
+            $normalized['teaser'] = true;
         }
 
         return $normalized;

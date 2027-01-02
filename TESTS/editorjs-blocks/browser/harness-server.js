@@ -63,8 +63,14 @@ function initialContent(value) {
     return value && value.charAt(0) === '{' ? value : '';
 }
 
-function kbPage(content, known) {
-    const scripts = editorJsFiles().map((file) => 'editorjs/' + file).concat(['js/editor-link-properties.js', 'js/editor-init.js', 'js/admin-knowledgebase.js']);
+// Rahmen mit Zugriffsregeln wie aus CMS\Services\Access\BlockRules::editorAttributes(); '' = ohne Regeln, 'show' = nur vorhandene.
+function accessAttribute(mode) {
+    const rules = [{ id: 3, name: 'Paket Pro', valid: true }, { id: 4, name: 'Presse <b>&</b>', valid: true }, { id: 5, name: 'Ohne Bedingung', valid: false }];
+    return mode ? ' data-editorjs-access-rules="' + escapeAttr(JSON.stringify({ rules: rules, assign: mode !== 'show', texts: {} })) + '"' : '';
+}
+
+function kbPage(content, known, access) {
+    const scripts = editorJsFiles().map((file) => 'editorjs/' + file).concat(['js/editor-link-properties.js', 'js/editor-access-rules.js', 'js/editor-init.js', 'js/admin-knowledgebase.js']);
     // Editor-Oberfläche seit 4.3.6 in editor-ui.css (EditorJsAssetService, AJS-02).
     const css = ['tabler/css/tabler.min.css', 'css/admin-tabler.css', 'css/admin.css', 'css/editor-ui.css'];
     // Wie die Editor-Einbindung im Admin: createCmsEditor() nach dem Laden, Speichern in ein verstecktes Feld.
@@ -77,14 +83,14 @@ function kbPage(content, known) {
         + css.map((file) => '<link rel="stylesheet" href="/assets/' + file + '">').join('')
         + '</head><body><div class="page-body"><div class="container-xl admin-knowledgebase-editor" style="max-width:1100px;padding:24px">'
         + '<input type="hidden" id="kbContent" value="' + escapeAttr(content) + '">'
-        + '<div class="editorjs-wrap"><div id="kbEditor" class="editorjs-holder"></div></div>'
+        + '<div class="editorjs-wrap"' + accessAttribute(access) + '><div id="kbEditor" class="editorjs-holder"></div></div>'
         + '</div></div>'
         + scripts.map((file) => '<script src="/assets/' + file + '" defer></script>').join('\n')
         + '<script>' + boot + '</script>'
         + '</body></html>';
 }
 
-function editorPage(type, withBlocks, content, english) {
+function editorPage(type, withBlocks, content, english, access) {
     const page = type === 'page';
     const ids = page
         ? { form: 'pageForm', input: 'editorContent', plain: 'pagePlainEditorDe', wrap: 'pagePlainEditorWrapDe' }
@@ -93,7 +99,10 @@ function editorPage(type, withBlocks, content, english) {
     if (withBlocks) {
         scripts.push('js/editor-blocks/block-preview.js', 'js/editor-blocks/download-block.js', 'js/editor-blocks/form-block.js', 'js/editor-blocks/timeline-block.js', 'js/editor-blocks/incident-block.js');
     }
-    scripts.push('js/editor-link-properties.js', 'js/editor-init.js', 'js/admin-content-editor.js');
+    if (access) {
+        scripts.push('js/editor-blocks/reusable-block.js');
+    }
+    scripts.push('js/editor-link-properties.js', 'js/editor-access-rules.js', 'js/editor-init.js', 'js/admin-content-editor.js');
     const editorConfig = {
         formId: ids.form,
         mediaUploadUrl: '/api/media',
@@ -114,8 +123,8 @@ function editorPage(type, withBlocks, content, english) {
         + '<input type="text" id="title" name="title" value="Testinhalt" class="form-control mb-3">'
         + '<input type="hidden" id="' + ids.input + '" name="content" value="' + escapeAttr(content || '') + '">'
         + '<div class="cms-editor-plain-wrap" id="' + ids.wrap + '" hidden><textarea id="' + ids.plain + '" disabled></textarea></div>'
-        + '<div class="editorjs-wrap" id="editorjs_wrap" data-editor-state="loading"><div id="editorjs" class="editorjs-holder"></div></div>'
-        + (english ? '<button type="button" id="copyToEnglish">Englisch</button><input type="hidden" id="contentInputEn" name="content_en" value=""><div class="editorjs-wrap" id="editorjsEn_wrap"><div id="editorjsEn" class="editorjs-holder"></div></div>' : '')
+        + '<div class="editorjs-wrap" id="editorjs_wrap"' + accessAttribute(access) + ' data-editor-state="loading"><div id="editorjs" class="editorjs-holder"></div></div>'
+        + (english ? '<button type="button" id="copyToEnglish">Englisch</button><input type="hidden" id="contentInputEn" name="content_en" value=""><div class="editorjs-wrap" id="editorjsEn_wrap"' + accessAttribute(access) + '><div id="editorjsEn" class="editorjs-holder"></div></div>' : '')
         + '</form>'
         + '<input type="hidden" id="contentEditorUiConfig" value="' + escapeAttr(JSON.stringify({ formId: ids.form })) + '">'
         + '<input type="hidden" id="contentEditorEditorJsConfig" value="' + escapeAttr(JSON.stringify(editorConfig)) + '">'
@@ -197,12 +206,12 @@ function create(state) {
             state.uploads = [];
             state.fields = PROPERTY_FIELDS.slice();
             response.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
-            response.end(editorPage(url.searchParams.get('type') === 'page' ? 'page' : 'post', url.searchParams.get('blocks') !== '0', initialContent(url.searchParams.get('content') || ''), url.searchParams.get('en') === '1'));
+            response.end(editorPage(url.searchParams.get('type') === 'page' ? 'page' : 'post', url.searchParams.get('blocks') !== '0', initialContent(url.searchParams.get('content') || ''), url.searchParams.get('en') === '1', url.searchParams.get('access') || ''));
             return;
         }
         if (url.pathname === '/kb') {
             response.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
-            response.end(kbPage(initialContent(url.searchParams.get('content') || 'links'), url.searchParams.get('known') || ''));
+            response.end(kbPage(initialContent(url.searchParams.get('content') || 'links'), url.searchParams.get('known') || '', url.searchParams.get('access') || ''));
             return;
         }
         if (url.pathname === '/timeline') {
@@ -247,6 +256,13 @@ function create(state) {
             }
             if (request.method === 'GET' && action === 'form_choices') {
                 return json(200, { success: true, forms: [{ key: 'kontakt', title: 'Kontaktformular' }], manage_url: '/admin/forms' });
+            }
+            if (request.method === 'GET' && action === 'reusable_block_choices') {
+                return json(200, { success: true, blocks: [{ id: 7, title: 'Hinweis' }, { id: 8, title: 'Mit eigener Regel' }], manage_url: '/admin/reusable-blocks' });
+            }
+            if (request.method === 'GET' && action === 'reusable_block_content') {
+                const inner = [{ type: 'header', data: { text: 'Aus der Vorlage', level: 2 } }, { type: 'paragraph', data: { text: 'Text der Vorlage' } }];
+                return json(200, { success: true, blocks: url.searchParams.get('id') === '8' ? [Object.assign({ tunes: { cmsAccess: { rule: 4, mode: 'except' } } }, inner[1])] : inner });
             }
             if (request.method === 'GET' && action === 'download_search') {
                 if (!state.cap) {

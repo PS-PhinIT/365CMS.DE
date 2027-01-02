@@ -126,7 +126,7 @@ final class EntryDraftProvider extends AbstractDraftProvider
 
     public function row(DraftKey $key): ?array
     {
-        return $this->definition !== null && $key->locale === '' ? ContentEntryRepository::getInstance()->find($this->definition, $key->id) : null;
+        return $this->definition !== null && $key->locale === '' ? ContentEntryRepository::getInstance()->stored($this->definition, $key->id) : null;
     }
 
     public function supports(DraftKey $key, array $row): bool

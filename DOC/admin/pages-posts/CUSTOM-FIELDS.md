@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Eigene Felder
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable
 > **Route:** `/admin/custom-fields` | **Capability:** `manage_settings` (nur Administratoren) | **CSRF-Aktion:** `admin_custom_fields`
 
 ## English (summary)
@@ -40,6 +40,7 @@ Ein Passwortfeld gibt es nicht: Der Wert stünde lesbar in Revisionen und Export
 | Pflichtfeld | gilt beim Speichern mit einem anderen Status als *Entwurf*, beim Einreichen und Freigeben und bei der Mehrfachaktion *Veröffentlichen*; geprüft werden die Felder, die das handelnde Konto sieht |
 | Öffentlich | ohne Haken erscheint der Wert weder auf der Website noch in der Suche |
 | In der Suche | nur zusammen mit *Öffentlich*; Ja/Nein, Farbe, Symbol, Bilder, Einbettungen und Formulare zählen nicht. Nach einer Änderung den Suchindex neu aufbauen |
+| Im Teaser zeigen (4.6.1) | nur zusammen mit *Öffentlich*; der Wert erscheint auch dann, wenn eine [Zugriffsregel](ACCESS-RULES.md) den Text sperrt |
 | Im Export | ohne Haken fehlt der Wert in Exportpaketen |
 | Aktiv | inaktive Felder und Gruppen fehlen im Editor und auf der Website, ihre Werte bleiben |
 

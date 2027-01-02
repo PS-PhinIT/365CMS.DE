@@ -87,6 +87,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         cms_admin_post_categories_redirect();
     }
 
+    // Zugriffsregeln (4.6.1): Werden Inhalte dadurch für mehr Personen lesbar, fragt die Seite zuerst nach.
+    $accessQuestion = $module->categoryAccessQuestion($action, $_POST);
+    if ($accessQuestion !== null) {
+        $pageTitle = (string) $accessQuestion['runtime_context']['page_title'];
+        $activePage = 'post-categories';
+        $data = $accessQuestion['runtime_context']['data'];
+        $csrfToken = Security::instance()->generateToken('admin_post_categories');
+        require __DIR__ . '/partials/header.php';
+        require __DIR__ . '/partials/sidebar.php';
+        require $accessQuestion['runtime_context']['view_file'];
+        require __DIR__ . '/partials/footer.php';
+        exit;
+    }
+
     switch ($action) {
         case 'save_category':
             $redirectEditId = max(0, (int) ($_POST['cat_id'] ?? 0));

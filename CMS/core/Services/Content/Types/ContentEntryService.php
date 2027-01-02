@@ -16,6 +16,8 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Access\AccessEditor;
+use CMS\Services\Access\BlockRules;
 use CMS\Services\Content\Access\ContentRights;
 use CMS\Services\Content\Access\FieldGroups;
 use CMS\Services\Content\Access\FieldGuard;
@@ -147,7 +149,7 @@ final class ContentEntryService
     /** @param array<string, mixed> $post @return array<string, mixed> */
     private function write(ContentTypeDefinition $type, int $id, array $post, int $userId): array
     {
-        $existing = $id > 0 ? $this->entries->find($type, $id) : null;
+        $existing = $id > 0 ? $this->entries->stored($type, $id) : null;
         if ($id > 0 && $existing === null) {
             return self::error('Diesen Eintrag gibt es nicht mehr.');
         }
@@ -174,6 +176,10 @@ final class ContentEntryService
         $change = $this->clean($type, $existing, $post, $userId, guard: $guard);
         if ($change['error'] !== null) {
             return self::error($change['error']);
+        }
+        $refused = self::blockRefusal($type, $existing, $change['values'], $userId);
+        if ($refused !== null) {
+            return $refused;
         }
         // Release-Paket (4.5.1): Solange der Inhalt dort steht, erscheint er mit dem Paket.
         $inRelease = ReleaseService::getInstance()->saveRefusal($type->key, $id, (string) ($existing['status'] ?? ''), $existing['published_at'] ?? null, (string) $change['values']['status'], $change['values']['published_at'] ?? null);
@@ -423,7 +429,7 @@ final class ContentEntryService
                 "UPDATE {$table} SET {$set} WHERE id = ? AND content_type_id = ? AND status = ?",
                 [...array_values($values), $change['id'], $type->id, $currentStatus]
             );
-            if ($statement->rowCount() < 1 && ($this->entries->find($type, $change['id'])['status'] ?? '') !== $currentStatus) {
+            if ($statement->rowCount() < 1 && ($this->entries->stored($type, $change['id'])['status'] ?? '') !== $currentStatus) {
                 throw new \DomainException('Der Eintrag wurde zwischenzeitlich geändert. Bitte neu laden.');
             }
         } else {
@@ -436,6 +442,8 @@ final class ContentEntryService
             if ($change['id'] <= 0) {
                 throw new \RuntimeException('Keine ID erhalten.');
             }
+            // Regel aus der Karte „Zugriff“ (4.6.1), in derselben Transaktion: kein Augenblick ohne sie.
+            AccessEditor::applyNew($type->key, $change['id'], $change['post'], $change['user_id']);
         }
         $this->revisions->record(['id' => $change['id']] + $values, PostRevisionService::TYPE_MANUAL, $change['user_id']);
 
@@ -481,7 +489,7 @@ final class ContentEntryService
     /** @return array<string, mixed> */
     private function writeRevision(ContentTypeDefinition $type, int $id, int $revisionId, int $userId): array
     {
-        $entry = $this->entries->find($type, $id);
+        $entry = $this->entries->stored($type, $id);
         if ($entry === null || (string) $entry['status'] === ContentStatus::TRASH) {
             return self::error('Diesen Eintrag gibt es nicht mehr.');
         }
@@ -527,6 +535,11 @@ final class ContentEntryService
                 return ['success' => true, 'message' => $notice];
             }
         }
+        $refused = self::blockRefusal($type, $entry, $values, $userId);
+        if ($refused !== null) {
+            return $refused;
+        }
+        $notice = trim($notice . ' ' . BlockRules::restoreNotice($entry, array_intersect_key($values, ['content' => 1, 'content_en' => 1])));
         $this->revisions->record($entry, PostRevisionService::TYPE_BASELINE, $userId);
         $kept = [];
         foreach (['slug' => false, 'slug_en' => true] as $column => $english) {
@@ -569,12 +582,27 @@ final class ContentEntryService
     {
         $fields = self::revisionFields($revision, $current);
         $guard = FieldGuard::of($userId, RightsSubject::ofRow($type->key, $entry));
-        if ($guard === null) {
-            return [$fields, []];
+        if ($guard !== null) {
+            $fields = $guard->restorable((new EntryDraftProvider($this->db))->forType($type), $fields, $current, $userId);
         }
-        $fields = $guard->restorable((new EntryDraftProvider($this->db))->forType($type), $fields, $current, $userId);
 
-        return [$fields, array_values(array_filter([$guard->notice()]))];
+        return [$fields, array_values(array_filter([(string) $guard?->notice(), BlockRules::restoreNotice($current, $fields)]))];
+    }
+
+    /**
+     * Blockregeln (4.6.1, D46-50).
+     *
+     * @param array<string, mixed>|null $entry gespeicherter Eintrag
+     * @param array<string, mixed> $values
+     * @return array{success: false, code: string, error: string}|null
+     */
+    private static function blockRefusal(ContentTypeDefinition $type, ?array $entry, array $values, int $userId): ?array
+    {
+        if ($entry === null || !BlockRules::inUse((string) ($entry['content'] ?? ''), (string) ($entry['content_en'] ?? ''))) {
+            return null;
+        }
+
+        return BlockRules::refusal(RightsSubject::ofRow($type->key, $entry), ContentStatus::isPublishing((string) $entry['status']), $entry, array_intersect_key($values, ['content' => 1, 'content_en' => 1]), $userId);
     }
 
     /**
@@ -628,7 +656,7 @@ final class ContentEntryService
     /** Ein veröffentlichter Eintrag gewinnt gegen automatische Weiterleitungen, die von seiner Adresse wegführen. */
     public function releasePaths(ContentTypeDefinition $type, int $id): void
     {
-        $entry = $this->entries->find($type, $id);
+        $entry = $this->entries->stored($type, $id);
         if ($entry !== null && (string) $entry['status'] === ContentStatus::PUBLISHED) {
             RedirectService::getInstance()->releaseAutomaticRules([$type->entryPath($entry, 'de'), $type->entryPath($entry, 'en')]);
         }

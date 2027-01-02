@@ -119,7 +119,7 @@ final class ProfileLayouts
                 // Für Seiten und Beiträge gemeinsam (Vorlagen, Knowledgebase, Shortcodes, Inhaltsverzeichnis) – eigener Menüpunkt.
                 self::group('building-blocks', 'Bausteine', 'puzzle', [
                     'content.reusable-blocks', 'content.knowledgebase', 'content.hub-sites', 'content.site-tables', 'content.toc',
-                    'content.content-types', 'content.custom-fields',
+                    'content.content-types', 'content.access-rules', 'content.custom-fields',
                 ]),
                 self::item('content.comments'),
                 self::group('forms', 'Formulare', 'forms', ['content.forms', 'content.form-submissions', 'media.upload-page', 'media.upload-inbox', 'content.newsletter']),
@@ -217,7 +217,7 @@ final class ProfileLayouts
                     'extend.plugins', 'extend.marketplace', 'extend.plugin-assignment', 'extend.modules',
                 ]),
                 self::group('people', 'Personen', 'users', [
-                    'people.users', 'people.groups', 'people.roles', 'people.settings', 'people.profile',
+                    'people.users', 'people.groups', 'people.roles', 'content.access-rules', 'people.settings', 'people.profile',
                 ]),
                 self::group('members', 'Mitgliederbereich', 'id-badge-2', self::memberItems(), LayoutValidator::DISPLAY_TILES),
                 self::group('community', 'Community', 'messages', self::communityItems()),

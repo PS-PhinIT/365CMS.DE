@@ -16,6 +16,7 @@ if (!defined('ABSPATH')) {
  */
 
 use CMS\Security;
+use CMS\Services\Access\AccessText;
 use CMS\Services\Accessibility\AccessibilityRules;
 
 require_once dirname(__DIR__, 2) . '/modules/content/AccessibilityModule.php';
@@ -37,6 +38,10 @@ $acUrl = AccessibilityModule::checkUrl($accessibilityCard['type'], $accessibilit
         <input type="hidden" name="csrf_token" value="<?= $acE($acToken) ?>">
         <button type="submit" class="btn btn-outline-primary" form="<?= $acE($accessibilityCard['form']) ?>" formaction="<?= $acE($acUrl) ?>" formtarget="_blank" formnovalidate name="accessibility_token" value="<?= $acE($acToken) ?>" data-accessibility-check><?= $acT('card_check') ?></button>
         <p class="mt-3 mb-0" role="status" tabindex="-1" data-accessibility-status></p>
+        <div class="mt-3" data-accessibility-access hidden>
+            <h3 class="h4 mb-1"><?= $acE(AccessText::get('block.findings')) ?></h3>
+            <ul class="mb-0"></ul>
+        </div>
         <ul class="list-group mt-3" data-accessibility-list hidden></ul>
         <template>
             <li class="list-group-item">

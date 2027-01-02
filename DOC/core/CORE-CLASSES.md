@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Klassenübersicht
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Schema:** v37 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Schema:** v37 | **Status:** Stable
 
 ## English (summary)
 
@@ -27,7 +27,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Json` | `core/Json.php` | sichere JSON-Hilfen | `decodeArray()` u. a. |
 | `Slug` | `core/Slug.php` | gemeinsame URL-Slug-Erzeugung für Beiträge, Kategorien, Tags, Seiten und Community: `ä/ö/ü/ß` → `ae/oe/ue/ss`; `ł, ø, æ, œ, þ, đ, ð, ı` werden explizit transliteriert; zusammengesetzte oder zerlegte Akzente werden normalisiert bzw. über die lokale Akzenttabelle entfernt. Anschließend bleiben nur `[a-z0-9-]`, Bindestriche werden zusammengefasst/getrimmt und optional auf eine ASCII-Länge gekürzt. Nicht transliterierbare Schriften können einen leeren Slug ergeben. | `fromText()`, `transliterate()` |
 | `PlainText` | `core/PlainText.php` | `stripTags()` entfernt HTML-Tags aus Klartextfeldern, ohne Text nach einem „<“ zu verlieren (`TLS <1.2`, `<3`); ersetzt dort `strip_tags()`. Die Ausgabe escapt weiterhin. |
-| `Version` | `core/Version.php` | `CURRENT = '4.6.0'`, `RELEASE_DATE = '2027-01-02'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
+| `Version` | `core/Version.php` | `CURRENT = '4.6.1'`, `RELEASE_DATE = '2027-01-02'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
 | `VendorRegistry` | `core/VendorRegistry.php` | Inventar und Laden gebündelter Bibliotheken | `loadAssetsAutoloader()`, `loadPackage()`, `getDiagnostics()` |
 | `WP_Error` | `core/WP_Error.php` | WordPress-kompatibles Fehlerobjekt | `get_error_code()`, `get_error_message()`, `get_error_data()`, `add()` |
 | `Api` | `core/Api.php` | generische JSON-API (Rate-Limit, `pages`, `users`) | `handleRequest()` |
@@ -102,6 +102,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `ThemeRouter` | `/`, `/blog`, Beitrags-Permalinks, Archive, `/search`, `/sitemap`, `/sitemap.xml`, `/robots.txt`, `/feed`, `/contact`, Autoren, `/security.txt`, IndexNow-Key, Tabellen-Export |
 | `ThemeArchiveRepository` | Datenabfragen für Kategorie-/Tag-/Autoren-Archive; Übersichten und Gesamtzahlen der Listen im Cache (ungültig bei jedem Schreibzugriff auf Beiträge, nach 10 Minuten oder zur nächsten geplanten Veröffentlichung); `postSortKey()` liefert den Sortierschlüssel der öffentlichen Listen |
 | `RedirectGate` | seit 4.6.1: prüft vor einer gespeicherten Weiterleitung, ob ihr Ziel öffentlich ist; private Ziele führen zur Anmeldung, geplante und Entwürfe antworten mit 404 |
+| `ContentGate` | Einzelansicht (4.6.1): `ContentVisibility` samt Zugriffsregel, vor jeder Umleitung; `FORBIDDEN` = 403 ohne Titel über `Router::renderAccessDenied()` |
 | `ContentVisibility` | eine Entscheidung für Beiträge und Seiten (öffentlich, privat für Angemeldete, Login-Weiterleitung, Vorschau für Autor und Berechtigte, sonst 404), dazu die Vorschau-Header; genutzt von `ThemeRouter` und der Seitenauflösung im `Router` |
 
 ### HTTP & Verträge

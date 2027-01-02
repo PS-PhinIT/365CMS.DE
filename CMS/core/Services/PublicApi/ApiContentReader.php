@@ -2,6 +2,9 @@
 /**
  * Lesezugriff der verwalteten API auf Inhalte (4.4.0, V44-04): nur Öffentliches, in genau benannten Feldern.
  *
+ * Zugriffsregeln (4.6.1) wirken wie für Gäste: Ein Client der API ist keine Person mit Leserecht. ApiController ruft alles in
+ * `ContentAccess::asGuest()` auf. Gesperrte Inhalte kommen ohne Text, `access` nennt den Zustand.
+ *
  * @package CMSv2\Core\Services\PublicApi
  */
 
@@ -12,6 +15,8 @@ namespace CMS\Services\PublicApi;
 use CMS\Database;
 use CMS\Router;
 use CMS\Routing\ThemeArchiveRepository;
+use CMS\Services\Access\AccessDecision;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\CustomFields\CustomFieldReferences;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\CustomFields\CustomFieldTypes;
@@ -101,7 +106,7 @@ final class ApiContentReader
         $delivered = $item['locale'];
         $localized = $this->localize($source, $row, $delivered);
         $meta = $delivered === 'de' ? $row : TranslationRepository::getInstance()->meta($source->kind, $id, $delivered);
-        $content = $source->definition === null || $source->definition->hasContent ? trim((string) ($localized['content'] ?? '')) : '';
+        $content = $source->definition === null || $source->definition->hasContent ? trim(ContentAccess::filterBlocks((string) ($localized['content'] ?? ''))) : '';
 
         return $item + [
             'content' => $content === '' ? '' : $this->render($source, $row, $content, (string) $item['url']),
@@ -136,6 +141,8 @@ final class ApiContentReader
         }
         $where = $source->visibleSql() . ' AND ' . $source->availableSql($locale)
             . " AND NOT EXISTS (SELECT 1 FROM {$this->prefix}seo_meta sm WHERE sm.content_type = '{$source->contentType()}' AND sm.content_id = e.id AND sm.robots_index = 0)";
+        $indexed = ContentAccess::indexedSql('e', $source->contentType());
+        $where .= $indexed === '1 = 1' ? '' : ' AND ' . $indexed;
         $total = (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}{$source->table} e WHERE {$where}");
         $offset = ($page - 1) * $perPage;
         $rows = $offset < $total ? $this->rows($source, $locale, $where . " ORDER BY e.id ASC LIMIT {$perPage} OFFSET {$offset}", []) : [];
@@ -218,7 +225,7 @@ final class ApiContentReader
      */
     private function rows(ApiContentSource $source, string $locale, string $tail, array $params, bool $full = false): array
     {
-        $columns = $full ? 'e.*' : 'e.' . implode(', e.', self::LIST_COLUMNS[$source->kind]);
+        $columns = $full ? 'e.*' : 'e.' . implode(', e.', self::LIST_COLUMNS[$source->kind]) . ContentAccess::columnsSql('e', $source->contentType());
         $author = $source->kind === 'post' ? ', ' . \cms_post_author_name_sql($locale, 'e', 'u') . ' AS author_name' : '';
         $rows = $this->db->get_results(
             "SELECT {$columns}{$author}, (" . $source->availableSql($locale) . ') AS in_locale, ' . self::changedSql($source, $locale, $this->prefix) . " AS changed_at
@@ -226,6 +233,7 @@ final class ApiContentReader
             $params
         ) ?: [];
         $rows = array_values(array_filter(array_map(static fn (object $row): array => (array) $row, $rows), \cms_post_is_publicly_visible(...)));
+        $rows = ContentAccess::redactRows($rows, $source->contentType());
         ContentLocalizationService::getInstance()->primeTranslations($source->kind, array_column($rows, 'id'), $locale);
 
         return $rows;
@@ -255,6 +263,10 @@ final class ApiContentReader
                 'published_at' => self::iso($row['published_at'] ?? null) ?? self::iso($row['created_at']),
                 'updated_at' => self::iso($row['changed_at']),
             ];
+            // Nur auf Websites mit Zugriffsregeln, sonst bleibt die Antwort wie vor 4.6.1.
+            if (isset($localized[ContentAccess::KEY_STATE])) {
+                $item['access'] = $localized[ContentAccess::KEY_STATE] === AccessDecision::FULL ? 'full' : 'teaser';
+            }
             if ($source->kind === 'post') {
                 $sponsorship = SponsoredContentService::getInstance()->fromRow($row, 'post');
                 $item += [
@@ -292,7 +304,8 @@ final class ApiContentReader
             }
         }
 
-        return $localized;
+        // Die Sprachfassung bringt ihren Text mit.
+        return ContentAccess::redact($localized, $source->contentType());
     }
 
     /** @param array<string, mixed> $localized */
@@ -308,7 +321,8 @@ final class ApiContentReader
     /** Text wie auf der Seite des Inhalts, ohne Skripte und mit vollständigen Adressen. */
     private function render(ApiContentSource $source, array $row, string $content, string $url): string
     {
-        $options = ['skip_toc' => true] + ($source->kind === 'post' ? ['link_context' => LinkContext::fromRow('post', $row)] : []);
+        // Regel und Blöcke hat single() schon ausgewertet.
+        $options = ['skip_toc' => true, 'access' => 'checked'] + ($source->kind === 'post' ? ['link_context' => LinkContext::fromRow('post', $row)] : []);
         $html = $this->router->withRequestPath(
             (string) (parse_url($url, PHP_URL_PATH) ?? '/'),
             fn (): string => $this->router->prepareRenderableContent($content, $source->contentType(), (int) $row['id'], $options)

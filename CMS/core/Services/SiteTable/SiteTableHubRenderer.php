@@ -240,6 +240,8 @@ final class SiteTableHubRenderer
 
     private function buildHubMetaDescription(string $value): string
     {
+        // Die Beschreibung im Seitenkopf ist für alle dieselbe.
+        $value = \CMS\Services\Access\ContentAccess::withoutRuledBlocks($value);
         $editorPayload = json_decode($value, true);
         if (is_array($editorPayload) && isset($editorPayload['blocks']) && is_array($editorPayload['blocks'])) {
             $value = \CMS\Services\EditorJsRenderer::getInstance()->render($editorPayload);
@@ -703,7 +705,7 @@ final class SiteTableHubRenderer
             return '';
         }
 
-        $editorPayload = json_decode($value, true);
+        $editorPayload = json_decode(\CMS\Services\Access\ContentAccess::filterBlocks($value), true);
         if (is_array($editorPayload) && isset($editorPayload['blocks']) && is_array($editorPayload['blocks'])) {
             return $this->renderEditorJsSummary($editorPayload, $currentTableId);
         }

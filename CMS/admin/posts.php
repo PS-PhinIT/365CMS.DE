@@ -13,6 +13,8 @@ if (!defined('ABSPATH')) {
 use CMS\Auth;
 use CMS\Logger;
 use CMS\Security;
+use CMS\Services\Access\AccessBulk;
+use CMS\Services\Access\AccessEditor;
 use CMS\Services\AI\AiSettingsService;
 use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftKey;
@@ -38,6 +40,7 @@ const CMS_ADMIN_POSTS_ALLOWED_BULK_ACTIONS = [
     'set_author_display_name',
     'clear_author_display_name',
     'add_to_release',
+    AccessBulk::ACTION,
 ];
 const CMS_ADMIN_POSTS_WRITE_CAPABILITY = 'edit_all_posts';
 
@@ -788,6 +791,16 @@ $sectionPageConfig = [
                 // Release-Paket (4.5.1): Aufgenommen wird auf der Seite der Pakete, mit dem Recht an jedem Inhalt.
                 if ($bulkAction === 'add_to_release') {
                     return \CMS\Services\Content\Releases\ReleaseService::choose('post', array_values($ids));
+                }
+
+                // Zugriffsregel (4.6.1): Ohne Wahl folgt zuerst die Seite mit den Regeln.
+                if ($bulkAction === AccessBulk::ACTION && !array_key_exists(AccessEditor::FIELD, $post)) {
+                    return AccessBulk::choose('post', array_values($ids), [
+                        'action' => '/admin/posts',
+                        'active_page' => 'posts',
+                        'fields' => ['action' => 'bulk', 'bulk_action' => AccessBulk::ACTION, 'list_status' => cms_admin_posts_scalar_string($post['list_status'] ?? ''), 'list_query' => cms_admin_posts_scalar_string($post['list_query'] ?? '')],
+                        'cancel' => cms_admin_posts_list_url($post['list_status'] ?? ''),
+                    ]);
                 }
 
                 $post['confirmed'] = cms_admin_posts_scalar_string($post['confirmed'] ?? '') === '1';

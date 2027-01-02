@@ -1443,8 +1443,8 @@ JS;
         if ($postId > 0) {
             $db = Database::instance();
             $post = $db->get_row(
-                // Nur öffentliche Beiträge (4.4.6): Das Ziel steht schon vor der Token-Prüfung fest und verriete sonst Slugs von Entwürfen.
-                "SELECT slug, slug_en, published_at, created_at FROM {$db->getPrefix()}posts WHERE id = ? AND " . \cms_post_publication_where() . ' LIMIT 1',
+                // Nur Beiträge, die die Person in Listen sieht (4.4.6, 4.6.1): Das Ziel steht schon vor der Token-Prüfung fest und verriete sonst Slugs von Entwürfen.
+                "SELECT slug, slug_en, published_at, created_at FROM {$db->getPrefix()}posts WHERE id = ? AND " . Services\Access\ContentAccess::listSql('', 'post') . ' LIMIT 1',
                 [$postId]
             );
             $slug = trim((string)($post->slug ?? ''));

@@ -15,6 +15,8 @@ if (!defined('ABSPATH')) {
  * @var string $csrfToken
  */
 
+use CMS\Services\Access\AccessBulk;
+use CMS\Services\Access\AccessText;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\Trash\TrashSupport;
@@ -52,8 +54,15 @@ if ($ceIsTrash && is_array($ceData['confirmation'] ?? null)) {
             <?php endforeach; ?>
         </ul>
         <form method="get" action="<?= $ceE($ceRoute) ?>" class="ms-auto d-flex gap-2" role="search">
-            <?= $listState->hiddenFields(['q']) ?>
+            <?= $listState->hiddenFields(['access', 'q']) ?>
 
+            <?php if ($ceData['access_options'] !== []): ?>
+                <select class="form-select form-select-sm" name="access" aria-label="<?= $ceE(AccessText::get('list.filter')) ?>">
+                    <?php foreach ($ceData['access_options'] as $ceKey => $ceLabel): ?>
+                        <option value="<?= $ceE($ceKey) ?>"<?= (string) $ceKey === $ceData['access_filter'] ? ' selected' : '' ?>><?= $ceE($ceLabel) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            <?php endif; ?>
             <input type="search" class="form-control form-control-sm" name="q" value="<?= $ceE($ceData['search']) ?>" maxlength="100" placeholder="Titel oder Slug" aria-label="Einträge durchsuchen">
             <button type="submit" class="btn btn-sm">Suchen</button>
         </form>
@@ -76,7 +85,7 @@ if ($ceIsTrash && is_array($ceData['confirmation'] ?? null)) {
     ?>
 
     <?php if ($ceItems === []): ?>
-        <div class="card-body"><p class="text-secondary mb-0"><?= $ceIsTrash ? 'Der Papierkorb ist leer.' : ((string) $ceData['search'] !== '' || $ceStatus !== '' ? 'Keine Einträge gefunden.' : 'Noch keine Einträge.') ?></p></div>
+        <div class="card-body"><p class="text-secondary mb-0"><?= $ceIsTrash ? 'Der Papierkorb ist leer.' : ((string) $ceData['search'] !== '' || $ceStatus !== '' || $ceData['access_filter'] !== '' ? 'Keine Einträge gefunden.' : 'Noch keine Einträge.') ?></p></div>
     <?php else: ?>
         <form method="post" action="<?= $ceE($ceRoute) ?>">
             <?= $listState->returnField() ?>
@@ -105,7 +114,7 @@ if ($ceIsTrash && is_array($ceData['confirmation'] ?? null)) {
                                     <?php if (isset($ceData['drafts'][(int) $ceRow['id']]) || isset($ceData['in_review'][(int) $ceRow['id']])): ?><span class="badge bg-purple-lt text-purple ms-2"><?= $ceE(__(isset($ceData['in_review'][(int) $ceRow['id']]) ? 'content_drafts.badge_review' : 'content_drafts.badge')) ?></span><?php endif; ?>
                                     <div class="text-secondary small">/<?= $ceE($ceType->routePrefix) ?>/<?= $ceE($ceIsTrash && (string) $ceRow['trash_slug'] !== '' ? $ceRow['trash_slug'] : $ceRow['slug']) ?><?= trim((string) $ceRow['title_en']) !== '' ? ' · DE/EN' : '' ?></div>
                                 </td>
-                                <?php if ($listState->shows('status')): ?><td><span class="badge <?= $ceE(ContentStatus::badgeClass((string) $ceRow['status'])) ?>"><?= $ceE(ContentStatus::label((string) $ceRow['status'])) ?></span><?php if ($ceScheduled): ?><div class="text-secondary small">ab <?= $ceE($ceDate($ceRow['published_at'])) ?></div><?php endif; ?></td><?php endif; ?>
+                                <?php if ($listState->shows('status')): ?><td><span class="badge <?= $ceE(ContentStatus::badgeClass((string) $ceRow['status'])) ?>"><?= $ceE(ContentStatus::label((string) $ceRow['status'])) ?></span><?php if ($ceScheduled): ?><div class="text-secondary small">ab <?= $ceE($ceDate($ceRow['published_at'])) ?></div><?php endif; ?><?php if (isset($ceData['access'][(int) $ceRow['id']])): ?><div class="text-secondary small"><?= $ceE($ceData['access'][(int) $ceRow['id']]) ?></div><?php endif; ?></td><?php endif; ?>
 
 
                                 <?php if ($listState->shows('author')): ?><td><?= $ceE((string) $ceRow['author_name'] !== '' ? $ceRow['author_name'] : '–') ?></td><?php endif; ?>
@@ -127,6 +136,9 @@ if ($ceIsTrash && is_array($ceData['confirmation'] ?? null)) {
                         <button type="submit" class="btn btn-sm btn-outline-danger" name="bulk_action" value="delete_permanently" data-cms-confirm-modal data-cms-confirm-title="<?= $ceE(TrashSupport::t('trash.confirm.bulk_delete_title')) ?>" data-cms-confirm-message="<?= $ceE(TrashSupport::t('trash.confirm.bulk_delete_message')) ?>" data-cms-confirm-text="<?= $ceE(TrashSupport::t('trash.action.delete_permanently')) ?>" data-cms-confirm-class="btn-danger"><?= $ceE(TrashSupport::t('trash.action.delete_permanently')) ?></button>
                     <?php endif; ?>
                 <?php else: ?>
+                    <?php if (AccessBulk::isOffered()): ?>
+                        <button type="submit" class="btn btn-sm" name="bulk_action" value="<?= AccessBulk::ACTION ?>"><?= $ceE(AccessText::get('bulk.action')) ?></button>
+                    <?php endif; ?>
                     <?php if (ReleaseService::isOffered()): ?>
                         <button type="submit" class="btn btn-sm" name="bulk_action" value="add_to_release"><?= $ceE(ReleaseService::text('add_to')) ?></button>
                     <?php endif; ?>

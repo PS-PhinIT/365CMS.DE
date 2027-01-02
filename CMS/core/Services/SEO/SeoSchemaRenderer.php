@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\SEO;
 
+use CMS\Services\Access\AccessNotice;
 use CMS\VendorRegistry;
 use Melbahja\Seo\Schema;
 use Melbahja\Seo\Schema\Thing;
@@ -131,11 +132,35 @@ final class SeoSchemaRenderer
             }
         }
 
+        if (!empty($payload['teaser'])) {
+            $things = $this->markTeaser($things, $payload);
+        }
+
         if ($schemaType !== 'Organization' && $this->isOrganizationSchemaEnabled()) {
             $things[] = $this->buildOrganizationThing();
         }
 
         return $this->renderSchemaGraph($things);
+    }
+
+    /**
+     * Gesperrten Text kennzeichnen (4.6.1): `isAccessibleForFree` und der Bereich der Seite, an dem der Hinweis steht. Die Angaben gelten
+     * für Texte; eine Seite, die nur einen Termin, ein Produkt oder einen Standort nennt, bekommt dafür eine eigene Angabe `WebPage`.
+     *
+     * @param array<int, Thing> $things
+     * @param array<string, mixed> $payload
+     * @return array<int, Thing>
+     */
+    private function markTeaser(array $things, array $payload): array
+    {
+        $text = array_find($things, static fn (Thing $thing): bool => in_array($thing->jsonSerialize()['@type'], ['Article', 'BlogPosting', 'NewsArticle', 'WebPage'], true));
+        if ($text === null) {
+            $things[] = $text = $this->buildWebPageThing($payload);
+        }
+        $text->isAccessibleForFree = false;
+        $text->hasPart = new Thing(type: 'WebPageElement', props: ['isAccessibleForFree' => false, 'cssSelector' => '.' . AccessNotice::CSS_CLASS]);
+
+        return $things;
     }
 
     private function buildPrimarySchemaThing(string $schemaType, array $payload): ?Thing

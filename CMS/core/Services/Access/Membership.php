@@ -96,47 +96,50 @@ final class Membership
         return array_values($ids);
     }
 
-    /** @return list<MembershipTerm> */
+    /**
+     * Abos und Gruppen in einer Abfrage. Scheitert sie, zählt jeder Teil für sich: Fehlende Gruppen nehmen niemandem das Abo.
+     *
+     * @return list<MembershipTerm>
+     */
     private static function load(int $userId): array
     {
-        $db = Database::instance();
-        $p = $db->getPrefix();
-        $terms = self::read(static fn (): array => array_map(
-            static fn (object $row): MembershipTerm => new MembershipTerm(
-                MembershipTerm::PLAN,
-                (int) $row->plan_id,
-                $row->start_date ?? $row->created_at,
-                $row->end_date,
-                match (true) {
+        $p = Database::instance()->getPrefix();
+        $plans = "SELECT 0 AS part, us.created_at AS sort_at, -CAST(us.id AS SIGNED) AS sort_id, us.plan_id AS item_id, us.status, COALESCE(us.start_date, us.created_at) AS start_date, us.end_date,
+                (us.end_date IS NOT NULL AND us.end_date <= NOW()) AS ended, 0 AS group_plan
+             FROM {$p}user_subscriptions us WHERE us.user_id = ? AND us.status IN ('active', 'trial', 'suspended') AND " . self::runningSql('us');
+        $groups = "SELECT 1 AS part, NULL AS sort_at, CAST(ug.id AS SIGNED) AS sort_id, ug.id AS item_id, '' AS status, ugm.joined_at AS start_date, NULL AS end_date, 0 AS ended, ug.plan_id AS group_plan
+             FROM {$p}user_group_members ugm JOIN {$p}user_groups ug ON ug.id = ugm.group_id WHERE ugm.user_id = ? AND ug.is_active = 1";
+        try {
+            return self::terms("({$plans}) UNION ALL ({$groups})", [$userId, $userId]);
+        } catch (\Throwable) {
+            return [...self::read(static fn (): array => self::terms($plans, [$userId])), ...self::read(static fn (): array => self::terms($groups, [$userId]))];
+        }
+    }
+
+    /**
+     * @param list<int> $params
+     * @return list<MembershipTerm>
+     */
+    private static function terms(string $sql, array $params): array
+    {
+        $terms = [];
+        foreach (Database::instance()->get_results($sql . ' ORDER BY part, sort_at DESC, sort_id', $params) ?: [] as $row) {
+            if ((int) $row->part === 0) {
+                $terms[] = new MembershipTerm(MembershipTerm::PLAN, (int) $row->item_id, $row->start_date, $row->end_date, match (true) {
                     $row->status === 'suspended' => MembershipTerm::PAUSED,
                     (int) $row->ended === 1 => MembershipTerm::GRACE,
                     $row->status === 'trial' => MembershipTerm::TRIAL,
                     default => MembershipTerm::ACTIVE,
-                }
-            ),
-            $db->get_results(
-                "SELECT us.plan_id, us.status, us.start_date, us.end_date, us.created_at, (us.end_date IS NOT NULL AND us.end_date <= NOW()) AS ended
-                 FROM {$p}user_subscriptions us WHERE us.user_id = ? AND us.status IN ('active', 'trial', 'suspended') AND " . self::runningSql('us') . ' ORDER BY us.created_at DESC, us.id DESC',
-                [$userId]
-            ) ?: []
-        ));
-        $groups = self::read(static function () use ($db, $p, $userId): array {
-            $groups = [];
-            foreach ($db->get_results(
-                "SELECT ug.id, ug.plan_id, ugm.joined_at FROM {$p}user_group_members ugm JOIN {$p}user_groups ug ON ug.id = ugm.group_id
-                 WHERE ugm.user_id = ? AND ug.is_active = 1 ORDER BY ug.id",
-                [$userId]
-            ) ?: [] as $row) {
-                $groups[] = new MembershipTerm(MembershipTerm::GROUP, (int) $row->id, $row->joined_at, null);
-                if ((int) $row->plan_id > 0) {
-                    $groups[] = new MembershipTerm(MembershipTerm::PLAN, (int) $row->plan_id, $row->joined_at, null, groupId: (int) $row->id);
-                }
+                });
+                continue;
             }
+            $terms[] = new MembershipTerm(MembershipTerm::GROUP, (int) $row->item_id, $row->start_date, null);
+            if ((int) $row->group_plan > 0) {
+                $terms[] = new MembershipTerm(MembershipTerm::PLAN, (int) $row->group_plan, $row->start_date, null, groupId: (int) $row->item_id);
+            }
+        }
 
-            return $groups;
-        });
-
-        return [...$terms, ...$groups];
+        return $terms;
     }
 
     /**

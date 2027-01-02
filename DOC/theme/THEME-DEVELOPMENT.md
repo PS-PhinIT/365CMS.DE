@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme-Entwicklung (Referenz)
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Referenz-Theme:** `cms-default` 1.3.0 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Referenz-Theme:** `cms-default` 1.3.0 | **Status:** Stable
 
 ## English (summary)
 
@@ -94,6 +94,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 - **Aktueller Inhalt im Header (ab 3.4.20):** `ThemeManager::render()` setzt vor `header.php` `$GLOBALS['post']` bzw. `$GLOBALS['page']` (bei `404`/`error` werden beide entfernt). Darauf bauen die Core-SEO-Ausgabe (`SEOService::renderCurrentHeadTags()`: Beschreibung, Robots, Canonical, hreflang, Open Graph, Twitter, JSON-LD) und `SEOService::getCurrentSeoPayload()` auf. Themes müssen die Variablen nicht mehr selbst setzen. Seit 4.3.6 setzt es für die Templates `category` und `tag` zusätzlich `$GLOBALS['cms_current_archive']` (`type`, `slug` des Archivs); daraus bildet die SEO-Ausgabe den Canonical mit der eingestellten Archiv-Basis.
 - **SEO im Theme:** Entweder `SEOService::renderCurrentHeadTags()` im `head`-Hook ausgeben (so `cms-default`) oder die Werte aus `getCurrentSeoPayload()` selbst rendern. Der Dokumenttitel steht in `payload['title']` (Meta-Titel inkl. Titel-Template).
 - **Kennzeichnung „Anzeige“ (ab 4.3.5):** Als Anzeige gekennzeichnete Beiträge muss ein Theme in Listen und über dem Titel erkennbar machen. Dafür gibt es die Kernhelfer `cms_post_sponsorship()` und `cms_post_sponsored_badge()` ([COMPONENTS.md](COMPONENTS.md#kennzeichnung-anzeige)). `rel="sponsored"` an Links, JSON-LD, RSS und Sitemap erledigt der Core. Eigene Beitragsabfragen brauchen dafür die Spalte `post_meta_json`.
+- **Zugriffsregeln (ab 4.6.1):** In der Einzelansicht steht der Hinweis zum Zugang schon in `content`, das Stylesheet dazu lädt der Hook `head`. Eigene Beitragslisten fragen mit `cms_content_access_list_sql()` ab, geben die Zeilen durch `cms_content_access_rows()` und zeigen `cms_content_access_badge($zeile)`. Sonst erscheint gesperrter Text. `/admin/access-rules` nennt Stellen, an denen ein Theme die Regeln umgeht; was die Prüfung nicht erkennt, steht in [CONTENT-ACCESS.md](../core/CONTENT-ACCESS.md#themes-und-plugins).
 - Es gibt **keine** Klassen `\CMS\CMS`, `PageService`, `PostService`, `ContentHelper` und keine Methode `ThemeManager::registerMenuLocation()`.
 
 ### 4. Hooks im Theme

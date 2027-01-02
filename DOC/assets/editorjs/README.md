@@ -1,6 +1,6 @@
 # Editor.js
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable
 > **English summary:** Editor.js is the block editor for content editing in 365CMS, including the custom block tools. Details in German below.
 
 ## Kurzbeschreibung
@@ -118,6 +118,18 @@ Damit entsteht ein WordPress-ähnliches Blockgefühl, während Sanitizer, Render
 - Blöcke mit eigener Adresse: `button` und `linkTool` speichern optional `data.rel` (nur `nofollow`, `sponsored`, `ugc`; `LinkRelPolicy::blockRel()`), der Renderer setzt es vor `noopener noreferrer`. Ohne `data.rel` bleibt die Ausgabe byte-gleich. Der Button zeigt die Auswahl unter seinen Optionen, die Link-Karte im Block-Menü.
 - Bestehende Inhalte mit Markup des alten Plugins (`<a href target rel>`) rendern und bearbeiten sich unverändert; eine Migration gibt es nicht.
 - Seit 4.3.6 (Audit 4.3.6, AJS-08/AJS-09): Das Panel ergänzt `host:port` (`example.com:8080/x`, `localhost:3000`) zu `https://…` und eine reine E-Mail-Adresse zu `mailto:…`. Es lehnt Adressen mit Leerraum und Wörter ohne Schema, Punkt oder führendes `/ ./ ../ # ?` ab (`aria-invalid`, „Übernehmen“ gesperrt). `sanitizeEditableUrl()` (`window.CmsEditorLinkRel.sanitizeUrl`) speichert `/\host` und `\\host` als `//host`. Die Anzeige „Interner/Externer Link“ entfernt wie der Browser Tabulator und Zeilenumbrüche und liest `\` als `/`, wie `LinkRelPolicy::isExternal()`.
+
+## Zugriffsregel am Block (seit 4.6.1)
+
+`CMS/assets/js/editor-access-rules.js` lädt vor `editor-init.js` und fügt das Tune `cmsAccess` hinzu. Aktiv ist es, wenn der Rahmen des Editors `data-editorjs-access-rules` trägt (`CMS\Services\Access\BlockRules::editorAttributes()`) oder der geladene Text schon eine Blockregel hat. Sonst bleibt das Blockmenü, wie es ist.
+
+- Blockmenü „Sichtbar für“ öffnet ein `<dialog>` mit Auswahlfeld und Wirkung („Nur für“, „Nicht für“). Das Schloss am Block ist ein Knopf mit dem Namen der Regel als Text und öffnet denselben Dialog. Änderungen sagt ein Bereich mit `role="status"` an.
+- Die Regel geht beim Kopieren, Einfügen, Umwandeln, bei Rückgängig und in die englische Fassung mit. Enter in einem Block mit Regel gibt sie an den neuen Block weiter. Die Löschtaste verbindet keine Blöcke mit verschiedenen Regeln.
+- Spalten und andere Blöcke ohne Werkzeug zeigen ihre Regel am Platzhalter und lassen sich dort ändern. Bei Akkordeon und Spalten nennt das Schloss, dass die Regel auch für den Inhalt gilt.
+- „In normale Blöcke umwandeln“ überträgt die Regel des Vorlagen-Blocks auf jeden Block. Stehen in der Vorlage andere Regeln, bleibt sie eine Vorlage.
+- `window.CmsEditorAccessRules`: `create(holder, data, helpers)` für `createCmsEditor()`, `carry(tunes)` für das Übernehmen gespeicherter Angaben.
+
+Bedeutung und Rechte: [../../core/CONTENT-ACCESS.md](../../core/CONTENT-ACCESS.md#blöcke).
 
 ## Voreinstellungen (seit 4.5.0)
 

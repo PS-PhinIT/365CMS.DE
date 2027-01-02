@@ -1035,7 +1035,7 @@ class SecurityAuditModule
     }
 
     /**
-     * @return array<string, scalar|null>
+     * @return array<string, scalar|null|list<array{name: string, before: string, after: string}>>
      */
     private function normalizeAuditLogRow(mixed $row): array
     {
@@ -1059,7 +1059,44 @@ class SecurityAuditModule
             'category' => $this->truncateText((string) ($data['category'] ?? ''), 40),
             'severity' => $this->truncateText((string) ($data['severity'] ?? ''), 20),
             'ip_address' => $this->maskIpAddress((string) ($data['ip_address'] ?? '')),
+            'changes' => $this->auditChanges((string) ($data['metadata'] ?? '')),
         ];
+    }
+
+    /**
+     * Stand vor und nach einer Änderung, je geänderter Angabe eine Zeile (4.6.1). Leer, wenn der Eintrag beides nicht nennt.
+     *
+     * @return list<array{name: string, before: string, after: string}>
+     */
+    private function auditChanges(string $metadata): array
+    {
+        $data = str_contains($metadata, '"before"') || str_contains($metadata, '"after"') ? json_decode($metadata, true) : null;
+        if (!is_array($data)) {
+            return [];
+        }
+        $states = [$data['before'] ?? null, $data['after'] ?? null];
+        $named = array_all($states, static fn (mixed $state): bool => $state === null || (is_array($state) && $state !== [] && !array_is_list($state))) && $states !== [null, null];
+        $changes = [];
+        foreach ($named ? array_keys(($states[0] ?? []) + ($states[1] ?? [])) : [''] as $name) {
+            [$before, $after] = $named ? [$states[0][$name] ?? null, $states[1][$name] ?? null] : $states;
+            if ($before !== $after) {
+                $changes[] = ['name' => $this->truncateText((string) $name, 60), 'before' => $this->auditValue($before), 'after' => $this->auditValue($after)];
+            }
+        }
+
+        return array_slice($changes, 0, 30);
+    }
+
+    private function auditValue(mixed $value): string
+    {
+        $text = match (true) {
+            $value === null, $value === '', $value === [] => '–',
+            is_bool($value) => $value ? 'ja' : 'nein',
+            is_scalar($value) => (string) $value,
+            default => (string) json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE),
+        };
+
+        return $this->truncateText($this->sanitizeAuditText($text), self::MAX_AUDIT_DETAIL_LENGTH);
     }
 
     /**

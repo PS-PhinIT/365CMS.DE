@@ -22,6 +22,9 @@ namespace CMS\Services;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Access\ContentAccess;
+use CMS\Services\Content\Access\RuleFlags;
+use CMS\Services\Content\Translation\EnglishTextReader;
 use CMS\Services\ContentTypes\SearchDocument;
 use TeamTNT\TNTSearch\TNTSearch;
 use TeamTNT\TNTSearch\Stemmer\GermanStemmer;
@@ -40,10 +43,14 @@ final class SearchService
     private const DOCUMENT_TERM_LIMIT = 500;
 
     /**
-     * Aufbau der Dokumentindizes (Info `cms_format`). 2 = seit 4.3.6: Auszug ungekürzt im Index (Audit 4.3.6 PERF-22).
+     * Aufbau der Dokumentindizes (Info `cms_format`). 2 = seit 4.3.6: Auszug ungekürzt im Index (Audit 4.3.6 PERF-22). 3 = seit 4.6.1:
+     * zwei Felder je Dokument. Titel, Auszug und freie Felder stehen unter der Nummer, der Text unter der negativen Nummer. So zählt ein
+     * Wort aus gesperrtem Text nur für Berechtigte, und eine geänderte Regel braucht keinen neuen Index. Format 2 bleibt benutzbar.
      * Die Vorauswahl der Seitensuche nutzt nur Indizes dieses Stands; ältere zeigt die Verwaltung als „Neuaufbau nötig“.
      */
-    public const DOCUMENT_INDEX_FORMAT = 2;
+    public const DOCUMENT_INDEX_FORMAT = 3;
+    private const FORMAT_FULL_EXCERPT = 2;
+    private const FORMAT_TWO_FIELDS = 3;
 
     /** Stemmer je Sprachcode (erste zwei Buchstaben); unbekannte Sprachen ohne Stemming. */
     private const LOCALE_STEMMERS = [
@@ -385,9 +392,16 @@ final class SearchService
             $this->tnt->setFuzziness($fuzzy);
 
             $result = $this->tnt->search($query, $limit);
+            $ids = $result['ids'] ?? [];
+            $type = ['pages' => 'page', 'posts' => 'post'][$indexName] ?? '';
+            if ($type !== '' && $ids !== [] && ContentAccess::fullTextSql('', $type) !== '1 = 1') {
+                // 4.6.1: Dieser Index kennt nur ein Feld. Treffer, die allein der gesperrte Text liefert, entfallen samt ihrer Zahl.
+                $ids = $this->withoutLockedMatches(array_map(intval(...), $ids), $type, $query);
+                $result['hits'] = count($ids);
+            }
 
             return [
-                'ids'            => $result['ids'] ?? [],
+                'ids'            => $ids,
                 'hits'           => $result['hits'] ?? 0,
                 'execution_time' => $result['execution_time'] ?? '0 ms',
             ];
@@ -404,7 +418,40 @@ final class SearchService
     }
 
     /**
+     * Treffer der Indizes `pages` und `posts` ohne die, deren Suchwort nur in Text steht, den die Person nicht lesen darf.
+     *
+     * @param list<int> $ids
+     * @return list<int>
+     */
+    private function withoutLockedMatches(array $ids, string $type, string $query): array
+    {
+        $table = $this->prefix . ($type === 'page' ? 'pages' : 'posts');
+        $ruled = implode(' OR ', array_map(static fn (string $column): string => "{$column} LIKE '%cmsAccess%'", explode(', ', EnglishTextReader::columns($type, '', ['content']))));
+        $rows = $this->db->get_results(
+            'SELECT id, ' . EnglishTextReader::columns($type, '', ['title', 'excerpt', 'slug', 'content']) . ContentAccess::columnsSql('', $type)
+            . " FROM {$table} WHERE id IN (" . implode(', ', $ids) . ') AND (NOT COALESCE((' . ContentAccess::fullTextSql('', $type) . "), 0) OR {$ruled})"
+        ) ?: [];
+        $other = array_flip(['id', 'access_rule_id', 'category_id', 'author_id', 'status', ContentAccess::KEY_STATE, ContentAccess::KEY_RULE]);
+        $words = SiteSearchService::parseQuery($query)['words'];
+        $remove = array_fill_keys(array_map(static fn (object $row): int => (int) $row->id, $rows), true);
+        foreach (ContentAccess::redactRows($rows, $type) as $row) {
+            $text = '';
+            foreach (array_diff_key((array) $row, $other) as $value) {
+                $text .= ' ' . SiteSearchService::plainText((string) $value);
+            }
+            $text = SiteSearchService::fold($text);
+            if (array_any($words, static fn (string $word): bool => SiteSearchService::matchingTerms($text, [SiteSearchService::fold($word)], 'de') !== null)) {
+                unset($remove[(int) $row->id]);
+            }
+        }
+
+        return array_values(array_filter($ids, static fn (int $id): bool => !isset($remove[$id])));
+    }
+
+    /**
      * Übergreifende Suche über Pages + Posts (+ registrierte Plugin-Indizes).
+     *
+     * Seit 4.6.1 gehen die Zeilen durch ContentAccess::redactRows(): Gesperrter Text ist leer.
      *
      * @return array Array mit Ergebnis-Datensätzen (angereichert mit _type, _type_label, slug, title, meta_description)
      */
@@ -415,7 +462,7 @@ final class SearchService
         // Pages
         $pageResult = $this->search($query, 'pages', $limit, $fuzzy);
         if (!empty($pageResult['ids'])) {
-            $rows = $this->fetchRowsByIds("{$this->prefix}pages", $pageResult['ids']);
+            $rows = ContentAccess::redactRows($this->fetchRowsByIds("{$this->prefix}pages", $pageResult['ids']), 'page');
             foreach ($rows as $row) {
                 $row['_type']       = 'page';
                 $row['_type_label'] = 'Seite';
@@ -426,7 +473,7 @@ final class SearchService
         // Posts
         $postResult = $this->search($query, 'posts', $limit, $fuzzy);
         if (!empty($postResult['ids'])) {
-            $rows = $this->fetchRowsByIds("{$this->prefix}posts", $postResult['ids']);
+            $rows = ContentAccess::redactRows($this->fetchRowsByIds("{$this->prefix}posts", $postResult['ids']), 'post');
             foreach ($rows as $row) {
                 $row['_type']       = 'post';
                 $row['_type_label'] = 'Beitrag';
@@ -574,6 +621,10 @@ final class SearchService
             $row = $stmt->fetch(\PDO::FETCH_ASSOC);
 
             if ($row) {
+                foreach (array_filter(array_keys($row), static fn (string $name): bool => str_starts_with($name, 'content')) as $column) {
+                    // Blöcke mit Zugriffsregel kommen nie in den Index.
+                    $row[$column] = ContentAccess::withoutRuledBlocks((string) $row[$column]);
+                }
                 // Dokument existiert und ist published → Update/Insert
                 $this->tnt->engine->update($docId, $row);
             } else {
@@ -794,6 +845,7 @@ final class SearchService
 
         try {
             $pdo->beginTransaction();
+            $twoFields = self::hasFormat($pdo, self::FORMAT_TWO_FIELDS);
             $store = $pdo->prepare('INSERT OR REPLACE INTO cms_documents (id, title, url, excerpt, updated_at) VALUES (?, ?, ?, ?, ?)');
             foreach ($documents as $document) {
                 if (!$document instanceof SearchDocument || $document->id <= 0
@@ -802,14 +854,21 @@ final class SearchService
                 }
 
                 $engine->delete($document->id);
+                $separate = $twoFields && $document->openText !== null;
+                if ($twoFields) {
+                    $engine->delete(-$document->id);
+                }
                 // Audit 4.3.6 (PERF-22): In den Index kommt der ungekürzte Auszug; die gekürzte Fassung ist nur für die Anzeige
                 // (cms_documents). Sonst fände die Vorauswahl Wörter nicht, die nur hinten in einem langen Auszug stehen.
                 $engine->insert([
                     'id' => $document->id,
                     'title' => $document->title,
-                    'excerpt' => $document->fullExcerpt !== '' ? $document->fullExcerpt : $document->excerpt,
-                    'content' => $document->content,
+                    'excerpt' => $separate && $document->excerptFromText ? '' : ($document->fullExcerpt !== '' ? $document->fullExcerpt : $document->excerpt),
+                    'content' => $separate ? $document->openText : $document->content,
                 ]);
+                if ($separate && $document->content !== '') {
+                    $engine->insert(['id' => -$document->id, 'content' => $document->content]);
+                }
                 $store->execute([
                     $document->id,
                     mb_substr($document->title, 0, 500),
@@ -859,6 +918,7 @@ final class SearchService
             $forget = $pdo->prepare('DELETE FROM cms_documents WHERE id = ?');
             foreach ($ids as $id) {
                 $tnt->engine->delete($id);
+                $tnt->engine->delete(-$id);
                 $forget->execute([$id]);
             }
             $pdo->commit();
@@ -1012,7 +1072,8 @@ final class SearchService
             $pdo = $this->openDocumentPdo($path);
             $stats['documents'] = (int) $pdo->query('SELECT COUNT(*) FROM cms_documents')->fetchColumn();
             $stats['built_at'] = (string) self::readInfo($pdo, 'cms_built_at');
-            $stats['outdated'] = !self::hasCurrentFormat($pdo);
+            // Ein Index in Format 2 liefert dieselben Treffer; erst mit Zugriffsregeln lohnt der Neuaufbau.
+            $stats['outdated'] = !self::hasFormat($pdo, RuleFlags::hasAccessRules() ? self::FORMAT_TWO_FIELDS : self::FORMAT_FULL_EXCERPT);
         } catch (\Throwable $e) {
             $this->logger->warning('Suchindex: Kennzahlen konnten nicht gelesen werden.', [
                 'type' => $type,
@@ -1046,9 +1107,11 @@ final class SearchService
      * Dokument-IDs, die jedes Wort enthalten (nach Tokenizer und Stemmer der Indexsprache).
      *
      * @param list<string> $words
+     * @param (\Closure(list<int>): list<int>)|null $readable 4.6.1: welche dieser Nummern die Person ganz lesen darf. Gefragt wird nur nach
+     *     Dokumenten, die ein Wort allein im Text enthalten; die übrigen davon entfallen. Ohne Angabe zählt jeder Text.
      * @return array<int, float> ID => Relevanz, absteigend sortiert
      */
-    public function searchDocumentIndex(string $type, string $locale, array $words, int $limit = 200): array
+    public function searchDocumentIndex(string $type, string $locale, array $words, int $limit = 200, ?\Closure $readable = null): array
     {
         $tnt = $this->openDocumentIndex($type, $locale, false, false);
         if ($tnt === null) {
@@ -1056,15 +1119,26 @@ final class SearchService
         }
 
         $scores = null;
+        $inText = [];
         try {
+            $factor = self::hasFormat($tnt->engine->index, self::FORMAT_TWO_FIELDS) ? 2 : 1;
+            $tnt->engine->maxDocs = self::DOCUMENT_TERM_LIMIT * $factor;
             foreach ($words as $word) {
                 $word = (string) $word;
                 if ($tnt->breakIntoTokens($word) === []) {
                     continue;
                 }
 
-                $result = $tnt->search($word, self::DOCUMENT_TERM_LIMIT);
-                $wordScores = is_array($result['docScores'] ?? null) ? $result['docScores'] : [];
+                $result = $tnt->search($word, self::DOCUMENT_TERM_LIMIT * $factor);
+                $wordScores = [];
+                $open = [];
+                foreach (is_array($result['docScores'] ?? null) ? $result['docScores'] : [] as $id => $score) {
+                    $wordScores[abs((int) $id)] = ($wordScores[abs((int) $id)] ?? 0.0) + (float) $score;
+                    if ((int) $id > 0) {
+                        $open[(int) $id] = true;
+                    }
+                }
+                $inText += array_diff_key($wordScores, $open);
                 $next = [];
                 if ($scores === null) {
                     foreach ($wordScores as $id => $score) {
@@ -1095,6 +1169,10 @@ final class SearchService
         if ($scores === null) {
             return [];
         }
+        $inText = $readable !== null ? array_intersect_key($inText, $scores) : [];
+        if ($inText !== []) {
+            $scores = array_diff_key($scores, array_diff_key($inText, array_flip($readable(array_keys($inText)))));
+        }
 
         arsort($scores);
 
@@ -1109,7 +1187,7 @@ final class SearchService
      * ist dessen Grundform, oder das Wort setzt einen Begriff über dessen Ende hinaus fort (Begriffe sind Grundformen:
      * „bedingung“ trifft „beding“ aus „Bedingungen“). Begriffe mit Akzenten faltet die SQLite-Funktion `cms_fold_match`, denn
      * LIKE in SQLite unterscheidet „é“ und „e“. Die Menge ist damit eine Obermenge der Treffer des Textabgleichs; die
-     * Seitensuche prüft jede Zeile danach wie bisher per LIKE und Textabgleich.
+     * Seitensuche prüft jede Zeile danach wie bisher per LIKE und Textabgleich, gesperrten Text dabei nur bei Leserecht.
      *
      * @param list<string> $words Wörter der Suche (klein geschrieben)
      * @return list<int>|null null = kein Index, Index älteren Aufbaus (DOCUMENT_INDEX_FORMAT), Fehler oder mehr als `$limit`
@@ -1126,7 +1204,7 @@ final class SearchService
         $candidates = null;
         try {
             $pdo = $this->openDocumentPdo($this->storagePath . self::documentIndexFile($type, $locale));
-            if (!self::hasCurrentFormat($pdo) || !$pdo instanceof \Pdo\Sqlite) {
+            if (!self::hasFormat($pdo, self::FORMAT_FULL_EXCERPT) || !$pdo instanceof \Pdo\Sqlite) {
                 return null;
             }
 
@@ -1136,30 +1214,23 @@ final class SearchService
                 return $matcher((string) $term) ? 1 : 0;
             }, 1, \Pdo\Sqlite::DETERMINISTIC);
 
+            $tokens = [];
             foreach ($words as $word) {
-                foreach ($tnt->breakIntoTokens((string) $word) as $token) {
-                    $token = (string) $token;
-                    if ($token === '') {
-                        continue;
-                    }
+                array_push($tokens, ...array_filter(array_map(strval(...), $tnt->breakIntoTokens((string) $word)), static fn (string $token): bool => $token !== ''));
+            }
+            // Ein einzelner Begriff, der zu häufig für eine IN-Liste ist, scheidet schon an der Grenze aus. Mehrere schränken einander ein.
+            $stop = count($tokens) === 1 ? ' LIMIT ' . ($limit + 1) : '';
+            foreach ($tokens as $token) {
+                [$sql, $params, $matcher] = self::candidateTermQuery($token, $stemmer);
+                // Titel und Text eines Dokuments stehen unter positiver und negativer Nummer (DOCUMENT_INDEX_FORMAT 3).
+                $stmt = $pdo->prepare('SELECT DISTINCT ABS(d.doc_id) FROM doclist d WHERE d.term_id IN (SELECT w.id FROM wordlist w WHERE ' . $sql . ')' . $stop);
+                $stmt->execute($params);
+                $ids = array_fill_keys(array_map(intval(...), $stmt->fetchAll(\PDO::FETCH_COLUMN) ?: []), true);
+                $stmt = null;
 
-                    [$sql, $params, $matcher] = self::candidateTermQuery($token, $stemmer);
-                    $stmt = $pdo->prepare('SELECT DISTINCT d.doc_id FROM doclist d WHERE d.term_id IN (SELECT w.id FROM wordlist w WHERE ' . $sql . ')');
-                    $stmt->execute($params);
-                    $ids = [];
-                    foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) ?: [] as $id) {
-                        $ids[(int) $id] = true;
-                    }
-                    $stmt = null;
-
-                    $candidates = $candidates === null ? $ids : array_intersect_key($candidates, $ids);
-                    if ($candidates === []) {
-                        return [];
-                    }
-                    if (count($candidates) > $limit) {
-                        // Zu häufig für eine IN-Liste: weitere Wörter können noch einschränken.
-                        continue;
-                    }
+                $candidates = $candidates === null ? $ids : array_intersect_key($candidates, $ids);
+                if ($candidates === []) {
+                    return [];
                 }
             }
         } catch (\Throwable $e) {
@@ -1273,10 +1344,10 @@ final class SearchService
         return $glob ??= '*[' . implode('', array_keys(SiteSearchService::FOLD_MAP)) . ']*';
     }
 
-    /** Index im Aufbau DOCUMENT_INDEX_FORMAT (oder neuer)? */
-    private static function hasCurrentFormat(\PDO $pdo): bool
+    /** Index in diesem Aufbau (oder neuer)? Siehe DOCUMENT_INDEX_FORMAT. */
+    private static function hasFormat(\PDO $pdo, int $format): bool
     {
-        return (int) (self::readInfo($pdo, 'cms_format') ?? '0') >= self::DOCUMENT_INDEX_FORMAT;
+        return (int) (self::readInfo($pdo, 'cms_format') ?? '0') >= $format;
     }
 
     /**

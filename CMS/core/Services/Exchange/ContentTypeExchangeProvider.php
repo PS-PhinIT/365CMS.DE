@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Exchange;
 
+use CMS\Services\Access\AccessExchange;
 use CMS\Services\Content\Types\ContentTypeDefinition;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\ContentTypes\ExchangeFilter;
@@ -131,7 +132,7 @@ final class ContentTypeExchangeProvider implements ExchangeProvider
         $saved = $this->repository->save($existing->id ?? 0, $record);
 
         return $saved['success']
-            ? new ImportResult($existing !== null ? ImportResult::UPDATED : ImportResult::CREATED, (int) $saved['id'], '')
+            ? new ImportResult($existing !== null ? ImportResult::UPDATED : ImportResult::CREATED, (int) $saved['id'], '', AccessExchange::applyDefault(self::TYPE, $preview->conflictKey, $record, $context))
             : new ImportResult(ImportResult::FAILED, null, (string) ($saved['error'] ?? __('exchange.error.save')));
     }
 }

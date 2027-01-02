@@ -16,6 +16,7 @@ namespace CMS\Services\Search;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
@@ -28,7 +29,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-abstract class AbstractTableSearchProvider implements SearchDocumentProvider, ReportsChangedDocuments
+abstract class AbstractTableSearchProvider implements SearchDocumentProvider, ReportsChangedDocuments, ReadsForViewer
 {
     private const EXCERPT_LENGTH = 300;
     private const MAX_BATCH = 500;
@@ -132,9 +133,37 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
         return is_array($row) ? $this->toDocument($row, $locale) : null;
     }
 
+    public function documentsForViewer(array $ids, string $locale): array
+    {
+        $ids = array_slice(array_values(array_unique(array_filter($ids, static fn (int $id): bool => $id > 0))), 0, self::MAX_BATCH);
+        $where = $this->visibility($locale, true);
+        if ($where === null || $ids === []) {
+            return [];
+        }
+        try {
+            $rows = $this->db->execute(
+                'SELECT ' . $this->selectList($locale) . ContentAccess::columnsSql('c', $this->type()) . ' FROM ' . $this->tableName() . ' c WHERE ' . $where['sql'] . ' AND c.id IN (' . implode(', ', $ids) . ')',
+                $where['params']
+            )->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+        } catch (\Throwable $e) {
+            $this->logFailure('viewer', $locale, $e);
+
+            return [];
+        }
+        ContentLocalizationService::getInstance()->primeTranslations($this->translationType(), array_column($rows, 'id'), $locale);
+        $documents = [];
+        // Erst die Sprachfassung, dann schwärzen: Sie bringt ihren Text mit.
+        foreach (ContentAccess::redactRows(array_map(fn (array $row): array => TranslationRepository::getInstance()->hydrate($this->translationType(), $row, $locale), $rows), $this->type()) as $row) {
+            $documents[(int) $row['id']] = $this->toDocument($row, $locale, false);
+        }
+
+        return $documents;
+    }
+
     /**
      * Titel und Adresse öffentlich sichtbarer Inhalte ohne deren Text (4.4.0, V44-09, Verweise in eigenen Feldern). Entwürfe,
-     * geplante, private und gelöschte Inhalte fehlen in der Rückgabe.
+     * geplante, private und gelöschte Inhalte fehlen in der Rückgabe, seit 4.6.1 auch solche, die der Filter
+     * `cms_content_access_decision` Gästen ganz verbirgt.
      *
      * @param list<int> $ids
      * @return array<int, array{title: string, url: string}>
@@ -150,10 +179,12 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
         $links = [];
         try {
             $rows = $this->db->execute(
-                'SELECT ' . $this->selectList($locale, ['title', 'slug'], false) . ' FROM ' . $this->tableName() . ' c WHERE ' . $where['sql']
+                'SELECT ' . $this->selectList($locale, ['title', 'slug'], false) . ContentAccess::columnsSql('c', $this->type()) . ' FROM ' . $this->tableName() . ' c WHERE ' . $where['sql']
                 . ' AND c.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')',
                 [...$where['params'], ...$ids]
             )->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+            // Immer wie für Gäste: Die Titel kommen auch in den Suchindex und in Antworten, die alle teilen.
+            $rows = ContentAccess::asGuest(fn (): array => ContentAccess::redactRows($rows, $this->type()));
             ContentLocalizationService::getInstance()->primeTranslations($this->translationType(), $ids, $locale);
             foreach ($rows as $row) {
                 $row = TranslationRepository::getInstance()->hydrate($this->translationType(), $row, $locale);
@@ -262,9 +293,10 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
     }
 
     /**
+     * @param bool $viewer auch verborgene Inhalte, die die angemeldete Person lesen darf
      * @return array{sql:string, params:list<mixed>}|null
      */
-    private function visibility(string $locale): ?array
+    private function visibility(string $locale, bool $viewer = false): ?array
     {
         if (preg_match('/^[a-z]{2}(?:-[a-z]{2})?$/', $locale) !== 1 || !$this->hasColumn('id')) {
             return null;
@@ -275,7 +307,11 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
             return null;
         }
 
-        $conditions = [$this->hasColumn('published_at') ? \cms_post_publication_where('c') : "c.status = 'published'"];
+        $conditions = [match (true) {
+            !$this->hasColumn('published_at') => "c.status = 'published'",
+            $viewer => ContentAccess::listSql('c', $this->type()),
+            default => \cms_post_publication_where('c'),
+        }];
         if ($this->hasColumn('trashed_at')) {
             $conditions[] = 'c.trashed_at IS NULL';
         }
@@ -325,9 +361,9 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
     /**
      * @param array<string, mixed> $row
      */
-    private function toDocument(array $row, string $locale): SearchDocument
+    private function toDocument(array $row, string $locale, bool $hydrate = true): SearchDocument
     {
-        $row = TranslationRepository::getInstance()->hydrate($this->translationType(), $row, $locale);
+        $row = $hydrate ? TranslationRepository::getInstance()->hydrate($this->translationType(), $row, $locale) : $row;
         $title = trim(\CMS\PlainText::stripTags($this->firstValue($row, $this->localizedColumns('title', $locale))));
         $content = SiteSearchService::plainText($this->firstValue($row, $this->localizedColumns('content', $locale)), $locale);
         $excerpt = SiteSearchService::plainText($this->firstValue($row, $this->localizedColumns('excerpt', $locale)), $locale);
@@ -348,7 +384,9 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
         $customFields = $row[CustomFieldService::COLUMN] ?? null;
         if (is_string($customFields) && $customFields !== '') {
             $content = trim($content . "\n" . CustomFieldService::getInstance()->searchText($customFields, $locale, $this->type(), $row));
+            $openFields = ContentAccess::teaserFields($customFields);
         }
+        $openText = ($openFields ?? null) !== null ? CustomFieldService::getInstance()->searchText($openFields, $locale, $this->type(), $row) : '';
 
         $updatedAt = '';
         foreach (['content_updated_at', 'updated_at', 'published_at', 'created_at'] as $column) {
@@ -368,7 +406,9 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
             $this->buildUrl($row, $locale),
             $excerpt,
             $updatedAt,
-            $fullExcerpt
+            $fullExcerpt,
+            $openText,
+            !$manualExcerpt
         );
     }
 

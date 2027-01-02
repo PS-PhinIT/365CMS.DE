@@ -15,11 +15,13 @@ namespace CMS\Services\Exchange;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Access\AccessExchange;
 use CMS\Services\ContentTypes\ImportContext;
 use CMS\Services\ContentTypes\ImportResult;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\LocaleRegistry;
@@ -75,17 +77,21 @@ final class TranslationExchange
         return $records;
     }
 
-    /** Nach dem Speicher-Hook des Inhalts aufrufen: Der Spiegel der Spalten steht dann schon. */
-    public static function import(string $type, int $id, mixed $records, ImportContext $context): void
+    /**
+     * Nach dem Speicher-Hook des Inhalts aufrufen: Der Spiegel der Spalten steht dann schon.
+     *
+     * @return string Hinweis auf Sprachfassungen, die wegen ihrer Blockregeln beim alten Stand blieben (4.6.1); sonst leer
+     */
+    public static function import(string $type, int $id, mixed $records, ImportContext $context): string
     {
         $source = TranslationRepository::TYPES[$type] ?? null;
         if (!is_array($records) || $records === [] || $source === null || $id <= 0) {
-            return;
+            return '';
         }
         $db = Database::instance();
         $entity = $db->execute("SELECT * FROM {$db->getPrefix()}{$source['table']} WHERE id = ?", [$id])->fetch(\PDO::FETCH_ASSOC);
         if (!is_array($entity)) {
-            return;
+            return '';
         }
         $entity = FeatureTranslation::source($type, $entity);
         $repository = TranslationRepository::getInstance();
@@ -93,6 +99,7 @@ final class TranslationExchange
         // Freigabepflicht (4.5.0): Ohne Freigaberecht bleiben auch die Sprachfassungen Entwürfe.
         $workflowType = $type === 'content_entry' ? ContentEntryRepository::getInstance()->typeOf($id)->key ?? '' : $type;
         $draftsOnly = $context->importAsDraft || PublishGate::instance()->holdsNew($workflowType);
+        $notices = [];
         foreach (array_slice($records, 0, count(LocaleRegistry::KNOWN)) as $record) {
             $locale = is_array($record) && is_string($record['locale'] ?? null) ? $record['locale'] : '';
             if (!isset(LocaleRegistry::KNOWN[$locale]) || $locale === LocaleRegistry::SOURCE) {
@@ -119,6 +126,14 @@ final class TranslationExchange
                 $content = is_string($record['content'] ?? null) && $record['content'] !== '' ? ExchangeSupport::rewriteMedia($record['content'], $context) : '';
                 $content = $type === FeatureTranslation::KB_ENTRY ? FeatureTranslation::clean($content) : ($content !== '' ? ExchangeSupport::editorJson($content) : '');
                 $existing = $repository->find($type, $id, $locale);
+                // Blockregeln (4.6.1, D46-50): gleiche Prüfung wie im Übersetzungseditor.
+                $refused = $existing !== null && ContentWorkflow::isSupportedType($workflowType)
+                    ? AccessExchange::blockRefusal($workflowType, ['status' => $existing['status'], 'content' => TranslationEditorService::snapshot($existing)['content'] ?? '', 'content_en' => ''] + $entity, ['content' => (string) $content], $context)
+                    : null;
+                if ($refused !== null) {
+                    $notices[] = strtoupper($locale) . ': ' . $refused;
+                    continue;
+                }
                 if ($existing !== null) {
                     // Die ersetzte Fassung bleibt als Version, wie beim Speichern im Editor (4.5.0).
                     $repository->addRevision($type, $id, $locale, TranslationEditorService::snapshot($existing), max(0, $context->userId));
@@ -146,6 +161,8 @@ final class TranslationExchange
                 Logger::instance()->withChannel('exchange')->warning('Import einer Sprachfassung fehlgeschlagen.', ['type' => $type, 'locale' => $locale, 'exception' => $e->getMessage()]);
             }
         }
+
+        return implode(' ', $notices);
     }
 
     /**

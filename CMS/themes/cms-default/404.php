@@ -45,7 +45,7 @@ $recentPosts = meridian_get_recent_posts(3);
                 </a>
                 <?php endif; ?>
                 <div class="card-body">
-                    <?php echo meridian_post_sponsored_badge($post); ?><h3 class="card-title">
+                    <?php echo meridian_access_badge($post), meridian_post_sponsored_badge($post); ?><h3 class="card-title">
                         <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>">
                             <?php echo htmlspecialchars($post['title']); ?>
                         </a>

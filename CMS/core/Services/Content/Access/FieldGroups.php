@@ -31,8 +31,6 @@ final class FieldGroups
     public const EDIT = '@edit';
     public const SYSTEM = '@system';
 
-    public const CONTENT_UPDATED = ['content_updated_date', 'content_updated_time'];
-
     /** Termine, die im Formular bei Status und Aktionen stehen und trotzdem zur Gruppe „Termine“ gehören */
     public const PLANNING = ['planned_date', 'planned_time', 'review_done'];
 

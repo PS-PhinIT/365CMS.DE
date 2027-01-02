@@ -80,11 +80,13 @@ class CommentService
      * Datum und ID, passend zum Index `idx_comments_post_status_date (post_id, status, post_date)` (Schema v29): kein
      * Filesort, auch bei vielen Kommentaren.
      *
+     * 4.6.1: Kommentare verraten den Text. Wer den Beitrag nicht ganz lesen darf, bekommt keine, auch keine Anzahl.
+     *
      * @return array<object>
      */
     public function getApprovedForPost(int $postId, ?int $limit = null, int $offset = 0): array
     {
-        if ($postId <= 0) {
+        if ($postId <= 0 || !$this->isReadable($postId)) {
             return [];
         }
 
@@ -119,7 +121,7 @@ class CommentService
     /** Anzahl freigegebener Kommentare eines Beitrags (eigene Zählung, damit die Liste seitenweise laden kann). */
     public function countApprovedForPost(int $postId): int
     {
-        if ($postId <= 0) {
+        if ($postId <= 0 || !$this->isReadable($postId)) {
             return 0;
         }
 
@@ -159,7 +161,7 @@ class CommentService
      */
     public function pageForComment(int $postId, int $commentId, int $perPage = self::COMMENTS_PER_PAGE): int
     {
-        if ($postId <= 0 || $commentId <= 0) {
+        if ($postId <= 0 || $commentId <= 0 || !$this->isReadable($postId)) {
             return 0;
         }
 
@@ -776,6 +778,12 @@ class CommentService
         return (string) (OptionStore::getInstance()->get('comments_enabled') ?? '1') !== '0';
     }
 
+    /** Darf die angemeldete Person den Beitrag ganz lesen? Ohne Zugriffsregeln immer, ohne Abfrage. */
+    private function isReadable(int $postId): bool
+    {
+        return !Content\Access\RuleFlags::hasAccessRules() || Access\ContentAccess::decide(['id' => $postId], 'post')->isFull();
+    }
+
     private function isCommentablePost(int $postId): bool
     {
         if (!$this->areCommentsEnabledGlobally()) {
@@ -795,7 +803,9 @@ class CommentService
         }
 
         // 4.6.1 (B46-06): Vor dem Termin ist der Beitrag nicht öffentlich und nimmt keine Kommentare an.
-        return Content\Publication::isPublic($row)
+        // Einen verborgenen Beitrag mit Zugriffsregel kommentieren die Personen, die ihn lesen dürfen.
+        return (Content\Publication::isPublic($row) || in_array($postId, Access\ContentAccess::readableHidden('post'), true))
+            && $this->isReadable($postId)
             && (int) ($row->allow_comments ?? 0) === 1;
     }
 

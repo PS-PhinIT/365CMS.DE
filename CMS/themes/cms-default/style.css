@@ -1,7 +1,7 @@
 /*
 Theme Name: Meridian CMS Default
 Description: Das offizielle CMS-Default Theme – editorial, klar, charakterstark. Warm Off-White + Near-Black + Deep Amber. Ideal für Blogs, Magazine und Wissensportale.
-Version: 1.3.5
+Version: 1.3.6
 Author: PHINIT.DE
 Author URI: https://phinit.de
 Tags: editorial, magazine, blog, responsive, cms, default
@@ -2068,6 +2068,16 @@ img { display: block; max-width: 100%; }
 .meridian-sponsored-notice { margin: 0 0 1.5rem; padding: .75rem 1rem; border-left: 4px solid #9a3412; border-radius: 6px; background: #fff7ed; color: #7c2d12; font-family: var(--font-sans); font-size: .92rem; line-height: 1.5; }
 .meridian-sponsored-notice .cms-sponsored-notice__label { margin-right: .35rem; text-transform: uppercase; letter-spacing: .04em; }
 .meridian-sponsored-notice a { color: inherit; text-decoration: underline; }
+/* Zugriffsregeln (CMS 4.6.1): Farben für Hinweis und Kennzeichen; Aufbau in assets/css/content-access.css des Kerns. Text mindestens 7:1,
+   Rahmen des Kennzeichens mindestens 4,5:1 auf Weiß und --ground. */
+.cms-access-notice { --cms-access-bg: var(--surface-tint); --cms-access-border: var(--rule-heavy); --cms-access-button-bg: var(--ink); --cms-access-button-color: #fff; color: var(--ink); font-family: var(--font-sans); }
+.meridian-access-badge { --cms-access-bg: var(--surface); color: var(--ink-soft); font-family: var(--font-sans); margin: 0 .35rem .2rem 0; }
+.art-meta .meridian-access-badge, .card-footer .meridian-access-badge, .hero-meta .meridian-access-badge { margin-bottom: 0; }
+.rc-body > .meridian-access-badge { align-self: flex-start; }
+/* Schmale Karten: Das Kennzeichen steht über Datum und Link statt dazwischen. */
+.card-footer:has(.meridian-access-badge) { flex-wrap: wrap; row-gap: .4rem; }
+.card-footer:has(.meridian-access-badge)::before { content: ""; order: -1; flex-basis: 100%; }
+.card-footer .meridian-access-badge { order: -2; }
 /* Sichtbarer Werbehinweis hinter Werbelinks (Einstellung „seo_sponsored_link_marker“, D435-18). */
 .cms-ad-marker { margin-left: .2em; color: var(--ink-soft, #44443f); font-size: .85em; white-space: nowrap; }
 

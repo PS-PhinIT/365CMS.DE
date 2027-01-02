@@ -68,7 +68,7 @@ function editorPage(params) {
         .concat(editorCss, [asset('css/admin-post-editor.css', min)]);
     const scripts = editorJsFiles().map((file) => '/assets/editorjs/' + file)
         .concat(['js/editor-blocks/block-preview.js', 'js/editor-blocks/timeline-block.js', 'js/editor-blocks/incident-block.js',
-            'js/editor-link-properties.js', 'js/editor-init.js', 'js/admin-content-editor.js'].map((file) => asset(file, min)));
+            'js/editor-link-properties.js', 'js/editor-access-rules.js', 'js/editor-init.js', 'js/admin-content-editor.js'].map((file) => asset(file, min)));
     const editorConfig = {
         formId: 'postForm',
         mediaUploadUrl: '/api/media',

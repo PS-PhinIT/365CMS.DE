@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Content\Types;
 
+use CMS\Services\Access\AccessRuleRepository;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\SEO\EntrySchema;
 
@@ -86,7 +87,7 @@ final class ContentTypeDefinition
             $flag('sitemap'),
             !empty($row['is_active']),
             EntrySchema::normalize($settings['schema'] ?? null),
-            is_numeric($settings['access_rule_id'] ?? null) ? max(0, (int) $settings['access_rule_id']) : null,
+            AccessRuleRepository::storedRule($settings['access_rule_id'] ?? null),
         );
     }
 

@@ -25,6 +25,7 @@ namespace CMS\Services;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
 
 if (!defined('ABSPATH')) {
@@ -281,10 +282,13 @@ final class SiteSearchService
         self::$blockTextResolvers[$blockType] = \Closure::fromCallable($resolver);
     }
 
-    /** Sichtbarer Text aus Editor.js-JSON oder HTML; `$locale` wählt bei verweisenden Blöcken die Sprache. */
+    /**
+     * Sichtbarer Text aus Editor.js-JSON oder HTML; `$locale` wählt bei verweisenden Blöcken die Sprache. Blöcke mit Zugriffsregel fehlen
+     * immer (4.6.1), auch in wiederverwendbaren Blöcken: Suchindex und Trefferliste gelten für alle Personen.
+     */
     public static function plainText(string $content, string $locale = 'de'): string
     {
-        $content = trim($content);
+        $content = trim(ContentAccess::withoutRuledBlocks($content));
         if ($content === '') {
             return '';
         }
@@ -406,9 +410,11 @@ final class SiteSearchService
      * `_search_date`. Optional `index` = `['type' => …, 'locale' => …]`: Treffer des Suchindex werden
      * zusätzlich geprüft; Treffer nur über die Grundform zählen halb. Optional `extra` (weitere Spalten für die LIKE-Vorauswahl)
      * mit `extra_text` (Spaltenwert → durchsuchbarer Text): Ein Treffer zählt nur, wenn der Text ihn enthält, nicht der Rohwert.
+     * Optional `access` (4.6.1) = `post`, `page` oder Schlüssel eines Inhaltstyps: `content` und `extra` zählen nur, wo die Person den Text
+     * ganz lesen darf, sonst bleiben Titel, Auszug und Felder mit „Im Teaser zeigen“. `where` dazu aus ContentAccess::listSql().
      *
      * @param array{query:string, terms:list<string>, words:list<string>, variants?:array<string, list<string>>} $parsed
-     * @param array{table:string, alias:string, where:string, params?:list<mixed>, title:list<string>, excerpt:list<string>, content:list<string>, date:list<string>, extra?:list<string>, extra_text?:callable(string): string, index?:array{type:string, locale:string}} $source
+     * @param array{table:string, alias:string, where:string, params?:list<mixed>, title:list<string>, excerpt:list<string>, content:list<string>, date:list<string>, extra?:list<string>, extra_text?:callable(string): string, index?:array{type:string, locale:string}, access?:string} $source
      * @return list<array<string, mixed>>
      */
     public function searchTable(array $parsed, array $source): array
@@ -418,10 +424,13 @@ final class SiteSearchService
         }
 
         $alias = $source['alias'];
+        $readable = isset($source['access']) ? ContentAccess::fullTextSql($alias, $source['access']) : '1 = 1';
+        $guarded = $readable !== '1 = 1';
+        $ifReadable = static fn (string $expression): string => $guarded && $expression !== '' ? "CASE WHEN {$readable} THEN {$expression} END" : $expression;
         $searchable = array_values(array_filter([
             self::columnExpression($alias, $source['title']),
             self::columnExpression($alias, $source['excerpt']),
-            self::columnExpression($alias, $source['content']),
+            $ifReadable(self::columnExpression($alias, $source['content'])),
             self::columnExpression($alias, $source['extra'] ?? []),
         ], static fn(string $expression): bool => $expression !== ''));
 
@@ -456,7 +465,10 @@ final class SiteSearchService
                 $source['extra'] ?? [],
                 $source['date']
             )));
-            $selectList = implode(', ', array_map(static fn(string $column): string => "{$alias}.{$column}", $columns));
+            $selectList = implode(', ', array_map(
+                static fn(string $column): string => $guarded && in_array($column, $source['content'], true) ? $ifReadable("{$alias}.{$column}") . " AS {$column}" : "{$alias}.{$column}",
+                $columns
+            )) . ($guarded ? ", CASE WHEN {$readable} THEN 1 ELSE 0 END AS _search_readable" : '');
         } else {
             $selectList = "{$alias}.*";
         }
@@ -491,8 +503,10 @@ final class SiteSearchService
             $excerpt = self::fold(self::htmlToText(self::firstValue($row, $source['excerpt'])));
             $body = self::fold(self::plainText(self::firstValue($row, $source['content'])));
             foreach ($source['extra'] ?? [] as $column) {
-                $body .= ' ' . self::fold(($source['extra_text'])((string) ($row[$column] ?? '')));
+                $value = $guarded && (int) ($row['_search_readable'] ?? 0) !== 1 ? ContentAccess::teaserFields($row[$column] ?? null) : ($row[$column] ?? null);
+                $body .= ' ' . self::fold(($source['extra_text'])((string) $value));
             }
+            unset($row['_search_readable']);
             $terms = $parsed['terms'];
             $weight = 1.0;
             $variantTerms = self::matchingVariants($title . ' ' . $excerpt . ' ' . $body, $terms, $parsed['variants'] ?? []);
@@ -613,6 +627,12 @@ final class SiteSearchService
         $params = [];
         if ($candidateIds !== []) {
             $parts[] = '(' . $from . "{$alias}.id IN (" . implode(', ', array_map('intval', $candidateIds)) . ") AND {$likeSql})";
+            $params = array_merge($params, $sourceParams, $likeParams);
+        }
+        // Verborgene Inhalte stehen in keinem Index; Berechtigte finden sie über ihre Nummern (4.6.1).
+        $hidden = isset($source['access']) ? ContentAccess::readableHidden((string) $source['access']) : [];
+        if ($hidden !== []) {
+            $parts[] = '(' . $from . "{$alias}.id IN (" . implode(', ', $hidden) . ") AND {$likeSql})";
             $params = array_merge($params, $sourceParams, $likeParams);
         }
         $freshColumn = (string) ($source['date'][0] ?? '');
@@ -832,7 +852,7 @@ final class SiteSearchService
             if (!$search->hasDocumentIndex((string) $index['type'], (string) $index['locale'])) {
                 return [];
             }
-            $scores = $search->searchDocumentIndex((string) $index['type'], (string) $index['locale'], $parsed['words'], self::INDEX_CANDIDATE_LIMIT);
+            $scores = $search->searchDocumentIndex((string) $index['type'], (string) $index['locale'], $parsed['words'], self::INDEX_CANDIDATE_LIMIT, isset($source['access']) ? static fn (array $ids): array => ContentAccess::readableIds($ids, (string) $source['access']) : null);
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('search')->warning('Seitensuche: Suchindex nicht abfragbar.', [
                 'table' => $source['table'] ?? '',

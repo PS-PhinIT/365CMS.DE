@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INSTALLATION
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable | **Update:** 2026-12-14
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable | **Update:** 2026-12-14
 
 ## Table of contents | Inhaltsverzeichnis
 

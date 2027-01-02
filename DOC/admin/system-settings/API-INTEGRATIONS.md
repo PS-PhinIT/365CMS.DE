@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: API-Integrationen
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable
 > **Route:** `/admin/api-integrations` | **Capability:** `api.manage` | **CSRF-Aktion:** `admin_api_integrations`
 
 ## English (summary)

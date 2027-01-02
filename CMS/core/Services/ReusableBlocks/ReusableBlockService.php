@@ -25,6 +25,8 @@ namespace CMS\Services\ReusableBlocks;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Access\BlockRules;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\Drafts\ContentDraftService;
@@ -255,7 +257,9 @@ final class ReusableBlockService
             return $preview ? self::notice(sprintf('Vorlage #%d existiert nicht mehr. Im Frontend erscheint an dieser Stelle nichts.', $id)) : '';
         }
 
+        // Die Regel am einbindenden Block hat filterBlocks() im Text schon ausgewertet; hier gelten die Regeln innerhalb der Vorlage.
         $content = self::contentFor($block, $locale);
+        $content = $preview ? $content : ContentAccess::filterBlocks($content);
         self::$renderStack[] = $id;
         try {
             $html = ($this->renderer)($content);
@@ -288,7 +292,8 @@ final class ReusableBlockService
         if ($block === null) {
             return '';
         }
-        $content = self::contentFor($block, $locale);
+        // Der Suchindex ist für alle derselbe.
+        $content = ContentAccess::withoutRuledBlocks(self::contentFor($block, $locale));
         self::$renderStack[] = $id;
         try {
             return \CMS\Services\SiteSearchService::plainText($content, $locale);
@@ -593,6 +598,10 @@ final class ReusableBlockService
             if ($sameText && $existing['title'] === $title) {
                 return ['success' => true, 'id' => $id, 'message' => 'Keine Änderungen.'];
             }
+            $refused = $sameText ? null : BlockRules::templateRefusal(self::texts($existing), [$content, (string) $contentEn], $userId);
+            if ($refused !== null) {
+                return $refused;
+            }
             if (!$sameText && $this->heldContents($id) > 0) {
                 return ['success' => false, 'error' => ContentDraftService::text('held_block')];
             }
@@ -743,7 +752,7 @@ final class ReusableBlockService
         }
         $result = $this->save($blockId, (string) ($row->title ?: $current['title']), (string) $row->content, isset($row->content_en) ? (string) $row->content_en : null, $userId, self::texts((array) $row));
         if (!empty($result['success'])) {
-            $result['message'] = 'Fassung wiederhergestellt.';
+            $result['message'] = trim('Fassung wiederhergestellt. ' . BlockRules::restoreNotice(self::texts($current), [(string) $row->content, (string) $row->content_en]));
         }
 
         return $result;

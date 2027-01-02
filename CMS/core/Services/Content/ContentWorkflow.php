@@ -627,7 +627,7 @@ final class ContentWorkflow
     }
 
     /**
-     * Freigeben: `pending` → `published` (ein künftiges Datum bleibt erhalten, sonst jetzt). Mit Freigabestufen gibt das die laufende frei;
+     * Freigeben: `pending` → `published` (ein künftiges Datum bleibt bei Beiträgen und Einträgen erhalten, sonst jetzt). Mit Freigabestufen gibt das die laufende frei;
      * erst die letzte veröffentlicht.
      *
      * @param string $approvalVersion Stand, den die prüfende Person vor sich hatte (`ApprovalRunService::state()`), Pflicht bei Freigabestufen (4.5.1)
@@ -659,7 +659,7 @@ final class ContentWorkflow
             return ['success' => false, 'error' => $held];
         }
 
-        return $this->publishBlocked($type, $id, $row->published_at ?? null) ?? $this->publishPending($type, $id, $userId, $comment, $row);
+        return $this->publishBlocked($type, $id, $type === self::TYPE_PAGE ? null : $row->published_at ?? null) ?? $this->publishPending($type, $id, $userId, $comment, $row);
     }
 
     /**
@@ -708,9 +708,11 @@ final class ContentWorkflow
     {
         $table = $this->prefix . self::types()[$type]['table'];
         $now = $this->now();
+        // 4.6.1 (B46-05): Seiten kennen im Editor keinen Termin. Die Freigabe heißt dort wie „Veröffentlichen“ sofort.
+        $immediate = $type === self::TYPE_PAGE;
         $statement = $this->db->execute(
-            "UPDATE {$table} SET status = ?, published_at = COALESCE(published_at, ?), updated_at = ? WHERE id = ? AND status = ?",
-            [ContentStatus::PUBLISHED, $now, $now, $id, ContentStatus::PENDING]
+            "UPDATE {$table} SET status = ?, published_at = " . ($immediate ? 'LEAST(COALESCE(published_at, ?), ?)' : 'COALESCE(published_at, ?)') . ', updated_at = ? WHERE id = ? AND status = ?',
+            [ContentStatus::PUBLISHED, $now, ...($immediate ? [$now] : []), $now, $id, ContentStatus::PENDING]
         );
         if ($statement->rowCount() < 1) {
             return ['success' => false, 'error' => 'Der Inhalt wurde zwischenzeitlich geändert. Bitte neu laden.'];
@@ -721,7 +723,7 @@ final class ContentWorkflow
 
         $publishedAt = strtotime((string) ($row->published_at ?? ''));
 
-        return ['success' => true, 'message' => $publishedAt !== false && $publishedAt > ($this->clock)()
+        return ['success' => true, 'message' => !$immediate && $publishedAt !== false && $publishedAt > ($this->clock)()
             ? 'Freigegeben – der Inhalt erscheint zum geplanten Termin.'
             : 'Freigegeben und veröffentlicht.'];
     }

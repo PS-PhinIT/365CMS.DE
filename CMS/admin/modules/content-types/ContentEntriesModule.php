@@ -11,6 +11,11 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+use CMS\Services\Access\AccessBulk;
+use CMS\Services\Access\AccessChange;
+use CMS\Services\Access\AccessEditor;
+use CMS\Services\Access\AccessSummary;
+use CMS\Services\Access\AccessText;
 use CMS\Services\AdminLists\ListRegistry;
 use CMS\Services\AdminLists\ListStateResolver;
 use CMS\Security;
@@ -93,6 +98,7 @@ final class ContentEntriesModule
         $listState = ListStateResolver::fromRequest(ListRegistry::CONTENT_ENTRIES . ':' . $this->type->key);
         $status = $listState->filter('status');
         $search = $listState->filter('q');
+        $access = AccessSummary::filterOptions() !== [] ? $listState->filter('access') : '';
         $author = $this->canManage ? 0 : $this->userId;
         $scope = RightsScope::visible($this->type->key, 'e');
         $inReview = ContentDraftService::getInstance()->pendingIds('content_entry');
@@ -101,7 +107,7 @@ final class ContentEntriesModule
             // Veröffentlichte Einträge, deren Änderung auf eine Freigabe wartet, zählen unter „Zur Prüfung“ mit.
             $counts[ContentStatus::PENDING] = $this->entries->adminList($this->type, ['status' => ContentStatus::PENDING, 'author' => $author, 'in_review' => $inReview, 'scope' => $scope], 1, 1)['total'];
         }
-        $list = $this->entries->adminList($this->type, ['in_review' => $inReview, 'status' => $status, 'search' => $search, 'author' => $author, 'scope' => $scope], is_scalar($_GET['page'] ?? null) ? (int) $_GET['page'] : 1, $listState->perPage, $listState->sort);
+        $list = $this->entries->adminList($this->type, ['in_review' => $inReview, 'status' => $status, 'search' => $search, 'author' => $author, 'scope' => $scope, 'access' => $access], is_scalar($_GET['page'] ?? null) ? (int) $_GET['page'] : 1, $listState->perPage, $listState->sort);
 
         return [
             'view' => 'list',
@@ -114,6 +120,9 @@ final class ContentEntriesModule
             'counts' => $counts,
             'status' => $status,
             'search' => $search,
+            'access_filter' => $access,
+            'access_options' => AccessSummary::filterOptions(),
+            'access' => AccessSummary::listLabels($this->type->key, $list['items']),
             'can_manage' => $this->canManage,
             'retention_days' => TrashService::getInstance()->retentionDays(),
             'confirmation' => $status === ContentStatus::TRASH ? TrashConfirmationStore::pull($this->confirmationContext()) : null,
@@ -123,7 +132,7 @@ final class ContentEntriesModule
     /** @return array<string, mixed>|null */
     private function editData(int $id, ?array $post = null, ?array $result = null): ?array
     {
-        $entry = $id > 0 ? $this->entries->find($this->type, $id) : ['id' => 0, 'status' => ContentStatus::DRAFT, 'author_id' => $this->userId];
+        $entry = $id > 0 ? $this->entries->stored($this->type, $id) : ['id' => 0, 'status' => ContentStatus::DRAFT, 'author_id' => $this->userId];
         if ($entry === null || ($id > 0 && !ContentEntryService::canEdit($this->type, $entry, $this->userId))) {
             return null;
         }
@@ -209,15 +218,20 @@ final class ContentEntriesModule
     private function save(int $id, array $post): array
     {
         $version = function (bool $previous = false) use ($id): string {
-            $entry = $this->entries->find($this->type, $id);
+            $entry = $this->entries->stored($this->type, $id);
 
             // Fremde Einträge: Die Ablehnung kommt aus save(), nicht von der Konfliktprüfung.
             return $entry !== null && ContentEntryService::canEdit($this->type, $entry, $this->userId) ? ContentEntryService::version($entry, $previous) : '';
         };
         $save = fn (array $form): array => ContentEntryService::getInstance()->save($this->type, $id, $form, $this->userId);
-        $saved = $id <= 0
+        // Karte „Zugriff“ (4.6.1): Die Regel gilt sofort, auch wenn die übrigen Änderungen in die Arbeitsfassung kommen.
+        $saved = AccessEditor::save($this->type->key, $id, $post, $this->userId, fn (array $post): array => $id <= 0
             ? DraftEditor::refuseNew('content_entry', $this->type->key, $post, $this->userId) ?? $save(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)))
-            : (new DraftEditor())->save(new DraftKey('content_entry', $id), $post, $this->userId, static fn (array $form): array => EditVersionGuard::guardedSave('entry:' . $id, $form, $version, static fn (): array => $save($form), static fn (): string => $version(true)));
+            : (new DraftEditor())->save(new DraftKey('content_entry', $id), $post, $this->userId, static fn (array $form): array => EditVersionGuard::guardedSave('entry:' . $id, $form, $version, static fn (): array => $save($form), static fn (): string => $version(true))), function () use ($id): bool {
+                $entry = $this->entries->stored($this->type, $id);
+
+                return $entry !== null && ContentEntryService::canEdit($this->type, $entry, $this->userId);
+            });
         if ($saved['success']) {
             return $saved + ['__redirect' => $this->editUrl((int) $saved['id'])];
         }
@@ -235,7 +249,7 @@ final class ContentEntriesModule
     private function missing(int $id, array $post): ?array
     {
         $hidden = $id > 0 && FieldGuard::outOfReach($this->userId, $this->type->key, $id);
-        if ($id <= 0 || (!$hidden && $this->entries->find($this->type, $id) !== null)) {
+        if ($id <= 0 || (!$hidden && $this->entries->stored($this->type, $id) !== null)) {
             return null;
         }
 
@@ -286,7 +300,7 @@ final class ContentEntriesModule
      */
     private function draftAction(int $id, array $post, \Closure $action): array
     {
-        $entry = $id > 0 ? $this->entries->find($this->type, $id) : null;
+        $entry = $id > 0 ? $this->entries->stored($this->type, $id) : null;
         // Nur ein Formular mit Eingaben; der Editor schickt den Titel immer mit.
         if (($entry === null || !ContentEntryService::canEdit($this->type, $entry, $this->userId)) && isset($post['title']) && ($missing = $this->missing($id, $post)) !== null) {
             return $missing;
@@ -316,7 +330,7 @@ final class ContentEntriesModule
         }
         $current = (new DraftEditor())->fields($key, $this->userId) ?? ContentDraftService::getInstance()->providerFor($key)?->currentFields($key) ?? [];
 
-        [$fields, $notes] = ContentEntryService::getInstance()->restorable($this->type, $this->entries->find($this->type, $key->id) ?? [], $revision, $current, $this->userId);
+        [$fields, $notes] = ContentEntryService::getInstance()->restorable($this->type, $this->entries->stored($this->type, $key->id) ?? [], $revision, $current, $this->userId);
 
         return (new DraftEditor())->loadRevision($key, $post, $fields, $this->userId, (string) $revision['created_at'], $notes);
     }
@@ -324,7 +338,7 @@ final class ContentEntriesModule
     /** @param array<string, mixed> $post @return array<string, mixed> */
     private function workflow(int $id, array $post): array
     {
-        $entry = $id > 0 ? $this->entries->find($this->type, $id) : null;
+        $entry = $id > 0 ? $this->entries->stored($this->type, $id) : null;
         if ($entry === null || !ContentEntryService::canEdit($this->type, $entry, $this->userId)) {
             return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
         }
@@ -342,7 +356,7 @@ final class ContentEntriesModule
                 'entry:' . $id,
                 is_string($post[EditVersionGuard::FIELD_VERSION] ?? null) ? $post[EditVersionGuard::FIELD_VERSION] : '',
                 function () use ($id): string {
-                    $stored = $this->entries->find($this->type, $id);
+                    $stored = $this->entries->stored($this->type, $id);
 
                     // Wartet der Eintrag nicht mehr auf eine Prüfung, meldet das approve().
                     return ($stored['status'] ?? '') === ContentStatus::PENDING ? ReusableBlockService::getInstance()->reviewVersion(ContentEntryService::version($stored), 'content_entry', $id) : '';
@@ -381,7 +395,7 @@ final class ContentEntriesModule
                 $denied++;
                 continue;
             }
-            $entry = is_scalar($id) && (int) $id > 0 ? $this->entries->find($this->type, (int) $id) : null;
+            $entry = is_scalar($id) && (int) $id > 0 ? $this->entries->stored($this->type, (int) $id) : null;
             if ($entry === null) {
                 continue;
             }
@@ -410,7 +424,17 @@ final class ContentEntriesModule
         if ($action === 'add_to_release') {
             return ReleaseService::choose($this->type->key, $ids);
         }
+        if ($action === AccessBulk::ACTION && !array_key_exists(AccessEditor::FIELD, $post)) {
+            return AccessBulk::choose($this->type->key, $ids, [
+                'action' => self::ROUTE,
+                'active_page' => 'content-entries-' . $this->type->key,
+                'fields' => ['type' => $this->type->key, 'action' => 'bulk', 'bulk_action' => AccessBulk::ACTION, 'list_query' => is_string($post['list_query'] ?? null) ? $post['list_query'] : ''],
+                'cancel' => $this->listUrl(false),
+            ]);
+        }
+        $rule = $action === AccessBulk::ACTION ? AccessSummary::parse($post[AccessEditor::FIELD]) : false;
         $result = match ($action) {
+            AccessBulk::ACTION => $rule === false ? ['success' => false, 'error' => AccessText::get('bulk.choose')] : AccessChange::assignMany($this->type->key, $ids, $rule, $this->userId),
             'trash' => $actions->trash($ids, $this->userId),
             'restore' => $actions->restore($ids, $this->userId),
             'delete_permanently' => $this->canManage ? $actions->delete($ids, $this->userId, !empty($post['confirmed'])) : ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'],

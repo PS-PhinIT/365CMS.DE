@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Prüf-Checkliste
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable
 
 ## English (summary)
 
@@ -42,7 +42,7 @@ Checklist for reviewing a change to the administration (core page, module, view 
 - [ ] `/admin` lädt, Sidebar vollständig, keine PHP-Warnungen im `/admin/logs/php-errors`.
 - [ ] Seitenleiste: Gruppen auf-/zuklappen und einklappen (Icon-Leiste) bleiben nach dem Neuladen erhalten; der eingeklappte Abschnitt „Aktive Plugins“ (mit Zähler) zeigt alle aktiven, der Site zugewiesenen Plugins mit Menüeinträgen; das gewählte Sidebar-Profil und Kachelseiten (`/admin/configuration?group=<id>`, unbekannte Gruppe = 404) stimmen mit [ADMIN-MENU.md](ADMIN-MENU.md) überein; unter 992 px öffnet sich die Seitenleiste als Drawer (Escape schließt).
 - [ ] *Einstellungen › Plugins › Plugin-Zuweisung*: nach einem Update sind alle Plugins allen Sites zugewiesen.
-- [ ] `/admin/updates`: installierte = erwartete Core- und Schema-Version (`Version::CURRENT` und Schema laut `CMS/update.json`, Stand 4.6.0: Schema `v36`); ggf. `run_database_update` oder `php CMS/cli.php schema:update --backup` ([../core/CLI.md](../core/CLI.md)).
+- [ ] `/admin/updates`: installierte = erwartete Core- und Schema-Version (`Version::CURRENT` und Schema laut `CMS/update.json`, Stand 4.6.1: Schema `v37`); ggf. `run_database_update` oder `php CMS/cli.php schema:update --backup` ([../core/CLI.md](../core/CLI.md)).
 - [ ] `/admin/monitor-health-check` ohne kritische Befunde.
 - [ ] `/admin/security-audit` ausgeführt; `install.php` nicht erreichbar, Debug aus, HTTPS aktiv.
 - [ ] Seite und Beitrag speichern, Medien-Upload, Vorschau im Frontend; Beitrag ohne Beitragsbild lässt sich nicht veröffentlichen (Checkliste), Revisionen erscheinen im Editor; Editor.js-Blöcke wie „Zeitleiste“ und „Vorfallsanzeige“ lassen sich einfügen und erscheinen im Frontend.

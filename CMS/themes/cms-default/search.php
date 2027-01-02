@@ -151,7 +151,7 @@ $searchSortOptions = [
                 <?php if ($itemLabel !== ''): ?>
                 <span class="cat-tag cat-tag--sm"><?php echo htmlspecialchars($itemLabel, ENT_QUOTES, 'UTF-8'); ?></span>
                 <?php endif; ?>
-                <h2 class="art-title">
+                <?php echo meridian_access_badge($item); ?><h2 class="art-title">
                     <a href="<?php echo htmlspecialchars($itemUrl, ENT_QUOTES, 'UTF-8'); ?>">
                         <?php echo htmlspecialchars($itemTitle, ENT_QUOTES, 'UTF-8'); ?>
                     </a>

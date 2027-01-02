@@ -5,7 +5,7 @@ declare(strict_types=1);
  * Meridian CMS Default Theme – Functions
  *
  * @package CMSDefault
- * @version 1.3.5
+ * @version 1.3.6
  */
 
 if (!defined('ABSPATH')) {
@@ -18,7 +18,7 @@ if (defined('MERIDIAN_THEME_FUNCTIONS_LOADED')) {
 
 define('MERIDIAN_THEME_FUNCTIONS_LOADED', true);
 
-define('MERIDIAN_THEME_VERSION', '1.3.5');
+define('MERIDIAN_THEME_VERSION', '1.3.6');
 define('MERIDIAN_THEME_DIR',     THEME_PATH . 'cms-default/');
 define('MERIDIAN_THEME_URL',     \CMS\ThemeManager::instance()->getThemeUrl());
 
@@ -2364,6 +2364,8 @@ function meridian_html_sitemap_pages(int $limit = 500): array
         $rows = $db->get_results(
             "SELECT pg.id, {$columns} FROM {$db->getPrefix()}pages pg WHERE " . cms_post_publication_where('pg') . " AND {$where} ORDER BY pg.title ASC LIMIT {$limit}"
         ) ?: [];
+        // 4.6.1: Seiten, die der Filter `cms_content_access_decision` ganz verbirgt, fehlen auch hier.
+        $rows = function_exists('cms_content_access_rows') ? cms_content_access_rows($rows, 'page') : $rows;
         $localization->primeTranslations('page', array_map(static fn (object $row): int => (int) $row->id, $rows), $locale);
     } catch (\Throwable) {
         return [];
@@ -2819,13 +2821,86 @@ if (!function_exists('meridian_localize_post_rows')) {
  * Audit 4.3.6 (CORE-04): Beitragszeilen in der Sprache der Seite (Titel, Auszug, Inhalt und Slug aus den *_en-Feldern über
  * ContentLocalizationService::localizePost()). Auf deutschen Seiten unverändert.
  *
+ * Danach wirken die Zugriffsregeln (CMS 4.6.1): Gesperrter Text ist leer, `access_state` nennt den Zustand, verborgene Beiträge fehlen.
+ * Jede Beitragsliste dieses Themes läuft deshalb hier durch.
+ *
  * @template T of array<string,mixed>|object
  * @param list<T> $rows
  * @return list<T>
  */
 function meridian_localize_post_rows(array $rows, ?string $locale = null): array
 {
-    $locale ??= meridian_current_request_locale();
+    $rows = meridian_translate_post_rows($rows, $locale ?? meridian_current_request_locale());
+
+    return function_exists('cms_content_access_rows') ? cms_content_access_rows($rows, 'post') : $rows;
+}
+}
+
+if (!function_exists('meridian_post_list_where')) {
+/** Bedingung „steht in Listen“: veröffentlicht, dazu verborgene Beiträge, die die angemeldete Person lesen darf (CMS 4.6.1). */
+function meridian_post_list_where(string $alias = 'p'): string
+{
+    if (function_exists('cms_content_access_list_sql')) {
+        return cms_content_access_list_sql($alias, 'post');
+    }
+
+    return function_exists('cms_post_publication_where') ? cms_post_publication_where($alias) : "{$alias}.status = 'published'";
+}
+}
+
+if (!function_exists('meridian_post_access_columns')) {
+/** Spalten für die Zugriffsregeln (CMS 4.6.1) hinter einer eigenen Spaltenliste, mit führendem Komma; sonst ''. */
+function meridian_post_access_columns(string $alias = 'p'): string
+{
+    return function_exists('cms_content_access_columns_sql') ? cms_content_access_columns_sql($alias, 'post') : '';
+}
+}
+
+if (!function_exists('meridian_post_list_from')) {
+/**
+ * `FROM`-Quelle einer Beitragsliste mit dem Alias `p`. Darf die Person verborgene Beiträge lesen (CMS 4.6.1), stellt sie die Liste aus
+ * beiden Teilen zusammen: Nur je Status gibt der Index die Reihenfolge vor.
+ *
+ * @param string $filter weitere Bedingungen für den Alias `p`, ohne Platzhalter
+ * @param string $order Reihenfolge für den Alias `p`
+ */
+function meridian_post_list_from(string $filter, string $order, int $limit): string
+{
+    $posts = \CMS\Database::instance()->getPrefix() . 'posts p';
+    $hidden = function_exists('cms_content_access_hidden') ? cms_content_access_hidden('post') : [];
+    if ($hidden === []) {
+        return $posts;
+    }
+    $part = static fn (string $where): string => "SELECT part.id FROM (SELECT p.id FROM {$posts} WHERE {$where} AND {$filter} ORDER BY {$order} LIMIT {$limit}) part";
+
+    return '(' . $part(cms_post_publication_where('p')) . ' UNION ALL ' . $part('p.id IN (' . implode(', ', $hidden) . ')') . ") pick JOIN {$posts} ON p.id = pick.id";
+}
+}
+
+if (!function_exists('meridian_access_badge')) {
+/**
+ * Kennzeichen an Karten von Beiträgen, deren Text die Person nicht lesen darf (CMS 4.6.1); sonst ''.
+ *
+ * @param array<string,mixed>|object $post
+ */
+function meridian_access_badge(array|object $post): string
+{
+    $html = function_exists('cms_content_access_badge') ? cms_content_access_badge($post, meridian_current_request_locale()) : '';
+
+    return $html === '' ? '' : str_replace('<span class="cms-access-badge"', '<span class="meridian-access-badge cms-access-badge"', $html) . ' ';
+}
+}
+
+if (!function_exists('meridian_translate_post_rows')) {
+/**
+ * Sprachfassung für meridian_localize_post_rows(), ohne Zugriffsregeln.
+ *
+ * @template T of array<string,mixed>|object
+ * @param list<T> $rows
+ * @return list<T>
+ */
+function meridian_translate_post_rows(array $rows, string $locale): array
+{
     if ($locale === '' || $locale === 'de') {
         return $rows;
     }
@@ -3313,10 +3388,11 @@ function meridian_get_recent_posts(int $limit = 5, ?int $excludeId = null): arra
         $db     = \CMS\Database::instance();
         $prefix = $db->getPrefix();
         $columns = \CMS\Services\Content\Translation\EnglishTextReader::columns('post', 'p', ['title', 'slug', 'excerpt']);
-        $sql    = "SELECT p.id, p.category_id, {$columns}, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
+        $access = meridian_post_access_columns('p');
+        $sql    = "SELECT p.id, p.category_id, {$columns}, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name{$access}
                    FROM {$prefix}posts p
                    LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-                   WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'")
+                   WHERE " . meridian_post_list_where('p')
                    . ' AND ' . meridian_post_locale_availability_expression('p');
         $params = [];
         if ($excludeId !== null) {
@@ -3347,12 +3423,13 @@ function meridian_get_related_posts(int $categoryId, int $excludeId, int $limit 
         $db     = \CMS\Database::instance();
         $prefix = $db->getPrefix();
         $columns = \CMS\Services\Content\Translation\EnglishTextReader::columns('post', 'p', ['title', 'slug', 'excerpt']);
+        $access = meridian_post_access_columns('p');
         $rows   = $db->get_results(
-            "SELECT p.id, p.category_id, {$columns}, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
+            "SELECT p.id, p.category_id, {$columns}, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name{$access}
              FROM (SELECT id FROM {$prefix}posts WHERE category_id = ? UNION SELECT post_id FROM {$prefix}post_category_rel WHERE category_id = ?) cat
              JOIN {$prefix}posts p ON p.id = cat.id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-             WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'") . "
+             WHERE " . meridian_post_list_where('p') . "
                AND " . meridian_post_locale_availability_expression('p') . "
                AND p.id != ?
              ORDER BY " . meridian_post_sort_order() . " LIMIT ?",
@@ -3386,12 +3463,13 @@ function meridian_get_posts(array $args = []): array
     
         // THEME-16: Anzeigename wie in home.php, aber nie der Login-Name (Teil der Zugangsdaten). Ohne Namen
         // setzt die Funktion unten den Rückfall theme.post.default_author.
-        $sql = "SELECT p.*, c.name AS category_name, c.slug AS category_slug,
+        // MySQL: ohne Hash-Tabelle, wie in home.php.
+        $sql = "SELECT /*+ NO_BNL(u, c) */ p.*, c.name AS category_name, c.slug AS category_slug,
                        COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name
                 FROM {$prefix}posts p 
                 LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id 
                 LEFT JOIN {$prefix}users u ON u.id = p.author_id 
-                WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'");
+                WHERE " . meridian_post_list_where('p');
         // Audit 4.3.6 (CORE-04): unter /en nur Beiträge mit englischer Fassung (index.php rendert u. a. /en/authors und /en/sitemap),
         // Felder unten lokalisiert. Deutsche Abfrage unverändert.
         $locale = meridian_current_request_locale();

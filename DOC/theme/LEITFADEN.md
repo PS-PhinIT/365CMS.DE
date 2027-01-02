@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme-Entwicklung: Leitfaden Schritt für Schritt
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable | **Referenz-Theme:** `cms-default` 1.3.0
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable | **Referenz-Theme:** `cms-default` 1.3.0
 
 ## English (summary)
 

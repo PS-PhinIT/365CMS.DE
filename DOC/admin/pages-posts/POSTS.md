@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Beiträge, Kategorien und Tags
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable
 > **Routen:** `/admin/posts`, `/admin/post-categories`, `/admin/post-tags`, `/admin/post-editor-api` (JSON) | **CSRF-Aktionen:** `admin_posts`, `admin_post_editor` (Editor-API)
 
 ## English (summary)
@@ -163,6 +163,7 @@ Seit 4.4.0, für Beiträge und Seiten. Der Schalter **Live-Vorschau** in der Kop
 - Es sind dieselben Theme-Vorlagen und derselbe Renderer wie auf der Website und beim [Vorschau-Link](REVIEW.md#vorschau-link).
 - Die Vorschau speichert nichts: keine Revision, kein Autosave, kein Hook, kein Seitenaufruf in der Statistik. Dateien werden nicht verschoben.
 - Skripte, Links, Formulare und Inhalte fremder Websites sind in der Vorschau aus (Links öffnet nur Strg+Klick in einem neuen Tab). Bilder von fremden Adressen fehlen dort also, Videos zeigen nur ihre Klickfläche. Elemente, die das Theme erst per Skript einblendet, erscheinen ohne diese Wirkung.
+- Mit [Zugriffsregeln](ACCESS-RULES.md#vorschau-als-gast-oder-mit-zugang) wählst du seit 4.6.1, ob die Vorschau die Ansicht der Redaktion, eines Gastes oder einer Person mit Zugang zeigt.
 - Schlägt der Aufbau fehl, steht der Grund im Vorschaubereich; die letzte Vorschau und der Text im Editor bleiben.
 - Grenzen: 2 MB Text, 1.000 Blöcke, 20 Sekunden.
 
@@ -289,7 +290,7 @@ Voraussetzungen: angemeldet und `isAdmin()`; lesen mit `posts.view`, `edit_own_p
 
 - Hierarchisch (`parent_id`, `sort_order`), Slugs für DE und EN (`slug`, `slug_en`).
 - Aktionen: `save_category`, `delete_category`, `delete_categories_with_replacement`, `bulk_delete_categories`.
-- **Ersatzkategorie:** Beim Löschen kann eine Ersatzkategorie gewählt werden; zugeordnete Beiträge werden umgehängt. Eine hinterlegte `replacement_category_id` erlaubt das gesammelte Löschen markierter Kategorien.
+- **Ersatzkategorie:** Beim Löschen kann eine Ersatzkategorie gewählt werden; zugeordnete Beiträge und seit 4.6.1 auch Seiten werden umgehängt. Eine hinterlegte `replacement_category_id` erlaubt das gesammelte Löschen markierter Kategorien.
 - Bei Neuinstallationen legt das Modul Standard-Kategoriebäume an (u. a. Microsoft‑365-Themen).
 - Die Archiv-URL-Basis ist unter *Einstellungen → Inhalte* konfigurierbar (Standard `/kategorie/<slug>` bzw. `/en/category/<slug>`).
 - Das Kategoriearchiv zeigt die veröffentlichten Beiträge der Kategorie und ihrer Unterkategorien, als Haupt- oder Zusatzkategorie, neueste zuerst (Veröffentlichungsdatum, ohne Datum das Erstelldatum; bei gleichem Datum der neuere Beitrag zuerst). Seit 4.3.5 liest es dafür nur die Beiträge der Kategorie über die Indizes von `category_id` und `cms_post_category_rel`, nicht mehr alle veröffentlichten Beiträge (50.000 Beiträge: rund 0,6 s weniger je Aufruf).

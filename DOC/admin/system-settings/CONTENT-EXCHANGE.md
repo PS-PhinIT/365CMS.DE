@@ -1,6 +1,6 @@
 # 365CMS: Admin: Import/Export von Inhalten
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable
 
 ## English (summary)
 
@@ -87,6 +87,10 @@ eine freie Adresse. Enthält ein Paket für eine Hub-Site oder Tabelle ungültig
 Das Ergebnis führt höchstens 20 solcher Hinweise einzeln auf und zählt die übrigen; Fehlermeldungen bleiben davon unberührt.
 
 Pakete älterer Versionen lassen sich weiter importieren. SEO-Angaben und Termine, die darin fehlen, bleiben beim Überschreiben stehen.
+
+### Zugriffsregeln (seit 4.6.1)
+
+Regeln reisen als eigener Typ mit (Recht `content_access.manage`), Inhalte und Kategorien nennen ihre Regel mit Namen. Fehlt die Regel hier, kommt der Inhalt als Entwurf an, und das Ergebnis nennt beide. Einzelheiten: [ACCESS-RULES.md](../pages-posts/ACCESS-RULES.md#export-und-import).
 
 ### Sicherheit
 

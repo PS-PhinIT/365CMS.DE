@@ -15,6 +15,10 @@ if (!defined('ABSPATH')) {
  * @var string $csrfToken
  */
 
+use CMS\Services\Access\AccessChange;
+use CMS\Services\Access\AccessRuleRepository;
+use CMS\Services\Access\AccessSummary;
+use CMS\Services\Access\AccessText;
 use CMS\Services\Content\Types\ContentTypeDefinition;
 use CMS\Services\SEO\EntrySchema;
 
@@ -190,6 +194,15 @@ $ctSchemaFields = (array) ($ctData['schema_fields'] ?? []);
                     </ul>
                 </div>
             </div>
+            <?php if (AccessChange::canManagePage()): ?>
+                <div class="card mb-4">
+                    <div class="card-header"><h2 class="card-title"><?= $ctE(AccessText::get('card.title')) ?></h2></div>
+                    <div class="card-body">
+                        <p><?= $ctE(AccessText::get('ui.default_type', ['name' => $ctValues['label']])) ?>: <strong><?= $ctE(AccessSummary::optionLabel((int) AccessRuleRepository::getInstance()->typeDefault((string) $ctValues['key']))) ?></strong></p>
+                        <a class="btn btn-outline-secondary" href="<?= $ctE(AccessChange::ROUTE . '?type=' . rawurlencode((string) $ctValues['key'])) ?>"><?= $ctE(AccessText::get('ui.change')) ?></a>
+                    </div>
+                </div>
+            <?php endif; ?>
             <div class="card mb-4">
                 <div class="card-header"><h2 class="card-title">Löschen</h2></div>
                 <div class="card-body">

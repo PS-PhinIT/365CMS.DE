@@ -35,6 +35,7 @@ use CMS\Services\ContentTypes\ImportContext;
 use CMS\Services\ContentTypes\ImportPreview;
 use CMS\Services\ContentTypes\ImportResult;
 use CMS\Services\ContentTypes\PreviewsInBatches;
+use CMS\Services\Access\AccessExchange;
 use CMS\Services\Content\Access\ContentRights;
 use CMS\Services\PostRevisionService;
 use CMS\Slug;
@@ -212,7 +213,7 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
 
                     return new ImportResult(ImportResult::FAILED, $existingId, ContentDraftService::text('held_refused'));
                 }
-                $existing = $repository->find($type, $existingId);
+                $existing = $repository->stored($type, $existingId);
                 $status = ImportResult::UPDATED;
             } else {
                 $rename = true;
@@ -248,6 +249,18 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
             $values['custom_fields_json'] = CustomFieldService::getInstance()->importJson($values['custom_fields_json'], is_string($existing['custom_fields_json'] ?? null) ? $existing['custom_fields_json'] : null, $context);
         }
 
+        $blocks = $existing !== null ? AccessExchange::blockRefusal($type->key, $existing, $values, $context) : null;
+        if ($blocks !== null) {
+            $context->map(self::TYPE, $oldId, (int) $existing['id']);
+
+            return new ImportResult(ImportResult::FAILED, (int) $existing['id'], $blocks);
+        }
+        $access = AccessExchange::forContent($type->key, $record, $context, ['slug' => $slug] + ($existing ?? ['author_id' => (int) ($values['author_id'] ?? 0)]) + ['content_type_id' => $type->id]);
+        $values = $access['values'] + $values;
+        if ($access['draft']) {
+            $values['status'] = ContentStatus::DRAFT;
+        }
+
         $revisions = new ContentEntryRevisions($this->db);
         try {
             if ($existing !== null) {
@@ -270,15 +283,15 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
         }
 
         $context->map(self::TYPE, $oldId, $id);
-        $revisions->record($repository->find($type, $id) ?? [], PostRevisionService::TYPE_MANUAL, max(0, $context->userId));
+        $revisions->record($repository->stored($type, $id) ?? [], PostRevisionService::TYPE_MANUAL, max(0, $context->userId));
         try {
             Hooks::doAction(ContentEntryService::SAVE_HOOK, $id, $values, []);
         } catch (\Throwable) {
         }
-        TranslationExchange::import(self::TYPE, $id, $record['translations'] ?? null, $context);
+        $translationNotice = TranslationExchange::import(self::TYPE, $id, $record['translations'] ?? null, $context);
         ApprovalRunService::getInstance()->afterImport($type->key, $id, max(0, $context->userId));
 
-        return new ImportResult($status, $id, $status === ImportResult::RENAMED ? sprintf((string) __('exchange.result.renamed'), $slug) : '', $held ? (string) __('exchange.notice.held') : '');
+        return new ImportResult($status, $id, $status === ImportResult::RENAMED ? sprintf((string) __('exchange.result.renamed'), $slug) : '', implode(' ', array_filter([$held ? (string) __('exchange.notice.held') : '', $access['notice'], $translationNotice])));
     }
 
     // ── Intern ──────────────────────────────────────────────────────────────

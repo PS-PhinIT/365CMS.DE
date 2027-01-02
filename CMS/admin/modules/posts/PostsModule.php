@@ -19,11 +19,20 @@ use CMS\CacheManager;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Access\AccessChange;
+use CMS\Services\Access\AccessEditor;
+use CMS\Services\Access\AccessImpact;
+use CMS\Services\Access\AccessRefused;
+use CMS\Services\Access\AccessRuleRepository;
+use CMS\Services\Access\AccessSummary;
+use CMS\Services\Access\AccessText;
+use CMS\Services\Access\BlockRules;
 use CMS\Services\Content\Access\ContentRights;
 use CMS\Services\Content\Access\ContentRuleRepository;
 use CMS\Services\Content\Access\FieldGuard;
 use CMS\Services\Content\Access\RightsActor;
 use CMS\Services\Content\Access\RightsSubject;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\Media\TemporaryUploads;
 use CMS\Slug;
@@ -223,6 +232,7 @@ class PostsModule
         'clear_category',
         'set_author_display_name',
         'clear_author_display_name',
+        'set_access',
     ];
 
     public function __construct()
@@ -704,6 +714,13 @@ class PostsModule
             }
         }
 
+        // Zugriffsregeln (4.6.1); ohne Regel gibt es den Filter nicht.
+        $accessFilter = AccessSummary::filterOptions() !== [] ? $listState->filter('access') : '';
+        $accessWhere = AccessSummary::filterSql('p', 'post', $accessFilter);
+        if ($accessWhere !== null) {
+            $where[] = $accessWhere;
+        }
+
         $whereClause = $where ? 'WHERE ' . implode(' AND ', $where) : '';
         // Im Papierkorb ist der Slug geparkt (`__trashed-<id>`); angezeigt wird der ursprüngliche.
         $slugSelect = $isTrashView && $slugParking
@@ -715,7 +732,7 @@ class PostsModule
         $perPage = $listState->perPage;
         $requestedPage = \CMS\Http\ListPagination::page($_GET['page'] ?? 1);
         $countKeyByStatus = ['' => 'total', 'published' => 'published', 'scheduled' => 'scheduled', 'draft' => 'drafts', 'pending' => 'pending', 'private' => 'private', 'trash' => 'trash'];
-        if ($categoryFilter === 0 && $search === '' && !$sponsoredFilter && isset($countKeyByStatus[$statusFilter])) {
+        if ($categoryFilter === 0 && $search === '' && !$sponsoredFilter && $accessWhere === null && isset($countKeyByStatus[$statusFilter])) {
             $filteredTotal = $counts[$countKeyByStatus[$statusFilter]];
         } else {
             $filteredTotal = (int) $this->db->get_var("SELECT COUNT(*) FROM {$postsFrom} {$whereClause}", array_merge($fromParams, $params));
@@ -724,7 +741,7 @@ class PostsModule
 
         $posts = $this->db->get_results(
                 "SELECT p.id, p.title, p.title_en, {$slugSelect}, p.status, p.author_id, p.category_id, p.published_at, p.created_at, p.updated_at,
-                    p.previous_status, p.trashed_at, ({$inReview}) AS in_review, p.post_meta_json,
+                    p.previous_status, p.trashed_at, ({$inReview}) AS in_review, p.post_meta_json" . AccessSummary::listColumn('p', 'post') . ",
                     u.display_name AS author,
                     c.name AS category_name,
                     tu.display_name AS trashed_by_name
@@ -767,6 +784,9 @@ class PostsModule
             'listState' => $listState,
             'filter'     => $statusFilter,
             'catFilter'  => $categoryFilter,
+            'accessFilter' => $accessFilter,
+            'accessOptions' => AccessSummary::filterOptions(),
+            'access'     => AccessSummary::listLabels('post', $postRows),
             'search'     => $search,
             'sponsoredFilter' => $sponsoredFilter,
             'trash'      => [
@@ -869,6 +889,9 @@ class PostsModule
         return [
             'categories' => $orderedCategories,
             'areaRoles' => ContentRuleRepository::getInstance()->rolesByCategory(),
+            // Zugriffsregeln (4.6.1): eigene Vorgabe je Kategorie; ohne Regeln leer.
+            'accessRules' => RuleFlags::hasAccessRules() ? array_map(static fn (array $category): string => AccessSummary::optionLabel($category['rule']), array_filter(AccessRuleRepository::getInstance()->categories(), static fn (array $category): bool => $category['rule'] !== null)) : [],
+            'accessLink' => RuleFlags::hasAccessRules() && AccessChange::canManagePage(),
             'categoryOptions' => $this->categoryViewModelBuilder->buildOrderedCategoryOptions(array_map(fn($category) => (array) $category, $categories)),
             'counts' => [
                 'total' => count($orderedCategories),
@@ -1123,16 +1146,15 @@ class PostsModule
         if ($id > 0 && !$this->canAccessPost($id)) {
             return ['success' => false, 'error' => 'Sie dürfen nur Ihre eigenen Beiträge bearbeiten.'];
         }
-        if ($id <= 0) {
-            return DraftEditor::refuseNew('post', 'post', $post, $userId) ?? $this->save(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)), $userId);
-        }
-
-        return (new DraftEditor())->save(
-            new DraftKey('post', $id),
-            $post,
-            $userId,
-            fn (array $form): array => $this->save($form, $userId)
-        );
+        // Karte „Zugriff“ (4.6.1): Die Regel gilt sofort, auch wenn die übrigen Änderungen in die Arbeitsfassung kommen.
+        return AccessEditor::save('post', $id, $post, $userId, fn (array $form): array => $id <= 0
+            ? DraftEditor::refuseNew('post', 'post', $form, $userId) ?? $this->save(array_diff_key($form, array_flip(DraftEditor::FORM_FIELDS)), $userId)
+            : (new DraftEditor())->save(
+                new DraftKey('post', $id),
+                $form,
+                $userId,
+                fn (array $direct): array => $this->save($direct, $userId)
+            ), fn (): bool => $this->canAccessPost($id));
     }
 
     /** Abgelehnte Eingaben als Revision ablegen: Sie gehen auch dann nicht verloren, wenn das Fenster geschlossen wird. */
@@ -1673,6 +1695,8 @@ class PostsModule
         ];
         $this->decideStatus($save);
         $refused = $guard !== null ? FieldGuard::targetRefusal($userId, 'post', (int) ($stored['author_id'] ?? $userId), $stored !== [] ? (int) $stored['category_id'] : null, (int) $shared['category_id'], (string) $save->payload['status']) : null;
+        // Ein Wechsel der Hauptkategorie kann den Beitrag für mehr Personen lesbar machen (4.6.1, D46-50).
+        $refused ??= $draft || $stored === [] || (int) $stored['category_id'] === (int) $shared['category_id'] ? null : AccessChange::categoryRefusal($userId, 'post', $id, (int) $shared['category_id']);
         if ($refused !== null) {
             return $refused;
         }
@@ -1699,6 +1723,13 @@ class PostsModule
         // gespeicherte JSON-String erhalten – Zeile und updated_at bleiben dann unverändert.
         foreach ($save->isAutosave() && $stored !== [] ? ['content', 'content_en'] : [] as $field) {
             $save->payload[$field] = $this->keepStoredEditorContentWhenBlocksUnchanged($save->payload[$field], (string) ($stored[$field] ?? ''));
+        }
+        // Blockregeln (4.6.1, D46-50); eine Arbeitsfassung prüft die Lockerung erst beim Veröffentlichen.
+        $refused = $stored !== [] && BlockRules::inUse((string) $stored['content'], (string) $stored['content_en'])
+            ? BlockRules::refusal(RightsSubject::ofRow('post', $stored), !$draft && ContentStatus::isPublishing((string) $stored['status']), $stored, array_intersect_key($save->payload, ['content' => 1, 'content_en' => 1]), $userId)
+            : null;
+        if ($refused !== null) {
+            return $refused;
         }
         $save->logContext = ['post_id' => $id, 'status' => $save->payload['status'], 'category_id' => (int) $save->payload['category_id'], 'user_id' => $userId];
 
@@ -2015,7 +2046,8 @@ class PostsModule
             $save->categoryIds = [(int) $savePayload['category_id']];
         }
 
-        return FieldGuard::targetRefusal($save->userId, 'post', (int) ($save->existing->author_id ?? $save->userId), $categoryId, (int) $savePayload['category_id'], (string) $savePayload['status']);
+        return FieldGuard::targetRefusal($save->userId, 'post', (int) ($save->existing->author_id ?? $save->userId), $categoryId, (int) $savePayload['category_id'], (string) $savePayload['status'])
+            ?? ($categoryId === (int) $savePayload['category_id'] ? null : AccessChange::categoryRefusal($save->userId, 'post', $save->id, (int) $savePayload['category_id']));
     }
 
     /** Bestandsbeiträge ohne Revision aus 4.0.0: bisherigen Stand vor dem Überschreiben sichern. */
@@ -2047,6 +2079,9 @@ class PostsModule
             }
             $this->syncPostTags($id, $save->post['tags'] ?? '');
             $this->syncPostCategories($id, $save->categoryIds);
+            if ($save->isNew()) {
+                AccessEditor::applyNew('post', $id, $save->post, $save->userId);
+            }
 
             return $id;
         });
@@ -2161,6 +2196,10 @@ class PostsModule
     /** @return array<string, mixed> */
     private function saveFailed(\Throwable $e, ContentSave $save): array
     {
+        if ($e instanceof AccessRefused) {
+            return $this->rejected($e->getMessage());
+        }
+
         return $this->failResult('posts.save.failed', 'Beitrag konnte nicht gespeichert werden.', $e, $save->logContext);
     }
 
@@ -2307,6 +2346,12 @@ class PostsModule
                 return ContentDraftService::getInstance()->hold(new DraftKey('post', $id), $newData, $userId, 'en');
             }
 
+            $refused = BlockRules::inUse((string) $currentPost['content_en'])
+                ? BlockRules::refusal(RightsSubject::ofRow('post', ['id' => $id] + $currentPost), ContentStatus::isPublishing((string) $currentPost['status']), $currentPost, ['content_en' => (string) $newData['content_en']], $userId)
+                : null;
+            if ($refused !== null) {
+                return $refused;
+            }
             $comparisonPayload = array_merge($currentPost, $newData);
             if (
                 $this->hasTrackedPostRevisionChanges($currentPost, $comparisonPayload)
@@ -2645,6 +2690,12 @@ class PostsModule
         }
 
         $ids = $existingIds;
+        if ($action === 'set_access') {
+            // Die Regel gehört nicht zur Arbeitsfassung; wer lockern darf, prüft AccessChange je Beitrag (4.6.1).
+            $rule = AccessSummary::parse($payload[AccessEditor::FIELD] ?? null);
+
+            return $rule === false ? ['success' => false, 'error' => AccessText::get('bulk.choose')] : AccessChange::assignMany('post', $ids, $rule, $this->currentUserId());
+        }
 
         return ApprovalRunService::exclusive(
             array_map(static fn (int $id): array => ['type' => 'post', 'id' => $id], $ids),
@@ -2719,6 +2770,17 @@ class PostsModule
         $changed = $action === 'publish' ? ContentWorkflow::instance()->withChangedTemplates(ContentWorkflow::TYPE_POST, $ids, $this->currentUserId()) : [];
         if ($changed !== []) {
             return $this->bulkWithout($changed, $action, $ids, $payload, ContentDraftService::text(count($changed) === 1 ? 'bulk_template_one' : 'bulk_template_many', count($changed)));
+        }
+
+        // Zugriffsregeln (4.6.1): Ein Wechsel der Hauptkategorie, der lockert, verlangt dasselbe wie Veröffentlichen.
+        $category = match ($action) {
+            'set_category' => (int) ($this->normalizeSelectedCategoryIds((int) ($payload['bulk_category_id'] ?? 0), $payload['bulk_category_ids'] ?? [])[0] ?? 0),
+            'clear_category' => 0,
+            default => null,
+        };
+        $closed = $category === null || ($action === 'set_category' && $category === 0) ? [] : AccessChange::heldByCategory($this->currentUserId(), 'post', $ids, $category);
+        if ($closed !== []) {
+            return $this->bulkWithout($closed, $action, $ids, $payload, AccessChange::skippedNote(count($closed)));
         }
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
@@ -2968,6 +3030,56 @@ class PostsModule
                 ['category_id' => $id, 'parent_id' => $parentId, 'replacement_category_id' => $replacementCategoryId]
             );
         }
+    }
+
+    /**
+     * Rückfrage, wenn eine Aktion der Kategorienverwaltung Inhalte mit Zugriffsregel für mehr Personen lesbar macht (4.6.1).
+     * Was die Aktion ohnehin ablehnt, fragt nicht erst nach. Ohne Zugriffsregeln keine Abfrage.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>|null
+     */
+    public function categoryAccessQuestion(string $action, array $post): ?array
+    {
+        if (!RuleFlags::hasAccessRules()) {
+            return null;
+        }
+        $id = (int) ($post['cat_id'] ?? 0);
+        $parentId = (int) ($post['parent_id'] ?? 0);
+        $common = is_scalar($post['bulk_replacement_category_id'] ?? null) ? (int) $post['bulk_replacement_category_id'] : 0;
+        $impact = match ($action) {
+            'save_category' => $id > 0 && $parentId !== $id && ($parentId === 0 || ($this->categoryExists($parentId) && !$this->isCategoryDescendant($parentId, $id))) ? AccessImpact::ofCategoryParent($id, $parentId) : null,
+            'delete_category' => $this->deletionImpact([$id => (int) ($post['replacement_category_id'] ?? 0) ?: $this->getStoredReplacementCategoryId($id)]),
+            'delete_categories_with_replacement' => $this->deletionImpact(array_column($this->getCategoriesWithStoredReplacement(), 'replacement_category_id', 'id')),
+            'bulk_delete_categories' => $this->deletionImpact(array_map(fn (int $categoryId): int => $common ?: $this->getStoredReplacementCategoryId($categoryId), array_combine($ids = $this->normalizePositiveIds(is_array($post['category_ids'] ?? null) ? $post['category_ids'] : []), $ids))),
+            default => null,
+        };
+
+        return $impact?->question($post, [
+            'action' => '/admin/post-categories',
+            'cancel' => '/admin/post-categories',
+            'title' => AccessText::get($action === 'save_category' ? 'confirm.category_move' : 'confirm.category_delete'),
+            'submit' => AccessText::get($action === 'save_category' ? 'confirm.save' : 'confirm.delete'),
+            'active_page' => 'post-categories',
+        ]);
+    }
+
+    /** @param array<int, int|string> $replacements gelöschte Kategorie => Ersatz */
+    private function deletionImpact(array $replacements): ?AccessImpact
+    {
+        $resolved = [];
+        foreach ($replacements as $id => $replacement) {
+            // Auch die Ersatzkategorie kann mit gelöscht werden: Die Beiträge landen dann in deren Ersatz.
+            for ($target = (int) $replacement, $steps = 0; isset($replacements[$target]) && $steps <= count($replacements); $steps++) {
+                $target = (int) $replacements[$target];
+            }
+            if ($id <= 0 || (($target <= 0 || $target === $id) && $this->countAssignedPostsForCategory($id) > 0)) {
+                continue;
+            }
+            $resolved[$id] = $target;
+        }
+
+        return $resolved === [] ? null : AccessImpact::ofCategoryDeletion($resolved);
     }
 
     /**
@@ -3236,6 +3348,12 @@ class PostsModule
                 $this->db->execute("DELETE FROM {$this->prefix}post_category_rel WHERE category_id = ?", [$id]);
                 $this->db->execute("UPDATE {$this->prefix}posts SET category_id = NULL, updated_at = updated_at WHERE category_id = ?", [$id]);
             }
+
+            // Seiten ziehen mit um, sonst verlören sie die Zugriffsregel der Kategorie (4.6.1).
+            $this->db->execute(
+                "UPDATE {$this->prefix}pages SET category_id = ?, updated_at = updated_at WHERE category_id = ?",
+                [$replacementId > 0 && $replacementId !== $id && $this->categoryExists($replacementId) ? $replacementId : null, $id]
+            );
 
             $this->db->execute("UPDATE {$this->prefix}post_categories SET parent_id = NULL WHERE parent_id = ?", [$id]);
             $this->db->execute("UPDATE {$this->prefix}post_categories SET replacement_category_id = NULL WHERE replacement_category_id = ?", [$id]);
@@ -3786,6 +3904,7 @@ class PostsModule
             [$fields, $notes] = $this->revisionFields($revision, $shown);
             [$fields, $notes] = $this->restorable($guard, $fields, $shown, $userId, $current['status'], $notes);
             $held = $drafts->hold(new DraftKey('post', $postId), $fields, $userId);
+            $notes = [...$notes, ...array_filter([BlockRules::restoreNotice($shown, $fields)])];
 
             return ['details' => $held['success'] ? $notes : []] + $held;
         }
@@ -3811,7 +3930,15 @@ class PostsModule
             }
         }
 
-        $notice = '';
+        $blockNotice = BlockRules::restoreNotice($current, ['content' => $restored['content'], 'content_en' => $restored['content_en']]);
+        $refused = BlockRules::inUse((string) $current['content'], (string) $current['content_en'])
+            ? BlockRules::refusal(RightsSubject::ofRow('post', ['id' => $postId] + $current), ContentStatus::isPublishing((string) $current['status']), $current, ['content' => (string) $restored['content'], 'content_en' => (string) $restored['content_en']], $userId)
+            : null;
+        if ($refused !== null) {
+            return $refused;
+        }
+
+        $notice = $blockNotice !== '' ? ' ' . $blockNotice : '';
         $revisionCategoryId = (int) ($guard !== null && !isset($fields['category_id']) ? $current['category_id'] : ($revision['category_id'] ?? 0));
         if ($revisionCategoryId > 0 && !$this->categoryExists($revisionCategoryId)) {
             $revisionCategoryId = (int) $current['category_id'];
@@ -3828,6 +3955,10 @@ class PostsModule
             $revisionCategoryId = (int) $assignedCategoryIds[0];
         }
         $restored['category_id'] = $revisionCategoryId;
+        $opened = $revisionCategoryId === (int) $current['category_id'] ? null : AccessChange::categoryRefusal($userId, 'post', $postId, $revisionCategoryId);
+        if ($opened !== null) {
+            return $opened;
+        }
 
         $checklist = PostPublishChecklistService::getInstance();
         $currentState = ['status' => $current['status'], 'published_at' => $current['published_at']];
@@ -3973,6 +4104,8 @@ class PostsModule
             $stored = $this->storedRow($postId);
             [$fields, $notes] = $this->restorable($this->fieldGuard($stored, $userId), $fields, $shown, $userId, (string) ($stored['status'] ?? ''), $notes);
         }
+
+        $notes = [...$notes, ...array_filter([BlockRules::restoreNotice($shown, $fields)])];
 
         return (new DraftEditor())->loadRevision($key, $post, $fields, $userId, (string) $revision['created_at'], $notes);
     }

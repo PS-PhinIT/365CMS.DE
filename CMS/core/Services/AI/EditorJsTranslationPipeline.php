@@ -85,7 +85,8 @@ final class EditorJsTranslationPipeline
             if (!in_array($type, $supportedBlockTypes, true) || ($skipHtmlBlocks && $type === 'raw')) {
                 $skippedBlockTypes[$type] = $type;
 
-                if ($preserveUnsupportedBlocks) {
+                // Ein Akkordeon mit Zugriffsregel sperrt die folgenden Blöcke: Ohne es stünden sie offen da (4.6.1).
+                if ($preserveUnsupportedBlocks || ($type === 'accordion' && isset($block['tunes']['cmsAccess']))) {
                     $translatedEditorData['blocks'][] = $block;
                     $preservedBlockCount++;
                 } else {

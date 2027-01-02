@@ -42,6 +42,8 @@ export function initLivePreview(form, { client, toggle, announce = null, onOpen 
     const status = panel.querySelector('[data-live-preview-status]');
     const error = panel.querySelector('[data-live-preview-error]');
     const width = panel.querySelector('[data-live-preview-width]');
+    // Ansicht als Redaktion, Gast oder Person mit Zugang (4.6.1); fehlt ohne Zugriffsregeln.
+    const access = panel.querySelector('[data-live-preview-access]');
     let open = false;
     let timer = 0;
     let run = 0;
@@ -91,7 +93,7 @@ export function initLivePreview(form, { client, toggle, announce = null, onOpen 
     }
 
     function collect() {
-        const entries = [];
+        const entries = access instanceof HTMLSelectElement ? [['access_view', access.value]] : [];
         new FormData(form).forEach((value, name) => {
             if (typeof value === 'string' && !SKIPPED_FIELDS.has(name) && !name.startsWith('draft_')) {
                 entries.push([name, value]);
@@ -270,6 +272,12 @@ export function initLivePreview(form, { client, toggle, announce = null, onOpen 
             storageSet(STORAGE_KEY + '-width', width.value);
             fit();
         });
+    }
+
+    if (access instanceof HTMLSelectElement) {
+        // Nach einem Neuladen stellt Firefox die Auswahl wieder her; die Vorschau beginnt immer mit der Redaktion.
+        access.selectedIndex = 0;
+        access.addEventListener('change', () => render({ force: true }));
     }
 
     form.addEventListener('input', schedule);

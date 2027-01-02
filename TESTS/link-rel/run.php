@@ -581,7 +581,7 @@ T::run('S-06: RSS-Volltext – Linkregel direkt nach purify()', static function 
     linkRelSetOption(SponsoredLinkPolicy::SETTING_ADD_NOFOLLOW, null);
     $source = (string) file_get_contents(ABSPATH . 'core/Services/FeedService.php');
     $purifyPos = strpos($source, "\$html = PurifierService::getInstance()->purify(\$html, 'default');");
-    $policyPos = strpos($source, "\$html = SponsoredLinkPolicy::apply(\$html, LinkContext::fromRow('post', \$postRow));");
+    $policyPos = strpos($source, "\$html = SponsoredLinkPolicy::apply(\$html, LinkContext::fromRow('post', \$postData));");
     T::check($purifyPos !== false && $policyPos !== false && $policyPos > $purifyPos && $policyPos - $purifyPos < 300, 'FeedService ruft die Linkregel direkt nach purify() auf');
 
     $html = \CMS\Services\EditorJsRenderer::getInstance()->render((string) json_encode(['blocks' => [

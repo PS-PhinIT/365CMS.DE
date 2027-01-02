@@ -15,6 +15,8 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Translation;
 
 use CMS\Database;
+use CMS\Services\Access\ContentAccess;
+use CMS\Services\Access\ContentColumnWatch;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\Schema\LocaleColumnWatch;
 
@@ -71,7 +73,8 @@ final class EnglishTextReader
     }
 
     /**
-     * Englische Texte eines Inhalts, sonst null. `$with` nennt weitere Spalten der Zeile, etwa `status`.
+     * Englische Texte eines Inhalts, sonst null. `$with` nennt weitere Spalten der Zeile, etwa `status`. Mit Zugriffsregeln (4.6.1) fehlt
+     * gesperrter Text wie nach ContentAccess::redact().
      *
      * @param list<string> $fields
      * @param list<string> $with
@@ -79,7 +82,42 @@ final class EnglishTextReader
      */
     public static function find(string $type, int $id, array $fields = ['title', 'slug', 'content', 'excerpt'], array $with = []): ?array
     {
-        return $id > 0 ? self::rows($type, 'id = ?', [$id], $fields, $with, 1)[0] ?? null : null;
+        return $id > 0 ? self::readable($type, ContentColumnWatch::within(static fn (): array => self::rows($type, 'id = ?', [$id], $fields, $with, 1)))[0] ?? null : null;
+    }
+
+    /**
+     * Wie find() mit dem ganzen gespeicherten Text, nur für den Kern.
+     *
+     * @param list<string> $fields
+     * @return array{id: int, english: array<string, string>}|null
+     */
+    public static function stored(string $type, int $id, array $fields): ?array
+    {
+        return $id > 0 ? self::rows($type, 'id = ?', [$id], $fields, [], 1)[0] ?? null : null;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     * @return list<array<string, mixed>>
+     */
+    private static function readable(string $type, array $rows): array
+    {
+        if (in_array($type, ['category', 'tag'], true)) {
+            return $rows;
+        }
+
+        return array_map(static function (array $row) use ($type): array {
+            $english = [];
+            foreach ($row['english'] as $field => $text) {
+                $english[$field . '_en'] = $text;
+            }
+            $shown = ContentAccess::delivered($english + array_diff_key($row, ['english' => true]), $type);
+            foreach ($row['english'] as $field => $text) {
+                $row['english'][$field] = (string) $shown[$field . '_en'];
+            }
+
+            return array_replace($row, array_intersect_key($shown, $row));
+        }, $rows);
     }
 
     /**
@@ -95,7 +133,7 @@ final class EnglishTextReader
             throw new \InvalidArgumentException('Feld ohne Suche: ' . $field);
         }
 
-        return $value !== '' ? self::rows($type, "{$field} = ? OR {$field}_en = ?", [$value, $value], [$field], $with, $limit) : [];
+        return $value !== '' ? self::readable($type, ContentColumnWatch::within(static fn (): array => self::rows($type, "{$field} = ? OR {$field}_en = ?", [$value, $value], [$field], $with, $limit))) : [];
     }
 
     /**

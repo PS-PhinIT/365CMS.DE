@@ -11,6 +11,8 @@ namespace CMS\Services\PublicApi;
 
 use CMS\CacheManager;
 use CMS\Database;
+use CMS\Services\Access\ContentAccess;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Media\MediaPathNormalizer;
@@ -24,6 +26,8 @@ if (!defined('ABSPATH')) {
 /**
  * Genannt werden nur Dateien, die als Beitragsbild oder im öffentlichen Text stehen. Der Verwendungsindex kennt auch Dateien aus
  * nicht öffentlichen Feldern und aus Entwürfen von Übersetzungen, deshalb wird der Pfad im sichtbaren Text gegengeprüft.
+ *
+ * Dateien aus gesperrtem Text fehlen (4.6.1); das Beitragsbild gehört zum Teaser. Im Gaststand aufrufen, die Liste gilt für alle.
  */
 final class ApiMediaReader
 {
@@ -108,10 +112,12 @@ final class ApiMediaReader
             $inText = static function (string $column) use ($base): string {
                 $text = "REPLACE(REPLACE(REPLACE({$column}, '\\\\/', '/'), '%2F', '/'), '%20', ' ')";
 
-                return "(LOCATE(mu.media_path, {$text}) > 0 AND {$text} REGEXP CONCAT('(uploads/|{$base}/|path=)\\\\Q', mu.media_path, '\\\\E([^A-Za-z0-9._-]|\$)'))";
+                return "(LOCATE(mu.media_path, {$text}) > 0 AND {$text} REGEXP CONCAT('(uploads/|{$base}/|path=)\\\\Q', mu.media_path, '\\\\E([^A-Za-z0-9._-]|\$)') AND {$column} NOT LIKE '%cmsAccess%')";
             };
             $available = implode(' OR ', array_map($source->availableSql(...), $locales)) ?: '0';
             $visible = $source->visibleSql() . ($contentId !== null ? ' AND e.id = ' . $contentId : '');
+            $readable = ContentAccess::fullTextSql('e', $source->contentType());
+            $readable = $readable === '1 = 1' ? '' : ' AND ' . $readable;
             $texts = [];
             $columns = [];
             foreach ($source->definition?->hasContent !== false ? $locales : [] as $locale) {
@@ -129,16 +135,18 @@ final class ApiMediaReader
                 WHERE {$usage}.content_type = '{$source->kind}' AND {$visible} AND {$usage}.media_path NOT LIKE 'member/%' AND {$usage}.media_path NOT LIKE 'import/%'";
             $featured = null;
             if ($source->definition?->hasImage !== false) {
-                $featured = static fn (string $usage): string => $files($usage) . " AND {$usage}.context = 'featured' AND ({$available})";
+                // Ein Filter darf Inhalte mit Regel ganz verbergen; SQL kennt sein Urteil nicht.
+                $teaser = ContentAccess::hasFilter() ? $readable : '';
+                $featured = static fn (string $usage): string => $files($usage) . " AND {$usage}.context = 'featured' AND ({$available})" . $teaser;
                 $parts[] = $select . $featured('mu');
             }
             if ($texts !== []) {
                 // Der Vergleich mit dem Text ist der teure Teil. Dateien, die schon als Beitragsbild öffentlich sind, brauchen ihn
                 // nicht; CASE legt die Reihenfolge fest.
                 $inText = '(' . implode(' OR ', $texts) . ')';
-                $parts[] = $select . $files('mu') . ' AND ' . ($featured === null ? $inText
+                $parts[] = $select . $files('mu') . $readable . ' AND ' . ($featured === null ? $inText
                     : 'CASE WHEN EXISTS (SELECT 1 ' . $featured('fu') . " AND fu.media_path = mu.media_path AND CAST(fu.media_path AS BINARY) = CAST(mu.media_path AS BINARY)) THEN 0 ELSE {$inText} END");
-                $encoded += $this->encodedPaths($files('mu'), $source, $columns);
+                $encoded += $this->encodedPaths($files('mu') . $readable, $source, $columns);
             }
         }
         if ($parts === []) {
@@ -160,6 +168,8 @@ final class ApiMediaReader
      * kodiert (`B%C3%BCcher`, `Kontrolle+1.jpg`, `\u00fc`), was SQL nicht auflösen kann. Gelesen werden nur die Texte von Inhalten,
      * die laut Verwendungsindex eine solche Datei nennen, mit derselben Auswertung wie beim Aufbau des Index.
      *
+     * Ebenso Texte mit Blockregeln (4.6.1): Zuerst entfallen die Blöcke, die Gäste nicht sehen.
+     *
      * @param string       $files   FROM/WHERE der Verwendungen `mu` sichtbarer Inhalte `e`
      * @param list<string> $columns SQL-Ausdrücke der Texte, die der Client sehen darf
      * @return array<string, true>
@@ -168,7 +178,11 @@ final class ApiMediaReader
     {
         $db = Database::instance();
         $candidates = [];
-        foreach ($db->get_results("SELECT DISTINCT mu.content_id, mu.media_path {$files} AND mu.media_path REGEXP '[^A-Za-z0-9/._-]'") ?: [] as $row) {
+        $read = "mu.media_path REGEXP '[^A-Za-z0-9/._-]'";
+        if (RuleFlags::hasAccessRules()) {
+            $read = '(' . implode(' OR ', [$read, ...array_map(static fn (string $column): string => "{$column} LIKE '%cmsAccess%'", $columns)]) . ')';
+        }
+        foreach ($db->get_results("SELECT DISTINCT mu.content_id, mu.media_path {$files} AND {$read}") ?: [] as $row) {
             $candidates[(int) $row->content_id][] = (string) $row->media_path;
         }
         $normalizer = $candidates !== [] ? MediaPathNormalizer::forSite() : null;
@@ -176,7 +190,7 @@ final class ApiMediaReader
         $found = [];
         foreach (array_chunk(array_keys($candidates), 100) as $ids) {
             foreach ($db->get_results("SELECT e.id, {$select} FROM {$db->getPrefix()}{$source->table} e WHERE e.id IN (" . implode(', ', $ids) . ')') ?: [] as $row) {
-                $texts = array_filter(array_slice(array_values((array) $row), 1), is_string(...));
+                $texts = array_map(ContentAccess::filterBlocks(...), array_filter(array_slice(array_values((array) $row), 1), is_string(...)));
                 $found += array_fill_keys(array_intersect($candidates[(int) $row->id], $normalizer->extract($texts)), true);
             }
         }

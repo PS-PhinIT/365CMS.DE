@@ -24,8 +24,8 @@ if ($homepageMode !== 'landing') {
 $db   = \CMS\Database::instance();
 $pdo  = $db->getConnection();
 $prefix = $db->getPrefix();
-// Öffentlich sichtbar: veröffentlicht und nicht für die Zukunft geplant.
-$publishedWhere = function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'";
+// Veröffentlicht und nicht für die Zukunft geplant; Berechtigte sehen auch verborgene Beiträge mit Zugriffsregel.
+$publishedWhere = meridian_post_list_where('p');
 // 4.3.6 (CORE-07): wie Blog und Archive nach published_at (bei Beiträgen ohne Datum COALESCE mit created_at), bei Gleichstand nach ID.
 $latestOrder = (new \CMS\Routing\ThemeArchiveRepository())->postSortKey('p') . ' DESC, p.id DESC';
 // Audit 4.3.6 (CORE-04): Unter /en nur Beiträge mit englischer Fassung (wie Blog und Archive), Felder danach lokalisiert. Deutsche
@@ -35,11 +35,13 @@ if ($homeLocale !== 'de') {
     $publishedWhere .= ' AND ' . meridian_post_locale_availability_expression('p', $homeLocale);
 }
 
+// MySQL verband Autoren und Kategorien sonst über eine Hash-Tabelle und sortierte danach alle Beiträge samt Text (20.000 Beiträge: 200 statt
+// 0,3 ms je Abfrage). MariaDB überliest den Hinweis.
 // Hero-Post (neuester veröffentlichter Beitrag mit Bild, falls vorhanden)
 $heroPost = null;
 try {
     $stmt = $pdo->prepare(
-        "SELECT p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
+        "SELECT /*+ NO_BNL(u, c) */ p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
          FROM {$prefix}posts p
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
@@ -59,7 +61,7 @@ $articleList = [];
 try {
     $excludeId = $heroPost ? (int)$heroPost->id : 0;
     $stmt = $pdo->prepare(
-        "SELECT p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
+        "SELECT /*+ NO_BNL(u, c) */ p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
          FROM {$prefix}posts p
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
@@ -81,9 +83,10 @@ try {
         array_map(fn($p) => (int)$p->id, $articleList)
     ) ?: [0]; // Leerer Blog: ID 0 als Platzhalter, sonst stimmt die Parameterzahl nicht
     $placeholders = implode(',', array_fill(0, count($excludeIds), '?'));
+    $cardFilter = 'p.id NOT IN (' . implode(', ', $excludeIds) . ')' . ($homeLocale !== 'de' ? ' AND ' . meridian_post_locale_availability_expression('p', $homeLocale) : '');
     $stmt = $pdo->prepare(
-        "SELECT p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
-         FROM {$prefix}posts p
+        "SELECT /*+ NO_BNL(u, c) */ p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
+         FROM " . meridian_post_list_from($cardFilter, 'p.views DESC', 3) . "
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
          WHERE {$publishedWhere} AND p.id NOT IN ($placeholders)
@@ -106,7 +109,7 @@ try {
     ) ?: [0]; // Leerer Blog: sonst entstünde „NOT IN ()“
     $placeholders = implode(',', array_fill(0, count($allExclude), '?'));
     $stmt = $pdo->prepare(
-        "SELECT p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
+        "SELECT /*+ NO_BNL(u, c) */ p.*, COALESCE(NULLIF(TRIM(p.author_display_name), ''), NULLIF(TRIM(u.display_name), '')) AS author_name, c.name AS category_name, c.slug AS category_slug
          FROM {$prefix}posts p
          LEFT JOIN {$prefix}users u ON p.author_id = u.id
          LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
@@ -185,7 +188,7 @@ $numRecent        = count($recentSidebar);
             <?php endif; ?>
             <?php $heroDateRaw = (string) ($heroPost->published_at ?? $heroPost->created_at ?? ''); ?>
             <time class="meta-date"<?php echo meridian_time_datetime_attribute($heroDateRaw); ?>><?php echo meridian_format_date($heroDateRaw); ?></time>
-            <?php echo meridian_post_sponsored_badge($heroPost), meridian_post_update_badge($heroPost); ?>
+            <?php echo meridian_access_badge($heroPost), meridian_post_sponsored_badge($heroPost), meridian_post_update_badge($heroPost); ?>
         </div>
     </div>
     <?php if ($ctaText && $ctaUrl): ?>
@@ -244,7 +247,7 @@ $numRecent        = count($recentSidebar);
             <div class="art-meta">
                 <?php $artDateRaw = (string) ($post->published_at ?? $post->created_at ?? ''); ?>
                 <time<?php echo meridian_time_datetime_attribute($artDateRaw); ?>><?php echo meridian_format_date($artDateRaw); ?></time>
-                <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
+                <?php echo meridian_access_badge($post), meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
             </div>
         </div>
     </div>
@@ -296,7 +299,7 @@ $numRecent        = count($recentSidebar);
             <p><?php echo htmlspecialchars(meridian_excerpt((string) ($post->excerpt ?: $post->content), 100)); ?></p>
             <div class="card-footer">
                 <time<?php echo meridian_time_datetime_attribute((string) ($post->published_at ?? $post->created_at ?? '')); ?>><?php echo meridian_format_date($post->published_at ?? $post->created_at, true); ?></time>
-                <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
+                <?php echo meridian_access_badge($post), meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
                 <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="read-link"><?php echo esc_html(meridian_t('theme.list.read')); ?></a>
             </div>
         </div>
@@ -317,7 +320,7 @@ $numRecent        = count($recentSidebar);
             </a>
         </h3>
         <p><?php echo htmlspecialchars(meridian_excerpt((string) ($post->excerpt ?: $post->content), 120)); ?></p>
-        <?php echo meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
+        <?php echo meridian_access_badge($post), meridian_post_sponsored_badge($post), meridian_post_update_badge($post); ?>
         <a href="<?php echo htmlspecialchars(meridian_post_url($post), ENT_QUOTES, 'UTF-8'); ?>" class="feature-link">
             <?php echo htmlspecialchars($post->category_name ?: meridian_t('theme.list.read_more')); ?> →
         </a>
@@ -373,7 +376,7 @@ $numRecent        = count($recentSidebar);
                 <?php if (!empty($rArr['category_name'])): ?>
                 <div class="rcat"><?php echo htmlspecialchars($rArr['category_name']); ?></div>
                 <?php endif; ?>
-                <?php echo meridian_post_sponsored_badge($rArr, 'compact'); ?><a href="<?php echo htmlspecialchars(meridian_post_url($rArr), ENT_QUOTES, 'UTF-8'); ?>">
+                <?php echo meridian_access_badge($rArr), meridian_post_sponsored_badge($rArr, 'compact'); ?><a href="<?php echo htmlspecialchars(meridian_post_url($rArr), ENT_QUOTES, 'UTF-8'); ?>">
                     <?php echo htmlspecialchars($rArr['title'] ?? ''); ?>
                 </a>
                 <time<?php echo meridian_time_datetime_attribute((string) ($rArr['published_at'] ?? $rArr['created_at'] ?? '')); ?>><?php echo meridian_format_date($rArr['published_at'] ?? $rArr['created_at'] ?? '', true); ?></time>

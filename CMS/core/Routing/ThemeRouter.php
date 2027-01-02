@@ -378,7 +378,7 @@ final class ThemeRouter
             $results = array_merge($results, $this->collectPluginSearchResults($query, $type, $contentLocale));
         }
 
-        $results = $this->localizeSearchResults($siteSearch->hydrate($siteSearch->rank($results, $parsed['terms'], $sort)), $contentLocale);
+        $results = $this->readableSearchResults($this->localizeSearchResults($siteSearch->hydrate($siteSearch->rank($results, $parsed['terms'], $sort)), $contentLocale));
 
         if ($parsed['terms'] !== []) {
             // Anonyme Suchbegriff-Statistik (Suchindex-Verwaltung) und Erweiterungen.
@@ -405,6 +405,17 @@ final class ThemeRouter
      * @return list<array{type: string, id: int}>
      */
     public function searchPublicIds(array $parsed, array $types, string $locale): array
+    {
+        // 4.6.1: immer der Stand der Gäste, gleich wer die API aufruft.
+        return Services\Access\ContentAccess::asGuest(fn (): array => $this->publicSearchIds($parsed, $types, $locale));
+    }
+
+    /**
+     * @param array{query:string, terms:list<string>, words:list<string>} $parsed
+     * @param list<string> $types
+     * @return list<array{type: string, id: int}>
+     */
+    private function publicSearchIds(array $parsed, array $types, string $locale): array
     {
         $siteSearch = Services\SiteSearchService::getInstance();
         $results = [];
@@ -484,7 +495,8 @@ final class ThemeRouter
         $rows = $siteSearch->searchTable($parsed, $this->translatedSearchSource('page', $locale) + [
             'table' => "{$prefix}pages",
             'alias' => 'pg',
-            'where' => Services\Content\Publication::sql('pg') . ' AND ' . Services\ContentLocalizationService::getInstance()->buildPageAvailabilitySql('pg', $locale),
+            'access' => 'page',
+            'where' => Services\Access\ContentAccess::listSql('pg', 'page') . ' AND ' . Services\ContentLocalizationService::getInstance()->buildPageAvailabilitySql('pg', $locale),
             'title' => $english ? ['title_en', 'title'] : ['title'],
             'excerpt' => ['excerpt'],
             'content' => $english ? ['content_en', 'content'] : ['content'],
@@ -512,7 +524,8 @@ final class ThemeRouter
         $rows = $siteSearch->searchTable($parsed, $this->translatedSearchSource('post', $locale) + [
             'table' => "{$prefix}posts",
             'alias' => 'p',
-            'where' => \cms_post_publication_where('p') . ' AND ' . $this->buildPostLocaleAvailabilityExpression('p', $locale),
+            'access' => 'post',
+            'where' => Services\Access\ContentAccess::listSql('p', 'post') . ' AND ' . $this->buildPostLocaleAvailabilityExpression('p', $locale),
             'title' => $english ? ['title_en', 'title'] : ['title'],
             'excerpt' => $english ? ['excerpt_en', 'excerpt'] : ['excerpt'],
             'content' => $english ? ['content_en', 'content'] : ['content'],
@@ -598,6 +611,27 @@ final class ThemeRouter
         unset($row);
 
         return $results;
+    }
+
+    /**
+     * Beiträge und Seiten der Trefferliste nach dem Einsetzen der Sprachfassung schwärzen (4.6.1); der Ausschnitt kommt sonst aus dem Text.
+     *
+     * @param list<array<string, mixed>> $results
+     * @return list<array<string, mixed>>
+     */
+    private function readableSearchResults(array $results): array
+    {
+        $rows = [];
+        foreach ($results as $position => $row) {
+            $rows[$row['_type'] ?? '']['r' . $position] = $row;
+        }
+        $kept = [];
+        foreach ($rows as $type => $typed) {
+            $kept += in_array($type, ['post', 'page'], true) ? Services\Access\ContentAccess::redactRows($typed, $type) : $typed;
+        }
+        uksort($kept, static fn (string $a, string $b): int => (int) substr($a, 1) <=> (int) substr($b, 1));
+
+        return array_values($kept);
     }
 
     /**
@@ -837,14 +871,14 @@ final class ThemeRouter
         if ($isContactPage) {
             foreach (['contact', 'kontakt'] as $slug) {
                 $pageManager = PageManager::instance();
-                $page = $pageManager->getPageBySlug($slug, $locale);
+                $page = $pageManager->storedPageBySlug($slug, $locale);
                 if ($page === null || !Services\Content\Publication::isPublic($page) || !$pageManager->pageMatchesLocaleAvailability($page, $locale)) {
                     continue;
                 }
 
                 $page = Services\ContentLocalizationService::getInstance()->localizePage($page, $locale);
                 $content = !empty($page['content'])
-                    ? $this->router->prepareRenderableContent((string)$page['content'], 'page', (int)($page['id'] ?? 0))
+                    ? $this->router->prepareRenderableContent((string)$page['content'], 'page', (int)($page['id'] ?? 0), ['access_row' => $page])
                     : '';
                 if ($form !== null && !str_contains($content, 'data-cms-form="')) {
                     $content .= $renderForm();
@@ -944,6 +978,8 @@ final class ThemeRouter
         $total = $this->archiveRepository->listStats('blog', $locale, $localeFilter, static fn (): array => [
             'total' => (int) $db->get_var("SELECT COUNT(*) FROM {$prefix}posts p WHERE {$publication} AND {$localeFilter}"),
         ])['total'] ?? 0;
+        $hiddenIds = $this->readableHiddenPosts($locale);
+        $total += count($hiddenIds);
         $totalPages = max(1, (int) ceil($total / $perPage));
         // 4.3.6 (CORE-07, PERF-20): Seiten hinter der letzten sind 404 wie in den Archiven. Vorher wurde ?p=99999 auf die letzte Seite
         // geklemmt (Status 200, Canonical ?p=99999) und löste damit für jede große Zahl die teuerste Abfrage aus.
@@ -970,16 +1006,22 @@ final class ThemeRouter
             ? '/*+ INDEX(p idx_status_locale_' . $locale . ') */ '
             : '';
         $sortKey = $this->archiveRepository->postSortKey('p');
+        $pickSql = self::pickWithHidden(
+            "SELECT {$indexHint}p.id, {$sortKey} AS sort_at
+                  FROM {$prefix}posts p
+                 WHERE {$publication} AND {$localeFilter}
+                 ORDER BY {$sortKey} DESC, p.id DESC",
+            $hiddenIds,
+            $sortKey,
+            $perPage,
+            $offset
+        );
         $posts = $db->get_results(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
             "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
                     " . \cms_post_author_name_sql($locale) . " AS author_name
              FROM (
-                SELECT {$indexHint}p.id, {$sortKey} AS sort_at
-                  FROM {$prefix}posts p
-                 WHERE {$publication} AND {$localeFilter}
-                 ORDER BY {$sortKey} DESC, p.id DESC
-                 LIMIT {$perPage} OFFSET {$offset}
+                {$pickSql}
              ) pick
              JOIN {$prefix}posts p ON p.id = pick.id
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
@@ -988,7 +1030,7 @@ final class ThemeRouter
         ) ?: [];
 
         ThemeManager::instance()->render('blog', [
-            'posts' => $posts,
+            'posts' => Services\Access\ContentAccess::redactRows($posts, 'post'),
             'total' => $total,
             'currentPage' => $page,
             'totalPages' => $totalPages,
@@ -1005,6 +1047,54 @@ final class ThemeRouter
         $raw = $_GET['page'] ?? $_GET['p'] ?? 1;
 
         return is_scalar($raw) ? max(1, (int) $raw) : 1;
+    }
+
+    /**
+     * Verborgene Beiträge mit Zugriffsregel, die diese Person lesen darf (4.6.1), mit Fassung in dieser Sprache, die neuesten zuerst. Ihre
+     * Zahl kommt zur Gesamtzahl der Liste dazu.
+     *
+     * @param string $condition Auswahl der Liste für den Alias `h`, ohne Platzhalter
+     * @return list<int>
+     */
+    private function readableHiddenPosts(string $locale, string $condition = '1 = 1'): array
+    {
+        return Services\Access\ContentAccess::readableHidden('post', $this->buildPostLocaleAvailabilityExpression('h', $locale) . " AND {$condition}");
+    }
+
+    /**
+     * @param non-empty-list<int> $ids
+     * @param string $sortKey Sortierschlüssel für den Alias `p`
+     */
+    private static function hiddenPick(array $ids, string $sortKey): string
+    {
+        return "SELECT p.id, {$sortKey} AS sort_at FROM " . Database::instance()->getPrefix() . 'posts p WHERE p.id IN (' . implode(', ', $ids) . ')';
+    }
+
+    /**
+     * Nummern einer Listenseite. Verborgene Beiträge kommen mit `UNION ALL` dazu: Ein ODER über zwei Status verlöre die Sortierung aus dem Index.
+     *
+     * @param string $published Abfrage mit `id` und `sort_at`, sortiert, ohne LIMIT
+     * @param list<int> $hiddenIds verborgene Beiträge derselben Auswahl, die neuesten zuerst; ohne bleibt es bei der einen Abfrage
+     * @param string $sortKey Sortierschlüssel der Liste für den Alias `p`
+     */
+    private static function pickWithHidden(string $published, array $hiddenIds, string $sortKey, int $perPage, int $offset): string
+    {
+        if ($hiddenIds === []) {
+            return "{$published}
+                 LIMIT {$perPage} OFFSET {$offset}";
+        }
+        $limit = $perPage + $offset;
+        if ($sortKey === 'p.published_at') {
+            // Gleiche Reihenfolge wie die Nummern: Weiter hinten steht keine, die auf diese Seite gehört.
+            $hiddenIds = array_slice($hiddenIds, 0, $limit);
+        }
+        $hidden = self::hiddenPick($hiddenIds, $sortKey);
+
+        return "SELECT part.id, part.sort_at
+                  FROM (SELECT pub.id, pub.sort_at FROM ({$published} LIMIT {$limit}) pub
+                        UNION ALL {$hidden}) part
+                 ORDER BY part.sort_at DESC, part.id DESC
+                 LIMIT {$perPage} OFFSET {$offset}";
     }
 
     /**
@@ -1080,7 +1170,13 @@ final class ThemeRouter
         $categoryPostsSql = "(SELECT id FROM {$prefix}posts WHERE category_id IN ({$categoryPlaceholders})
              UNION SELECT post_id FROM {$prefix}post_category_rel WHERE category_id IN ({$categoryPlaceholders}))";
         $localeFilter = $this->buildPostLocaleAvailabilityExpression('p', $locale);
-        $where = [\cms_post_publication_where('p'), $localeFilter];
+        // 4.6.1: Mit Suchbegriff liest die Abfrage ohnehin alle Beiträge der Kategorie, verborgene für Berechtigte gleich mit. Ohne kommen sie
+        // getrennt dazu, die Gesamtzahl im gemeinsamen Zwischenspeicher bleibt die der Gäste.
+        $where = [$query !== '' ? Services\Access\ContentAccess::listSql('p', 'post') : \cms_post_publication_where('p'), $localeFilter];
+        $categoryList = implode(', ', array_map(intval(...), $categoryIds));
+        $hiddenIds = $query === ''
+            ? $this->readableHiddenPosts($locale, "(h.category_id IN ({$categoryList}) OR EXISTS (SELECT 1 FROM {$prefix}post_category_rel hr WHERE hr.post_id = h.id AND hr.category_id IN ({$categoryList})))")
+            : [];
         $params = array_merge($categoryIds, $categoryIds);
 
         if ($query !== '') {
@@ -1129,6 +1225,8 @@ final class ThemeRouter
             }
             $total = (int) ($countRow[0]->total ?? 0);
         }
+        $publicTotal = $total;
+        $total += count($hiddenIds);
         $totalPages = max(1, (int) ceil($total / $perPage));
         if (($query === '' && $total === 0) || $page > $totalPages) {
             $this->router->render404();
@@ -1148,15 +1246,15 @@ final class ThemeRouter
         // 35 statt 440 ms). Beide Teile beginnen bei den Beiträgen der Kategorie und lesen die Beitragszeile über den Primärschlüssel.
         // 4.3.10: Ab 200 Beiträgen und ohne Beiträge ohne Datum liest die Liste idx_status_locale_* in Sortierreihenfolge und bricht nach
         // der Seite ab; kleine Kategorien sind über ihre Beiträge schneller gefunden.
-        if ($query === '' && $indexHint !== '' && $total > 200 && !$this->archiveRepository->hasUndatedPublishedPosts()) {
+        if ($query === '' && $indexHint !== '' && $publicTotal > 200 && !$this->archiveRepository->hasUndatedPublishedPosts()) {
             $pickSql = "SELECT /*+ INDEX(p {$indexHint}) */ STRAIGHT_JOIN p.id, p.published_at AS sort_at
                   FROM {$prefix}posts p
                   JOIN {$categoryPostsSql} cat ON cat.id = p.id
                  WHERE {$whereSql}
                  ORDER BY p.published_at DESC, p.id DESC
-                 LIMIT {$perPage} OFFSET {$offset}";
+                 LIMIT " . ($hiddenIds === [] ? "{$perPage} OFFSET {$offset}" : (string) ($perPage + $offset));
             $pickParams = $params;
-            $partOffset = 0;
+            $partOffset = $hiddenIds === [] ? 0 : $offset;
         } elseif ($query === '') {
             $pickSql = "SELECT STRAIGHT_JOIN p.id, p.published_at AS sort_at
                   FROM {$categoryPostsSql} cat
@@ -1174,6 +1272,11 @@ final class ThemeRouter
                   JOIN {$prefix}posts p ON p.id = cat.id
                  WHERE {$whereSql}";
             $pickParams = $params;
+        }
+        if ($hiddenIds !== []) {
+            $pickSql = "SELECT pub.id, pub.sort_at FROM ({$pickSql}) pub
+                UNION ALL
+                " . self::hiddenPick($hiddenIds, 'COALESCE(p.published_at, p.created_at)');
         }
         $posts = $this->archiveRows(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
@@ -1198,7 +1301,7 @@ final class ThemeRouter
 
         ThemeManager::instance()->render('category', [
             'category' => $categoryData,
-            'posts' => $posts,
+            'posts' => Services\Access\ContentAccess::redactRows($posts, 'post'),
             'query' => $query,
             'total' => $total,
             'currentPage' => $page,
@@ -1277,7 +1380,9 @@ final class ThemeRouter
             }
             $tagId = (int) ($tagRow->id ?? 0);
             $localeFilter = $this->buildPostLocaleAvailabilityExpression('p', $locale);
-            $where = [\cms_post_publication_where('p'), $localeFilter, 'ptr.tag_id = ?'];
+            // 4.6.1: verborgene Beiträge für Berechtigte wie im Kategorie-Archiv.
+            $where = [$query !== '' ? Services\Access\ContentAccess::listSql('p', 'post') : \cms_post_publication_where('p'), $localeFilter, 'ptr.tag_id = ?'];
+            $hiddenIds = $query === '' ? $this->readableHiddenPosts($locale, "EXISTS (SELECT 1 FROM {$prefix}post_tag_rel hr WHERE hr.post_id = h.id AND hr.tag_id = {$tagId})") : [];
             $params = [$tagId];
 
             if ($query !== '') {
@@ -1307,7 +1412,7 @@ final class ThemeRouter
             $stats = $query === ''
                 ? $this->archiveRepository->listStats('tag:' . $tagId, $locale, $localeFilter, $countRow)
                 : ['total' => (int) ($countRows[0]->total ?? 0), 'unsorted' => (int) ($countRows[0]->unsorted ?? 0)];
-            $total = (int) ($stats['total'] ?? 0);
+            $total = (int) ($stats['total'] ?? 0) + count($hiddenIds);
 
             $totalPages = max(1, (int) ceil($total / $perPage));
             if (($query === '' && $total === 0) || $page > $totalPages) {
@@ -1336,21 +1441,19 @@ final class ThemeRouter
                      FROM {$prefix}posts p
                      JOIN {$prefix}post_tag_rel ptr ON ptr.post_id = p.id
                     WHERE {$whereSql}
-                    ORDER BY p.published_at DESC, p.id DESC
-                    LIMIT {$perPage} OFFSET {$offset}"
+                    ORDER BY p.published_at DESC, p.id DESC"
                 : ((int) ($stats['unsorted'] ?? 1) === 0
                 ? "SELECT STRAIGHT_JOIN ptr.post_id AS id, ptr.sort_at
                      FROM {$prefix}post_tag_rel ptr
                      JOIN {$prefix}posts p ON p.id = ptr.post_id
                     WHERE {$whereSql}
-                    ORDER BY ptr.sort_at DESC, ptr.post_id DESC
-                    LIMIT {$perPage} OFFSET {$offset}"
+                    ORDER BY ptr.sort_at DESC, ptr.post_id DESC"
                 : "SELECT STRAIGHT_JOIN p.id, COALESCE(p.published_at, p.created_at) AS sort_at
                      FROM {$prefix}post_tag_rel ptr
                      JOIN {$prefix}posts p ON p.id = ptr.post_id
                     WHERE {$whereSql}
-                    ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC
-                    LIMIT {$perPage} OFFSET {$offset}");
+                    ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC");
+            $pickSql = self::pickWithHidden($pickSql, $hiddenIds, 'COALESCE(p.published_at, p.created_at)', $perPage, $offset);
             $posts = $this->archiveRows(
                 // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
                 "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
@@ -1381,7 +1484,7 @@ final class ThemeRouter
                     // 4.3.6 (THEME-25): Beschreibung aus der Schlagwort-Verwaltung (Vorlage und Meta-Beschreibung), ohne zusätzliche Abfrage.
                     'description' => trim((string) ($localizedTag['description'] ?? '')),
                 ],
-                'posts' => $posts,
+                'posts' => Services\Access\ContentAccess::redactRows($posts, 'post'),
                 'query' => $query,
                 'total' => $total,
                 'currentPage' => $page,
@@ -1395,14 +1498,14 @@ final class ThemeRouter
         // Schlagwörter nur in posts.tags mehr: sofort 404. Vorher lud jede zufällige /tag/xyz-Adresse alle veröffentlichten Beiträge
         // mit Schlagwörtern ohne LIMIT und zerlegte sie in PHP (25.000 Beiträge: 0,4 s je Aufruf). Bis zur Übernahme bleibt die
         // Suche im Freitext; ein Fehltreffer wird je Slug gemerkt, bis sich Beiträge ändern.
-        if ($this->archiveRepository->legacyTagsMigrated() || $this->archiveRepository->isLegacyTagMiss($normalizedSlug)) {
+        if ($this->archiveRepository->legacyTagsMigrated() || (Services\Access\ContentAccess::readableHidden('post') === [] && $this->archiveRepository->isLegacyTagMiss($normalizedSlug))) {
             $this->router->render404();
             return;
         }
 
         // Legacy-Fallback (Tags nur als Freitext in posts.tags): zuerst nur ID und Tag-Feld laden,
         // Volltextzeilen anschließend nur für die passenden Beiträge.
-        $publicationWhere = \cms_post_publication_where('p') . " AND " . $this->buildPostLocaleAvailabilityExpression('p', $locale);
+        $publicationWhere = Services\Access\ContentAccess::listSql('p', 'post') . " AND " . $this->buildPostLocaleAvailabilityExpression('p', $locale);
         $tagRows = $db->get_results(
             "SELECT p.id, p.tags FROM {$prefix}posts p
                WHERE {$publicationWhere} AND p.tags IS NOT NULL AND p.tags != ''"
@@ -1447,7 +1550,8 @@ final class ThemeRouter
         $allMatchingPosts = [];
         $matchingPosts = [];
 
-        foreach ($rows as $row) {
+        // Erst schwärzen, dann suchen: Gesperrter Text zählt nicht als Treffer.
+        foreach (Services\Access\ContentAccess::redactRows($rows, 'post') as $row) {
             $post = (array) $row;
             $allMatchingPosts[] = (object) $post;
 
@@ -1566,6 +1670,8 @@ final class ThemeRouter
                 [$authorId]
             ),
         ])['total'] ?? 0;
+        $hiddenIds = $this->readableHiddenPosts($locale, "h.author_id = {$authorId}");
+        $total += count($hiddenIds);
         $totalPages = max(1, (int)ceil($total / $perPage));
         $page = $this->requestedListPage();
         // Wie Kategorie-/Tag-Archive: überzählige Seiten sind 404. Riesige ?page=-Werte liefen sonst
@@ -1580,15 +1686,21 @@ final class ThemeRouter
         // idx_posts_author_locale_* statt filesort über alle Beiträge des Autors nach COALESCE(…): 60.000 Beiträge 626 statt
         // 0,5 ms), ganze Zeilen nur für die Seite (Deferred Join).
         $sortKey = $this->archiveRepository->postSortKey('p');
+        $pickSql = self::pickWithHidden(
+            "SELECT {$indexHint}p.id, {$sortKey} AS sort_at
+                  FROM {$prefix}posts p
+                 WHERE p.author_id = ? AND {$publication} AND {$localeFilter}
+                 ORDER BY {$sortKey} DESC, p.id DESC",
+            $hiddenIds,
+            $sortKey,
+            $perPage,
+            $offset
+        );
         $posts = $db->get_results(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
             "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . "
              FROM (
-                SELECT {$indexHint}p.id, {$sortKey} AS sort_at
-                  FROM {$prefix}posts p
-                 WHERE p.author_id = ? AND {$publication} AND {$localeFilter}
-                 ORDER BY {$sortKey} DESC, p.id DESC
-                 LIMIT {$perPage} OFFSET {$offset}
+                {$pickSql}
              ) pick
              JOIN {$prefix}posts p ON p.id = pick.id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
@@ -1604,7 +1716,7 @@ final class ThemeRouter
         ThemeManager::instance()->render('author', [
             'author' => $author,
             'authorBioHtml' => $authorBioHtml,
-            'posts' => $posts,
+            'posts' => Services\Access\ContentAccess::redactRows($posts, 'post'),
             'total' => $total,
             'currentPage' => $page,
             'totalPages' => $totalPages,
@@ -1752,11 +1864,16 @@ final class ThemeRouter
                 );
 
                 // 4.6.1 (B46-09): erst das Urteil, dann die Umleitung. Gäste erführen sonst die Adresse eines privaten Beitrags.
-                if ($englishRow && (string) ($englishRow->status ?? '') === 'private' && !\CMS\Auth::instance()->isLoggedIn()) {
+                $englishVerdict = $englishRow ? ContentGate::decide($englishRow, 'edit_all_posts', 'post') : ContentVisibility::DENY;
+                if ($englishVerdict === ContentVisibility::LOGIN) {
                     $this->router->redirect($this->buildLocalizedLoginRedirectPath(), 302);
                     return;
                 }
-                if ($englishRow && ((string) ($englishRow->status ?? '') === 'private' || \cms_post_is_publicly_visible($englishRow))) {
+                if ($englishVerdict === ContentGate::FORBIDDEN) {
+                    $this->router->renderAccessDenied();
+                    return;
+                }
+                if ($englishVerdict === ContentVisibility::PUBLIC || $englishVerdict === ContentVisibility::MEMBER) {
                     $englishPost = Services\ContentLocalizationService::getInstance()->localizePost((array) $englishRow, 'en');
                     $this->router->redirect(Services\PermalinkService::getInstance()->buildPostPath($englishPost, 'en'), 301);
                     return;
@@ -1774,24 +1891,27 @@ final class ThemeRouter
             return;
         }
 
-        $postStatus = (string) ($postRow->status ?? '');
-        if ($postStatus === 'private') {
-            if (!\CMS\Auth::instance()->isLoggedIn()) {
-                $this->router->redirect($this->buildLocalizedLoginRedirectPath(), 302);
-                return;
-            }
-        } elseif (!\cms_post_is_publicly_visible($postRow)) {
+        // 4.6.1: dieselbe Entscheidung wie bei Seiten und Einträgen, vor jeder Umleitung.
+        $verdict = ContentGate::decide($postRow, 'edit_all_posts', 'post');
+        if ($verdict === ContentVisibility::LOGIN) {
+            $this->router->redirect($this->buildLocalizedLoginRedirectPath(), 302);
+            return;
+        }
+        if ($verdict === ContentGate::FORBIDDEN) {
+            $this->router->renderAccessDenied();
+            return;
+        }
+        if ($verdict === ContentVisibility::DENY) {
             // Auch Anonyme erhalten 404 (kein Login-Redirect): sonst verrät die Antwort, dass der Slug existiert.
-            if (!$this->canCurrentViewerAccessUnpublishedContent($postRow, 'edit_all_posts')) {
-                // Abgelaufen und zurückgestuft (4.1.0, 3c): auf Wunsch 410 Gone statt 404.
-                if (Services\Content\ContentExpiryService::instance()->frontendStatusFor($postRow) === 410) {
-                    $this->router->renderError(410);
-                    return;
-                }
-                $this->router->render404();
+            // Abgelaufen und zurückgestuft (4.1.0, 3c): auf Wunsch 410 Gone statt 404.
+            if (Services\Content\ContentExpiryService::instance()->frontendStatusFor($postRow) === 410) {
+                $this->router->renderError(410);
                 return;
             }
-
+            $this->router->render404();
+            return;
+        }
+        if ($verdict === ContentVisibility::PREVIEW) {
             $this->sendDraftPreviewHeaders();
         }
 
@@ -1826,19 +1946,25 @@ final class ThemeRouter
 
         $postData = $this->attachLegacyCompatibleTagsToPost($postData);
 
-        $post = (object)$postData;
+        // 4.6.1: Ohne Leserecht steht der Hinweis an der Stelle des Textes, vor SEO, Filtern und Vorlage. Ein PDF gibt es dann nicht.
+        $post = (object) Services\Access\ContentAccess::redact($postData, 'post');
+        $notice = Services\Access\AccessNotice::html($post, $locale);
         if (\cms_post_is_publicly_visible($postRow) && $this->shouldCountPostView()) {
             // Audit 4.3.6 (PERF-06): gepuffert statt UPDATE je Aufruf, gesammelt geschrieben (Services\PostViewCounter).
             Services\PostViewCounter::record((int) $post->id);
         }
 
-        if (!empty($post->content)) {
+        if ($notice !== '') {
+            $post->content = $notice;
+        } elseif (!empty($post->content)) {
             $post->content = $this->router->prepareRenderableContent((string)$post->content, 'post', (int)($post->id ?? 0), [
                 'link_context' => Services\Content\LinkContext::fromRow('post', $postRow),
+                'access' => 'checked',
+                'access_row' => $post,
             ]);
         }
 
-        if (isset($_GET['pdf']) && $_GET['pdf'] === '1') {
+        if (isset($_GET['pdf']) && $_GET['pdf'] === '1' && $notice === '') {
             $this->router->streamContentAsPdf(
                 htmlspecialchars((string)($post->title ?? 'Beitrag'), ENT_QUOTES, 'UTF-8'),
                 (string)$post->content,
@@ -1904,7 +2030,7 @@ final class ThemeRouter
             return;
         }
 
-        $page = PageManager::instance()->getPage((int) $link['id']);
+        $page = PageManager::instance()->storedPage((int) $link['id']);
         if ($page === null || (string) ($page['status'] ?? '') === 'trash') {
             $this->router->render404();
             return;
@@ -1992,12 +2118,10 @@ final class ThemeRouter
             $post['tag_items'] = $tags;
             $post['tags'] = implode(', ', array_column($tags, 'name'));
         }
-        $post = (object) $post;
-        if (!empty($post->content)) {
-            $post->content = $this->router->prepareRenderableContent((string) $post->content, 'post', (int) ($post->id ?? 0), [
-                'link_context' => Services\Content\LinkContext::fromRow('post', $postRow),
-            ]);
-        }
+        $content = empty($post['content']) ? $post['content'] ?? '' : $this->router->previewContent((string) $post['content'], 'post', $postRow, $locale, [
+            'link_context' => Services\Content\LinkContext::fromRow('post', $postRow),
+        ]);
+        $post = (object) (['content' => $content] + Services\Access\AccessPreview::row($post, 'post'));
         ThemeManager::instance()->render('blog-single', ['post' => $post, 'contentLocale' => $locale, 'isPreview' => true]);
     }
 
@@ -2005,9 +2129,8 @@ final class ThemeRouter
     private function renderPagePreview(array $row, string $locale): void
     {
         $page = Services\ContentLocalizationService::getInstance()->localizePage($row, $locale);
-        if (!empty($page['content'])) {
-            $page['content'] = $this->router->prepareRenderableContent((string) $page['content'], 'page', (int) ($page['id'] ?? 0));
-        }
+        $content = empty($page['content']) ? $page['content'] ?? '' : $this->router->previewContent((string) $page['content'], 'page', $row, $locale);
+        $page = ['content' => $content] + Services\Access\AccessPreview::row($page, 'page');
         ThemeManager::instance()->render('page', ['page' => $page, 'contentLocale' => $locale, 'isPreview' => true]);
     }
 
@@ -2194,12 +2317,16 @@ final class ThemeRouter
 
         $pageManager = PageManager::instance();
         $locale = $this->router->getRequestLocale();
-        $page = $pageManager->getPageBySlug($slug, $locale);
+        $page = $pageManager->storedPageBySlug($slug, $locale);
         if ($page !== null && $pageManager->pageMatchesLocaleAvailability($page, $locale)) {
             // Dieselbe Entscheidung wie in Router::dispatchDynamicPage(), samt Termin (4.6.1, B46-05).
-            $visibility = ContentVisibility::decide($page, 'manage_pages');
+            $visibility = ContentGate::decide($page, 'manage_pages', 'page');
             if ($visibility === ContentVisibility::LOGIN) {
                 $this->router->redirect($this->buildLocalizedLoginRedirectPath(), 302);
+                return true;
+            }
+            if ($visibility === ContentGate::FORBIDDEN) {
+                $this->router->renderAccessDenied();
                 return true;
             }
             // Anonyme wie Unberechtigte: 404 über den Aufrufer statt Login-Redirect (kein Existenz-Orakel).
@@ -2210,9 +2337,12 @@ final class ThemeRouter
                 $this->sendDraftPreviewHeaders();
             }
 
-            $page = Services\ContentLocalizationService::getInstance()->localizePage($page, $locale);
-            if (!empty($page['content'])) {
-                $page['content'] = $this->router->prepareRenderableContent((string)$page['content'], 'page', (int)($page['id'] ?? 0));
+            $page = Services\Access\ContentAccess::redact(Services\ContentLocalizationService::getInstance()->localizePage($page, $locale), 'page');
+            $notice = Services\Access\AccessNotice::html($page, $locale);
+            if ($notice !== '') {
+                $page['content'] = $notice;
+            } elseif (!empty($page['content'])) {
+                $page['content'] = $this->router->prepareRenderableContent((string)$page['content'], 'page', (int)($page['id'] ?? 0), ['access' => 'checked', 'access_row' => $page]);
             }
 
             ThemeManager::instance()->render('page', ['page' => $page, 'contentLocale' => $locale]);
@@ -2523,16 +2653,6 @@ final class ThemeRouter
         return ContentVisibility::loginRedirectPath($this->router->getRequestLocale());
     }
 
-    /**
-     * Audit 4.3.6 (CORE-02): dieselbe Prüfung wie die Seitenroute des Routers, siehe {@see ContentVisibility}.
-     *
-     * @param array<string,mixed>|object $content
-     */
-    private function canCurrentViewerAccessUnpublishedContent(array|object $content, string $capability): bool
-    {
-        return ContentVisibility::canViewUnpublished($content, $capability);
-    }
-
     private function sendDraftPreviewHeaders(): void
     {
         ContentVisibility::sendPreviewHeaders();
@@ -2542,12 +2662,15 @@ final class ThemeRouter
     private function buildLocalizedPostSearchClause(string $alias, string $locale): string
     {
         $locale = Services\ContentLocalizationService::getInstance()->normalizeLocale($locale);
+        // 4.6.1: Im Text sucht die Abfrage nur, wo die Person ihn ganz lesen darf. Sonst verriete schon die Trefferzahl den gesperrten Text.
+        $readable = Services\Access\ContentAccess::fullTextSql($alias, 'post');
+        $inText = static fn (string $column): string => $readable === '1 = 1' ? "{$column} LIKE ?" : "({$readable} AND {$column} NOT LIKE '%cmsAccess%' AND {$column} LIKE ?)";
 
         if ($locale === 'en') {
             return '('
                 . "COALESCE(NULLIF({$alias}.title_en, ''), {$alias}.title) LIKE ?"
                 . " OR COALESCE(NULLIF({$alias}.excerpt_en, ''), {$alias}.excerpt) LIKE ?"
-                . " OR COALESCE(NULLIF({$alias}.content_en, ''), {$alias}.content) LIKE ?"
+                . ' OR ' . $inText("COALESCE(NULLIF({$alias}.content_en, ''), {$alias}.content)")
                 . ')';
         }
 
@@ -2556,17 +2679,18 @@ final class ThemeRouter
 
             return "EXISTS (SELECT 1 FROM {$table} cts WHERE cts.site_id = " . Services\Content\Translation\TranslationRepository::SITE_ID
                 . " AND cts.entity_type = 'post' AND cts.entity_id = {$alias}.id AND cts.locale = '{$locale}' AND cts.status = 'published'"
-                . ' AND (cts.title LIKE ? OR cts.excerpt LIKE ? OR cts.content_json LIKE ?))';
+                . ' AND (cts.title LIKE ? OR cts.excerpt LIKE ? OR ' . $inText('cts.content_json') . '))';
         }
 
-        return "({$alias}.title LIKE ? OR {$alias}.excerpt LIKE ? OR {$alias}.content LIKE ?)";
+        return "({$alias}.title LIKE ? OR {$alias}.excerpt LIKE ? OR " . $inText("{$alias}.content") . ')';
     }
 
     private function buildLocalizedPostSearchHaystack(array $post, string $locale): string
     {
         $locale = Services\ContentLocalizationService::getInstance()->normalizeLocale($locale);
         if (Services\Content\Translation\LocaleRegistry::isTableLocale($locale)) {
-            $post = Services\ContentLocalizationService::getInstance()->localizePost($post, $locale);
+            // Die Sprachfassung bringt ihren Text neu mit.
+            $post = Services\Access\ContentAccess::redact(Services\ContentLocalizationService::getInstance()->localizePost($post, $locale), 'post');
         }
 
         if ($locale === 'en') {

@@ -1,6 +1,6 @@
 # 365CMS: Admin: Suchindex
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable
 
 ## English (summary)
 
@@ -55,7 +55,9 @@ Beitrag hat (bei Kategorien auch in Unterkategorien), und Seiten nur in Sprachen
   (`Müller` = `Mueller`) und `ß`/`ss` (`Straßenbau` = `STRASSENBAU`) gelten als gleich, mit und ohne Index.
 - Nach einem Upgrade auf 4.3.6 einmal *Neu aufbauen* bzw. `php CMS/cli.php search:reindex` ausführen. Indizes aus älteren
   Versionen enthalten lange Auszüge nur gekürzt; der Reiter *Status* zeigt sie als „Neuaufbau nötig“, und die Seitensuche
-  liest bis zum Neuaufbau die Tabellen wie ohne Index (Info `cms_format` in der Indexdatei, aktuell `2`).
+  liest bis zum Neuaufbau die Tabellen wie ohne Index (Info `cms_format` in der Indexdatei, aktuell `3`).
+- Seit 4.6.1 stehen Titel, Auszug und freie Felder getrennt vom Text im Index (`cms_format` `3`). Gesperrter Text zählt nur für
+  Personen mit Zugriff. Ein Index mit `2` bleibt in Gebrauch; „Neuaufbau nötig“ erscheint erst, wenn es Zugriffsregeln gibt.
 
 ### Suchbegriff-Statistik
 

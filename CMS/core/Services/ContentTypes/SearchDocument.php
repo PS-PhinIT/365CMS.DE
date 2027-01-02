@@ -21,6 +21,9 @@ final class SearchDocument
      * @param string $updatedAt Zeitpunkt `Y-m-d H:i:s` der letzten inhaltlichen Änderung
      * @param string $fullExcerpt ungekürzter Auszug als reiner Text, falls `$excerpt` für die Anzeige gekürzt ist (seit 4.3.6):
      *                            der Suchindex nimmt ihn statt `$excerpt` auf, damit Wörter hinten im Auszug gefunden werden
+     * @param string|null $openText seit 4.6.1: der Teil von `$content`, den auch sieht, wer den Inhalt nicht ganz lesen darf. Der Index führt
+     *                              `$content` dann getrennt. null = der Inhalt trägt nie eine Zugriffsregel
+     * @param bool $excerptFromText seit 4.6.1: `$excerpt` ist aus dem Text gekürzt, kein eigener Auszug
      */
     public function __construct(
         public readonly string $type,
@@ -32,6 +35,8 @@ final class SearchDocument
         public readonly string $excerpt = '',
         public readonly string $updatedAt = '',
         public readonly string $fullExcerpt = '',
+        public readonly ?string $openText = null,
+        public readonly bool $excerptFromText = false,
     ) {
     }
 }

@@ -30,6 +30,15 @@ $livePreviewUrl = \CMS\Services\ContentLocalizationService::getInstance()->build
             <option value="1280">Desktop, verkleinert</option>
             <option value="375">Smartphone</option>
         </select>
+        <?php $livePreviewViews = \CMS\Services\Access\AccessPreview::options(); ?>
+        <?php if ($livePreviewViews !== []): ?>
+            <label class="visually-hidden" for="livePreviewAccess"><?php echo htmlspecialchars(\CMS\Services\Access\AccessText::get('preview.label'), ENT_QUOTES, 'UTF-8'); ?></label>
+            <select class="form-select form-select-sm cms-live-preview__width cms-live-preview__access" id="livePreviewAccess" data-live-preview-access>
+                <?php foreach ($livePreviewViews as $livePreviewView => $livePreviewLabel): ?>
+                    <option value="<?php echo $livePreviewView; ?>"><?php echo htmlspecialchars($livePreviewLabel, ENT_QUOTES, 'UTF-8'); ?></option>
+                <?php endforeach; ?>
+            </select>
+        <?php endif; ?>
         <button type="button" class="btn btn-icon btn-ghost-secondary" data-live-preview-refresh aria-label="Vorschau neu laden" title="Vorschau neu laden">
             <i class="ti ti-refresh" aria-hidden="true"></i>
         </button>

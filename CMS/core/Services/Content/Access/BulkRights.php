@@ -42,7 +42,8 @@ final class BulkRights
             return null;
         }
         [$right, $group] = self::REQUIRED[$action] ?? [ContentRights::EDIT, null];
-        $scope = RightsScope::forType($actor, $right, $type, 't', $group !== null ? ContentRights::MAIN_LOCALE : null, $group);
+        // Die Zugriffsregel gilt für alle Sprachfassungen und gehört wie jede gemeinsame Angabe zu Deutsch.
+        $scope = RightsScope::forType($actor, $right, $type, 't', $group !== null || $action === 'set_access' ? ContentRights::MAIN_LOCALE : null, $group);
         if ($ids === [] || $scope->isEmpty()) {
             return [];
         }

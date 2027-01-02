@@ -192,6 +192,16 @@ T::run('S461-39, S461-40, T461-85 fehlende Regel und Lesefehler', static functio
     T::same(200, $site->request('/')['status'], 'Website antwortet');
 });
 
+T::run('Beschädigte Vorgabe sperrt', static function () use ($run, $vars): void {
+    T::same([['full', 1], ['full', 1], ['teaser', 0], ['teaser', 0], ['teaser', 0], ['full', 1], ['teaser', 0], ['full', 1]], $run($vars . 'Zugriff::leeren(); Zugriff::regel(["logged_in" => ""]); $a = Zugriff::inhalt(); $antwort = [];
+        $frage = static function () use ($a, &$antwort): void { Zugriff::frisch(); Zugriff::als(0); $antwort[] = [Zugriff::urteil($a), count(Database::instance()->get_col("SELECT p.id FROM cms_posts p WHERE " . ContentAccess::fullTextSql("p", "post")))]; };
+        foreach (["", "0", "abc", "-5", "3x"] as $wert) { \update_option("content_access_default_post", $wert); $frage(); }
+        \update_option("content_access_default_post", ""); $frage();
+        $typ = static fn (mixed $wert): ?int => CMS\Services\Content\Types\ContentTypeDefinition::fromRow(["id" => 1, "slug" => "x", "label" => "X", "route_prefix" => "x", "settings_json" => json_encode(["access_rule_id" => $wert])])->accessRuleId;
+        foreach (["abc", 0] as $wert) { $antwort[] = $typ($wert) > 0 && AccessRuleRepository::getInstance()->find($typ($wert)) === null ? ["teaser", 0] : ["full", 1]; }
+        Zugriff::antworte($antwort);'), 'unlesbarer Wert wie eine gelöschte Regel, leer und 0 öffentlich');
+});
+
 T::run('T461-84, D46-52 Filter verschärft nur', static function () use ($run, $vars): void {
     T::same(['teaser', 'full', 'teaser', 'denied', 'teaser', 'full', 'teaser', 'full', 2, 4, 1], $run($vars . 'Zugriff::leeren(); $zu = Zugriff::inhalt(["access_rule_id" => Zugriff::regel(["plan" => 42])]); $auf = Zugriff::inhalt(["access_rule_id" => Zugriff::regel(["logged_in" => ""])]); $frei = Zugriff::inhalt(); Zugriff::inhalt(); 
         $versteckt = Zugriff::inhalt(["status" => "private", "access_rule_id" => (int) Zugriff::zeile($auf)["access_rule_id"]]);
@@ -255,10 +265,10 @@ T::run('B46-07, T461-81 Mitgliedschaft, Karenz', static function () use ($run, $
         'beendet' => [false, false, false, null], 'abgelaufen' => [false, false, false, null], 'erstattet' => [false, false, false, null], 'ohne Anbieter' => [false, false, false, null],
         'pausiert' => [false, false, false, 'paused'], 'Probe' => [true, true, false, 'trial'],
     ], $data, 'Inhalt, Download, Limit, Zustand');
-    T::same([[['plan', 42, '2026-01-01 10:00:00', null, 'active', 0], ['group', 52, 'x', null, 'active', 0], ['plan', 43, 'x', null, 'active', 52]], [42, 43], [52], 2, 0, 0, [], false], $run($vars . 'Zugriff::leeren(); Zugriff::abo($k["zahler"], 42); Zugriff::einfuegen("user_group_members", ["user_id" => $k["zahler"], "group_id" => 52]);
+    T::same([[['plan', 42, '2026-01-01 10:00:00', null, 'active', 0], ['group', 52, 'x', null, 'active', 0], ['plan', 43, 'x', null, 'active', 52]], [42, 43], [52], 1, 0, 0, [], false], $run($vars . 'Zugriff::leeren(); Zugriff::abo($k["zahler"], 42); Zugriff::einfuegen("user_group_members", ["user_id" => $k["zahler"], "group_id" => 52]);
         $liste = array_map(static fn ($t): array => [$t->kind, $t->id, $t->groupId > 0 || $t->kind === "group" ? "x" : $t->since, $t->until, $t->state, $t->groupId], Membership::forUser($k["zahler"]));
         $antwort = [$liste, Membership::plans($k["zahler"]), Membership::groups($k["zahler"])]; Membership::flush(); $frage = static fn () => [Membership::plans($k["zahler"]), Membership::groups($k["zahler"])];
-        Zugriff::antworte([...$antwort, Zugriff::abfragen($frage), Zugriff::abfragen($frage), Zugriff::abfragen(static fn () => Membership::forUser(0)), Membership::plans($k["mitglied"]), CMS\Services\Downloads\DownloadService::getInstance()->hasMembership($k["mitglied"], [])]);'), 'Beginn, Ende, Zustand; zwei Abfragen; Gratispaket zählt nicht');
+        Zugriff::antworte([...$antwort, Zugriff::abfragen($frage), Zugriff::abfragen($frage), Zugriff::abfragen(static fn () => Membership::forUser(0)), Membership::plans($k["mitglied"]), CMS\Services\Downloads\DownloadService::getInstance()->hasMembership($k["mitglied"], [])]);'), 'Beginn, Ende, Zustand; eine Abfrage; Gratispaket zählt nicht');
 });
 
 T::run('T461-82, S461-42 Gruppe deaktiviert, Mitglied entfernt', static function () use ($run, $vars): void {
@@ -280,6 +290,43 @@ T::run('T461-94 Zahl der Abfragen mit Regeln', static function () use ($run, $va
             $antwort[] = Zugriff::abfragen(static function () use ($posts, $pages): void { ContentAccess::redactRows($posts, "post"); ContentAccess::redactRows($pages, "page"); ContentAccess::fullTextSql("p", "post"); ContentAccess::listSql("p", "post"); ContentAccess::redact($posts[0], "post"); }); }
         Zugriff::antworte($antwort);');
     T::check(is_array($data) && $data[0] <= 3 && $data[1] <= 5, 'Gast höchstens drei, Angemeldete höchstens fünf', json_encode($data));
+});
+
+T::run('Liste mit vielen lesbaren verborgenen Beiträgen folgt dem Index', static function () use ($run, $vars): void {
+    $data = $run($vars . 'Zugriff::leeren(); $db = Database::instance(); $r = Zugriff::regel(["logged_in" => ""]);
+        $digits = "(SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9)";
+        $db->execute("INSERT INTO cms_posts (title, slug, content, status, author_id, published_at, access_rule_id) SELECT CONCAT(\'Beitrag \', z), CONCAT(\'viele-\', z), REPEAT(\'x\', 2000), IF(z % 20 = 0, \'private\', \'published\'), 1, DATE_SUB(\'2026-12-01 10:00:00\', INTERVAL z HOUR), IF(z % 20 = 0, {$r}, NULL)
+            FROM (SELECT a.n + 10 * b.n + 100 * c.n + 1000 * d.n AS z FROM {$digits} a, {$digits} b, {$digits} c, {$digits} d) q WHERE z < 10000");
+        $db->getPdo()->query("ANALYZE TABLE cms_posts")->fetchAll(); Zugriff::merker(); Zugriff::als($k["mitglied"]);
+        $read = static fn (): int => array_sum(array_map(intval(...), array_column($db->getPdo()->query("SHOW SESSION STATUS LIKE \'Handler_read%\'")->fetchAll(PDO::FETCH_NUM), 1)));
+        $sql = ContentAccess::listSql("p", "post"); $before = $read();
+        $ids = $db->get_col("SELECT p.slug, p.title, p.content, c.name FROM cms_posts p LEFT JOIN cms_post_categories c ON c.id = p.category_id WHERE {$sql} AND p.has_locale_de = 1 ORDER BY p.published_at DESC, p.id DESC LIMIT 5"); $rows = $read() - $before;
+        $all = ContentAccess::readableHidden("post"); $some = ContentAccess::readableHidden("post", "h.title LIKE \'Beitrag 1%\'"); Zugriff::frisch(); $first = ContentAccess::readableHidden("post", "h.title LIKE \'Beitrag 1%\'");
+        Zugriff::antworte([$ids, $rows, count($all), count($some), $some === $first, $all === ContentAccess::readableHidden("post"), (int) $db->get_var("SELECT COUNT(*) FROM cms_posts p WHERE " . ContentAccess::listSql("p", "post"))]);');
+    T::same(['viele-0', 'viele-1', 'viele-2', 'viele-3', 'viele-4'], $data[0] ?? null, 'die neuesten fünf, der verborgene zuerst');
+    T::check(is_array($data) && $data[1] < 500, 'liest nicht alle 10.000 Beiträge', ($data[1] ?? '?') . ' gelesene Zeilen');
+    T::same([500, 55, true, true, 10000], array_slice((array) $data, 2), 'alle 500 Nummern, dieselbe Auswahl mit und ohne gemerkte Liste, richtige Zahl');
+});
+
+T::run('Startseite: die neuesten Beiträge kommen aus dem Index', static function () use ($run): void {
+    // MySQL las für vier Listen der Startseite jeden Beitrag samt Text. Die Abfragen stehen in der Vorlage, deshalb von dort.
+    $source = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/themes/cms-default/home.php');
+    T::check(preg_match('/"(SELECT (?:(?!LIMIT)[^"])*LIMIT 1)"/s', $source, $match) === 1, 'Abfrage des ersten Beitrags gefunden');
+    $sql = strtr($match[1] ?? '', ['{$prefix}' => 'cms_', '{$publishedWhere}' => "(p.status = 'published' AND (p.published_at IS NULL OR p.published_at <= NOW()))", '{$latestOrder}' => 'p.published_at DESC, p.id DESC']);
+    $rows = $run('$db = Database::instance(); $read = static fn (): int => array_sum(array_map(intval(...), array_column($db->getPdo()->query("SHOW SESSION STATUS LIKE \'Handler_read%\'")->fetchAll(PDO::FETCH_NUM), 1)));
+        $before = $read(); $found = $db->get_col(' . var_export($sql, true) . '); Zugriff::antworte([count($found), $read() - $before]);');
+    T::check(is_array($rows) && $rows[0] === 1 && $rows[1] < 100, 'liest nur wenige Zeilen', json_encode($rows));
+});
+
+T::run('Liste der Regeln liest die Texte nur einmal', static function () use ($run, $vars): void {
+    $data = $run($vars . 'require_once ABSPATH . "admin/modules/content/AccessRulesModule.php"; Zugriff::leeren(); Zugriff::als(1); $r = Zugriff::regel(["role" => "editor"]); $s = Zugriff::regel(["role" => "editor"]);
+        $block = static fn (int $regel): string => json_encode(["blocks" => [["type" => "paragraph", "data" => ["text" => "x"], "tunes" => ["cmsAccess" => ["rule" => $regel, "mode" => "only"]]]]]);
+        Zugriff::inhalt(["content" => $block($r), "content_en" => $block($s)]); Zugriff::inhalt(["content" => $block($r)], "pages"); Zugriff::merker(); $repo = AccessRuleRepository::getInstance();
+        $seite = static function (): int { Zugriff::frisch(); return Zugriff::abfragen(static fn () => (new AccessRulesModule())->requestContext()); };
+        $seite(); $wenige = $seite(); for ($i = 0; $i < 10; $i++) { Zugriff::regel(["role" => "editor"]); } $viele = $seite();
+        Zugriff::antworte([$viele - $wenige, $repo->usage($r)["blocks"], $repo->usage($s)["blocks"], $repo->usages([$r, $s]) === [$r => $repo->usage($r), $s => $repo->usage($s)]]);');
+    T::check(is_array($data) && $data[0] <= 50, 'je weitere Regel höchstens fünf Abfragen, keine weitere Suche im Text', json_encode($data));
+    T::same([2, 1, true], array_slice((array) $data, 1), 'Verwendung je Regel wie einzeln');
 });
 
 T::run('K461-21 Regeln schreiben', static function () use ($run, $vars, $one): void {
@@ -311,7 +358,7 @@ T::run('K461-21, T461-83 Löschen einer verwendeten Regel, Zuordnen', static fun
         $antwort["mit Ersatz"] = $repo->delete($r, 1, 1, $ersatz); $antwort["danach"] = [(int) $db->get_var("SELECT access_rule_id FROM cms_posts WHERE id = ?", [$a]) === $ersatz, (int) $db->get_var("SELECT access_rule_id FROM cms_post_categories WHERE id = ?", [$kat]) === $ersatz, $repo->typeDefault("rezept") === $ersatz, $db->get_var("SELECT updated_at FROM cms_posts WHERE id = ?", [$a]), $repo->find($r)];
         Zugriff::antworte($antwort);');
     T::same([1, 0, 1, false, false, '2020-01-01 10:00:00'], $data['zuordnen'] ?? null, 'zugeordnet ohne neues Änderungsdatum; Kontaktseite und unbekannte Regel abgelehnt');
-    T::same(['posts' => 2, 'pages' => 1, 'entries' => 0, 'categories' => ['Intern'], 'types' => ['Rezepte'], 'blocks' => 0], $data['usage'] ?? null, 'Verwendung samt Vererbung');
+    T::same(['posts' => 2, 'pages' => 1, 'entries' => 0, 'categories' => ['Intern'], 'types' => ['Rezepte'], 'blocks' => 0, 'revisions' => 0], $data['usage'] ?? null, 'Verwendung samt Vererbung');
     T::same([false, 'Die Regel ist in Gebrauch: 2 Beiträge, 1 Seite, Kategorien „Intern“, Vorgabe für „Rezepte“. Wähle eine Ersatzregel oder ändere die Zuordnung zuerst.'], $data['ohne Ersatz'] ?? null, 'ohne Ersatz abgebrochen, mit Verwendung');
     T::same([[false, false, false], 1], [$data['schlechter Ersatz'] ?? null, $data['Block'] ?? null], 'ungültiger Ersatz und Block brechen ab');
     T::same([['success' => true, 'replaced' => 4], [true, true, true, '2020-01-01 10:00:00', null]], [$data['mit Ersatz'] ?? null, $data['danach'] ?? null], 'Ersatz überall eingesetzt');
@@ -356,7 +403,7 @@ T::run('S461-49, T461-91 Hinweis', static function () use ($run, $vars): void {
         Zugriff::als(0); foreach ([[$a, "de"], [$a, "en"], [$b, "de"], [$b, "en"], [$b, "fr"]] as [$zeile, $sprache]) { $antwort[] = cms_content_access_notice(cms_content_access_rows([$zeile])[0], $sprache); }
         Zugriff::als($k["mitglied"]); $antwort[] = cms_content_access_notice(cms_content_access_rows([$a])[0], "de"); $antwort[] = cms_content_access_notice(cms_content_access_rows([$b])[0], "de"); Zugriff::antworte($antwort);');
     T::check(str_contains($data[0] ?? '', 'Dieser Inhalt gehört zum Paket Premium.') && str_contains($data[0], 'redirect=%2Fblog%2Fx') && str_contains($data[0], '>Anmelden<'), 'Gast, ohne eigenen Hinweis', (string) ($data[0] ?? ''));
-    T::check(str_contains($data[1] ?? '', 'This content is part of the Premium package.') && str_contains($data[1], '>Sign in<'), 'englisch', (string) ($data[1] ?? ''));
+    T::check(str_contains($data[1] ?? '', 'This content is part of the Premium plan.') && str_contains($data[1], '>Sign in<'), 'englisch', (string) ($data[1] ?? ''));
     T::check(!str_contains($data[2] ?? '<script>', '<script>') && str_contains($data[2], '&lt;script&gt;') && str_contains($data[2], '<p>Zwei</p>') && str_contains($data[2], 'href="/pakete?a=1&amp;b=2"'), 'Text und Ziel escaped', (string) ($data[2] ?? ''));
     T::check(str_contains($data[3] ?? '', 'English') && str_contains($data[4] ?? '', 'English'), 'weitere Sprachen nehmen die englische Fassung');
     T::check(!str_contains($data[5] ?? 'Anmelden', 'Anmelden') && ($data[6] ?? null) === '', 'angemeldet ohne „Anmelden“, mit Leserecht kein Hinweis', json_encode([$data[5] ?? null, $data[6] ?? null]));

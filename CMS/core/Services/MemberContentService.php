@@ -15,6 +15,9 @@ namespace CMS\Services;
 
 use CMS\Database;
 use CMS\Member\MemberI18n;
+use CMS\Services\Access\AccessDecision;
+use CMS\Services\Access\ContentAccess;
+use CMS\Services\Content\Access\RuleFlags;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -112,7 +115,7 @@ final class MemberContentService
         }
 
         $comments = [];
-        foreach ($rows as $row) {
+        foreach ($this->withoutHidden($rows) as $row) {
             $isPublic = Content\Publication::isPublic(['status' => $row->post_status ?? '', 'published_at' => $row->published_at ?? null]) && (string) ($row->slug ?? '') !== '';
             $comments[] = [
                 'id' => (int) ($row->id ?? 0),
@@ -155,7 +158,7 @@ final class MemberContentService
         }
 
         $favorites = [];
-        foreach ($rows as $row) {
+        foreach ($this->withoutHidden($rows) as $row) {
             $favorites[] = [
                 'id' => (int) ($row->id ?? 0),
                 'post_id' => (int) ($row->post_id ?? 0),
@@ -240,6 +243,24 @@ final class MemberContentService
             "SELECT COUNT(*) FROM {$this->prefix}posts WHERE id = ? AND status = 'published' AND (published_at IS NULL OR published_at <= ?) AND trashed_at IS NULL",
             [$postId, self::now()]
         ) > 0;
+    }
+
+    /**
+     * Beiträge mit Zugriffsregel, von denen die Person nicht einmal den Titel sehen darf, fehlen (4.6.1); Teaser bleiben.
+     *
+     * @param array<int, object> $rows mit `post_id`
+     * @return array<int, object>
+     */
+    private function withoutHidden(array $rows): array
+    {
+        if (!RuleFlags::hasAccessRules()) {
+            return $rows;
+        }
+        // Nur vorhandene Beiträge: Der Kommentar zu einem gelöschten nennt ohnehin keinen Titel.
+        $posts = array_map(static fn (object $row): array => ['id' => (int) $row->post_id], array_filter($rows, static fn (object $row): bool => $row->slug !== null));
+        $hidden = array_filter(ContentAccess::decideRows($posts, 'post'), static fn (AccessDecision $decision): bool => $decision->isHidden());
+
+        return array_diff_key($rows, $hidden);
     }
 
     private static function now(): string

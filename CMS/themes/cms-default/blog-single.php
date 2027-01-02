@@ -42,7 +42,8 @@ $pHasCategory = $pCatSlug !== '' && $pCatName !== '';
 $pCat = $pHasCategory ? $pCatName : meridian_t('theme.nav.blog');
 $pReadMinutes = !empty($post->read_time) ? max(1, (int) $post->read_time) : meridian_reading_time($pContent);
 $pRead = meridian_t('theme.post.reading_time', ['{minutes}' => $pReadMinutes]);
-$pShowRead = (bool) meridian_setting('blog', 'show_reading_time', true);
+// Gesperrter Text: Der Hinweis zum Zugang hat keine Lesezeit.
+$pShowRead = (bool) meridian_setting('blog', 'show_reading_time', true) && ($post->access_state ?? 'full') === 'full';
 $pTags = $post->tags ?? [];
 // THEME-15: Titelbild mit Breiten-srcset aus erzeugten Größen, Alternativtext aus der Mediathek statt Beitragstitel.
 $pFeaturedImageHtml = meridian_hero_picture((string) ($post->featured_image ?? ''), '(max-width: 1180px) 100vw, 1140px', 1600, 900);
@@ -62,7 +63,7 @@ if (is_string($pTags)) {
 }
 
 $showRelated  = (bool) meridian_setting('blog', 'show_related_posts', true);
-$showComments = (bool) meridian_setting('blog', 'show_comments', true);
+$showComments = (bool) meridian_setting('blog', 'show_comments', true) && ($post->access_state ?? 'full') === 'full'; // Zugriffsregeln: wie CommentService
 $showViews    = (bool) meridian_setting('blog', 'show_views', false);
 $showAuthor   = meridian_show_author();
 
@@ -319,7 +320,7 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
           <?php endif; ?>
           <div class="rc-body">
             <div class="rc-cat"><?php echo htmlspecialchars($rCat, ENT_QUOTES, 'UTF-8'); ?></div>
-            <?php echo meridian_post_sponsored_badge($rp, 'compact'); ?><div class="rc-title"><a href="<?php echo htmlspecialchars($rLink, ENT_QUOTES, 'UTF-8'); ?>"><?php echo $rTitle; ?></a></div>
+            <?php echo meridian_access_badge($rp), meridian_post_sponsored_badge($rp, 'compact'); ?><div class="rc-title"><a href="<?php echo htmlspecialchars($rLink, ENT_QUOTES, 'UTF-8'); ?>"><?php echo $rTitle; ?></a></div>
             <p class="rc-excerpt"><?php echo $rExcerpt; ?></p>
             <?php if ($rDate !== ''): ?><div class="rc-meta"><?php echo htmlspecialchars($rDate, ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
           </div>

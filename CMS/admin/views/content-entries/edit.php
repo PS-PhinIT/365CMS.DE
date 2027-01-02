@@ -166,6 +166,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
                         </select>
                         <?php if (!$ceData['can_publish']): ?><div class="form-hint">Veröffentlichen braucht eine Freigabe: Der Eintrag wird dann zur Prüfung eingereicht.</div><?php endif; ?>
                     </div>
+                    <?php $accessCard = ['type' => $ceType->key, 'id' => (int) ($ceEntry['id'] ?? 0)]; require __DIR__ . '/../partials/content-access-card.php'; ?>
                     <div class="row g-2 mb-3">
                         <div class="col-7"><label class="form-label" for="entryDate">Datum</label><input type="date" class="form-control" id="entryDate" name="published_date" value="<?= $ceE($cePublishedDate) ?>" aria-describedby="entryDateHint"></div>
                         <div class="col-5"><label class="form-label" for="entryTime">Uhrzeit</label><input type="time" class="form-control" id="entryTime" name="published_time" value="<?= $ceE($cePublishedTime) ?>"></div>

@@ -10,6 +10,9 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Types;
 
 use CMS\Database;
+use CMS\Services\Access\AccessSummary;
+use CMS\Services\Access\ContentAccess;
+use CMS\Services\Access\ContentColumnWatch;
 use CMS\Services\AdminLists\ListRegistry;
 use CMS\Services\Content\Access\RightsScope;
 use CMS\Services\Content\Translation\LocaleRegistry;
@@ -44,8 +47,20 @@ final class ContentEntryRepository
         $this->table = $this->prefix . 'content_entries';
     }
 
-    /** @return array<string, mixed>|null */
+    /** Eintrag für Themes und Plugins. Mit Zugriffsregeln (4.6.1) fehlt gesperrter Text wie nach ContentAccess::redact(). @return array<string, mixed>|null */
     public function find(ContentTypeDefinition $type, int $id): ?array
+    {
+        $row = ContentColumnWatch::within(fn (): ?array => $this->stored($type, $id));
+
+        return $row === null ? null : ContentAccess::delivered($row, $type->key);
+    }
+
+    /**
+     * Eintrag mit dem ganzen gespeicherten Text, nur für den Kern: Verwaltung, Urteil über den Zugang und Schreibvorgänge (4.6.1).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function stored(ContentTypeDefinition $type, int $id): ?array
     {
         $row = $id > 0 ? $this->db->get_row("SELECT * FROM {$this->table} WHERE id = ? AND content_type_id = ? LIMIT 1", [$id, $type->id]) : null;
         unset($this->found[$id]);
@@ -76,9 +91,19 @@ final class ContentEntryRepository
     /**
      * Eintrag zu einem Adressteil. Wie bei Seiten gilt für Englisch zuerst der englische, dann der deutsche Slug.
      *
+     * Gesperrter Text fehlt wie in find().
+     *
      * @return array<string, mixed>|null jeder Status, die Sichtbarkeit prüft der Aufrufer
      */
     public function findBySlug(ContentTypeDefinition $type, string $slug, string $locale): ?array
+    {
+        $row = ContentColumnWatch::within(fn (): ?array => $this->storedBySlug($type, $slug, $locale));
+
+        return $row === null ? null : ContentAccess::delivered($row, $type->key);
+    }
+
+    /** Wie stored() zu einem Adressteil. @return array<string, mixed>|null */
+    public function storedBySlug(ContentTypeDefinition $type, string $slug, string $locale): ?array
     {
         if ($slug === '') {
             return null;
@@ -109,16 +134,30 @@ final class ContentEntryRepository
         return $locale === 'de' && trim((string) $row['title']) === '' ? null : $row;
     }
 
-    public function countPublic(ContentTypeDefinition $type, string $locale): int
+    /** @param bool $viewer verborgene Einträge mitzählen, die die angemeldete Person lesen darf (4.6.1) */
+    public function countPublic(ContentTypeDefinition $type, string $locale, bool $viewer = false): int
     {
-        return (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->table} e WHERE " . self::publicWhere($type, $locale));
+        return (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->table} e WHERE " . self::publicWhere($type, $locale, $viewer));
     }
 
-    /** @return list<array<string, mixed>> neueste zuerst */
-    public function listPublic(ContentTypeDefinition $type, string $locale, int $offset, int $limit): array
+    /**
+     * @param bool $viewer wie in countPublic()
+     * @return list<array<string, mixed>> neueste zuerst; gesperrter Text fehlt wie in find()
+     */
+    public function listPublic(ContentTypeDefinition $type, string $locale, int $offset, int $limit, bool $viewer = false): array
+    {
+        return ContentAccess::redactRows(ContentColumnWatch::within(fn (): array => $this->storedPublic($type, $locale, $offset, $limit, $viewer)), $type->key);
+    }
+
+    /**
+     * Wie listPublic() mit dem ganzen Text, nur für den Kern: nach der Sprachfassung durch ContentAccess::redactRows() geben.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function storedPublic(ContentTypeDefinition $type, string $locale, int $offset, int $limit, bool $viewer = false): array
     {
         return array_map(static fn (object $row): array => (array) $row, $this->db->get_results(
-            "SELECT e.* FROM {$this->table} e WHERE " . self::publicWhere($type, $locale) . '
+            "SELECT e.* FROM {$this->table} e WHERE " . self::publicWhere($type, $locale, $viewer) . '
              ORDER BY COALESCE(e.published_at, e.created_at) DESC, e.id DESC LIMIT ' . max(1, min(100, $limit)) . ' OFFSET ' . max(0, $offset)
         ) ?: []);
     }
@@ -138,12 +177,12 @@ final class ContentEntryRepository
     {
         $lastId = 0;
         do {
-            $rows = $this->db->get_results(
+            $rows = ContentColumnWatch::within(fn (): array => $this->db->get_results(
                 "SELECT e.id, e.slug, e.slug_en, e.title, e.updated_at, e.published_at,
-                        (CHAR_LENGTH(TRIM(COALESCE(e.title_en, ''))) > 0 OR CHAR_LENGTH(TRIM(COALESCE(e.content_en, ''))) > 0) AS has_en
+                        (CHAR_LENGTH(TRIM(COALESCE(e.title_en, ''))) > 0 OR CHAR_LENGTH(TRIM(COALESCE(e.content_en, ''))) > 0) AS has_en" . ContentAccess::columnsSql('e', $type->key) . "
                  FROM {$this->table} e WHERE " . self::publicWhere($type, 'en') . ' AND e.id > ? ORDER BY e.id ASC LIMIT ' . max(1, $batch),
                 [$lastId]
-            ) ?: [];
+            ) ?: []);
             foreach ($rows as $row) {
                 $lastId = (int) $row->id;
                 yield (array) $row;
@@ -152,7 +191,7 @@ final class ContentEntryRepository
     }
 
     /**
-     * @param array{status?:string, search?:string, author?:int, scope?:RightsScope|null} $filter author > 0: nur Einträge dieses Kontos; scope mit Alias `e`
+     * @param array{status?:string, search?:string, author?:int, scope?:RightsScope|null, access?:string} $filter author > 0: nur Einträge dieses Kontos; scope mit Alias `e`
      * @param string|null $sort Sortierschlüssel aus ListRegistry (4.5.4); null = zuletzt geänderte zuerst
      * @return array{items: list<array<string, mixed>>, total:int, page:int, pages:int}
      */
@@ -164,7 +203,7 @@ final class ContentEntryRepository
         $pages = max(1, (int) ceil($total / $perPage));
         $page = max(1, min($pages, $page));
         $items = $this->db->get_results(
-            "SELECT e.id, e.title, e.title_en, e.slug, e.slug_en, e.status, e.author_id, e.published_at, e.updated_at, e.trashed_at, e.trash_slug,
+            "SELECT e.id, e.title, e.title_en, e.slug, e.slug_en, e.status, e.author_id, e.published_at, e.updated_at, e.trashed_at, e.trash_slug" . AccessSummary::listColumn('e', $type->key) . ",
                     COALESCE(NULLIF(u.display_name, ''), u.username, '') AS author_name
              FROM {$this->table} e LEFT JOIN {$this->prefix}users u ON u.id = e.author_id
              WHERE {$where} ORDER BY {$order} LIMIT {$perPage} OFFSET " . (($page - 1) * $perPage),
@@ -220,6 +259,10 @@ final class ContentEntryRepository
             $where[] = $scope->sql;
             array_push($params, ...$scope->params);
         }
+        $access = AccessSummary::filterSql('e', $type->key, (string) ($filter['access'] ?? ''));
+        if ($access !== null) {
+            $where[] = $access;
+        }
         $search = trim((string) ($filter['search'] ?? ''));
         if ($search !== '') {
             $like = '%' . addcslashes($search, '%_\\') . '%';
@@ -231,9 +274,9 @@ final class ContentEntryRepository
     }
 
     /** Öffentlich sichtbar und in der Sprache vorhanden; Englisch zeigt ohne Übersetzung die deutsche Fassung. */
-    private static function publicWhere(ContentTypeDefinition $type, string $locale): string
+    private static function publicWhere(ContentTypeDefinition $type, string $locale, bool $viewer = false): string
     {
-        return 'e.content_type_id = ' . $type->id . ' AND ' . \cms_post_publication_where('e')
+        return 'e.content_type_id = ' . $type->id . ' AND ' . ($viewer ? ContentAccess::listSql('e', $type->key) : \cms_post_publication_where('e'))
             . ($locale === 'de' ? " AND e.title <> ''" : '');
     }
 }

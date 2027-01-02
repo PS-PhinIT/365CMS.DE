@@ -1496,6 +1496,8 @@ class BackupService
                 } finally {
                     $releaseUpdateLock();
                 }
+                // 4.6.1: Der gespeicherte Feed zeigte sonst bis zu fünf Minuten Texte, die nach der Sicherung gesperrt sind.
+                FeedService::invalidatePublicFeedCache();
                 \CMS\Hooks::doAction('cms_backup_database_restored', $backupName, $filesSource !== '');
             }
 

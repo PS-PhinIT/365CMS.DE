@@ -600,7 +600,7 @@ final class InternalLinkResolver
             return self::ok();
         }
         $pages = PageManager::instance();
-        $page = $pages->getPageBySlug($slug, $locale);
+        $page = $pages->storedPageBySlug($slug, $locale);
         if ($page === null || !$pages->pageMatchesLocaleAvailability($page, $locale)) {
             return null;
         }
@@ -626,7 +626,7 @@ final class InternalLinkResolver
         }
         $pages = PageManager::instance();
         $localization = ContentLocalizationService::getInstance();
-        $page = $pages->getPageBySlug($slug, $locale);
+        $page = $pages->storedPageBySlug($slug, $locale);
         $available = $page !== null && $pages->pageMatchesLocaleAvailability($page, $locale);
         $problem = $available ? self::visibilityProblem($page) : '';
         if ($available && $problem === '') {
@@ -644,7 +644,7 @@ final class InternalLinkResolver
             && !in_array(trim((string) $post[DraftFields::english('slug')]), ['', (string) $post['slug']], true) && \cms_post_is_publicly_visible($post)) {
             return self::finding(self::REDIRECT, self::OLD_ADDRESS, self::postPath($post, 'en'));
         }
-        if ($locale !== 'de' && LocaleRegistry::fallbackFor('page') === 'redirect' && ($source = $pages->getPageBySlug($slug, 'de')) !== null
+        if ($locale !== 'de' && LocaleRegistry::fallbackFor('page') === 'redirect' && ($source = $pages->storedPageBySlug($slug, 'de')) !== null
             && \cms_post_is_publicly_visible($source) && $pages->pageMatchesLocaleAvailability($source, 'de')) {
             return self::finding(self::MISMATCH, 'Keine Fassung in dieser Sprache, öffnet die deutsche', self::localized('/' . $source['slug'], 'de'));
         }
@@ -678,7 +678,7 @@ final class InternalLinkResolver
     private function entry(ContentTypeDefinition $type, string $slug, string $locale): array
     {
         // Die Eintragsseite nimmt nur die gespeicherte Schreibweise an, die Datenbank findet auch andere.
-        $row = preg_match('/^[a-z0-9-]{1,190}$/', $slug) === 1 ? ContentEntryRepository::getInstance()->findBySlug($type, $slug, $locale) : null;
+        $row = preg_match('/^[a-z0-9-]{1,190}$/', $slug) === 1 ? ContentEntryRepository::getInstance()->storedBySlug($type, $slug, $locale) : null;
         if ($row === null) {
             return $this->unknown('Eintrag nicht gefunden', 'content_entry', '/' . $type->routePrefix . '/', $slug, $locale, scope: $type->id);
         }
@@ -770,7 +770,7 @@ final class InternalLinkResolver
         }
         $pages = PageManager::instance();
         foreach (['contact', 'kontakt'] as $slug) {
-            $page = $pages->getPageBySlug($slug, $locale);
+            $page = $pages->storedPageBySlug($slug, $locale);
             if ($page !== null && \cms_post_is_publicly_visible($page) && $pages->pageMatchesLocaleAvailability($page, $locale)) {
                 return self::ok();
             }

@@ -15,7 +15,11 @@ namespace CMS\Services\Content\Types;
 use CMS\Logger;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Router;
+use CMS\Routing\ContentGate;
 use CMS\Routing\ContentVisibility;
+use CMS\Services\Access\AccessNotice;
+use CMS\Services\Access\AccessPreview;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\SEO\EntrySchema;
 use CMS\Services\SeoAnalysisService;
@@ -69,7 +73,7 @@ final class ContentEntryController
     {
         $locale = self::locale($router);
         $repository = ContentEntryRepository::getInstance();
-        $total = $repository->countPublic($type, $locale);
+        $total = $repository->countPublic($type, $locale, true);
         $pages = max(1, (int) ceil($total / $type->perPage));
         $requested = $_GET['page'] ?? '1';
         $page = is_string($requested) && ctype_digit($requested) ? (int) $requested : 0;
@@ -83,7 +87,7 @@ final class ContentEntryController
         }
 
         $localization = ContentLocalizationService::getInstance();
-        $rows = $repository->listPublic($type, $locale, ($page - 1) * $type->perPage, $type->perPage);
+        $rows = $repository->storedPublic($type, $locale, ($page - 1) * $type->perPage, $type->perPage, true);
         $localization->primeTranslations('content_entry', array_column($rows, 'id'), $locale);
         $entries = array_map(static function (array $row) use ($type, $locale, $localization): array {
             $row = TranslationRepository::getInstance()->hydrate('content_entry', $row, $locale);
@@ -91,6 +95,7 @@ final class ContentEntryController
 
             return ['url' => $url] + $localization->localizeEntry($row, $locale);
         }, $rows);
+        $entries = ContentAccess::redactRows($entries, $type->key);
 
         $archiveUrl = self::absolute($type->archivePath($locale));
         $canonical = $archiveUrl . ($page > 1 ? '?page=' . $page : '');
@@ -109,10 +114,14 @@ final class ContentEntryController
     {
         $locale = self::locale($router);
         $slug = rawurldecode($slug);
-        $row = preg_match('/^[a-z0-9-]{1,190}$/', $slug) === 1 ? ContentEntryRepository::getInstance()->findBySlug($type, $slug, $locale) : null;
-        $visibility = $row !== null ? ContentVisibility::decide($row, $type->manageCapability()) : ContentVisibility::DENY;
+        $row = preg_match('/^[a-z0-9-]{1,190}$/', $slug) === 1 ? ContentEntryRepository::getInstance()->storedBySlug($type, $slug, $locale) : null;
+        $visibility = $row !== null ? ContentGate::decide($row, $type->manageCapability(), $type->key) : ContentVisibility::DENY;
         if ($visibility === ContentVisibility::LOGIN) {
             $router->redirect(ContentVisibility::loginRedirectPath($locale), 302);
+            return;
+        }
+        if ($visibility === ContentGate::FORBIDDEN) {
+            $router->renderAccessDenied();
             return;
         }
         if ($row === null || $visibility === ContentVisibility::DENY) {
@@ -144,7 +153,7 @@ final class ContentEntryController
     public function renderPreview(Router $router, string $typeKey, int $id, ?array $row = null): bool
     {
         $type = ContentTypeRepository::getInstance()->byKey($typeKey);
-        $row ??= $type !== null ? ContentEntryRepository::getInstance()->find($type, $id) : null;
+        $row ??= $type !== null ? ContentEntryRepository::getInstance()->stored($type, $id) : null;
         if ($type === null || $row === null || (string) $row['status'] === 'trash') {
             return false;
         }
@@ -174,15 +183,23 @@ final class ContentEntryController
         $own = $locale !== 'de' && isset($alternates[$locale]) ? ($row['_translation_meta'] ?? TranslationRepository::getInstance()->meta('content_entry', (int) $row['id'], $locale)) : [];
         $alternates = count($alternates) > 1 ? $alternates : [];
         $entry = ContentLocalizationService::getInstance()->localizeEntry($row, $locale);
+        // 4.6.1: Ohne Leserecht steht der Hinweis an der Stelle des Textes. Vorschauen zeigen alles.
+        $entry = $preview ? $entry : ContentAccess::redact($entry, $type->key);
+        $notice = AccessNotice::html($entry, $locale);
         $image = $type->hasImage ? trim((string) ($entry['featured_image'] ?? '')) : '';
         $entry['featured_image'] = $image;
         $excerpt = $type->hasExcerpt ? trim((string) ($entry['excerpt'] ?? '')) : '';
         $entry['excerpt'] = $excerpt;
         $entry['content'] = $type->hasContent && trim((string) ($entry['content'] ?? '')) !== ''
-            ? $router->prepareRenderableContent((string) $entry['content'], $type->key, (int) $entry['id'])
-            : '';
+            ? ($preview
+                ? $router->previewContent((string) $entry['content'], $type->key, $row, $locale)
+                : $router->prepareRenderableContent((string) $entry['content'], $type->key, (int) $entry['id'], ['access' => 'checked', 'access_row' => $entry]))
+            : $notice;
+        if ($preview) {
+            $entry = ['content' => $entry['content']] + AccessPreview::row($entry, $type->key);
+        }
 
-        $this->meta((string) $entry['title'], $excerpt, $canonical, $image !== '' ? self::absolute($image) : '', 'article', $alternates, $preview, $preview ? null : $this->schema($type, $entry, $canonical, $locale), $this->ownMeta($own, $entry));
+        $this->meta((string) $entry['title'], $excerpt, $canonical, $image !== '' ? self::absolute($image) : '', 'article', $alternates, $preview || !ContentAccess::isIndexedRow($entry), $preview ? null : $this->schema($type, $entry, $canonical, $locale), $this->ownMeta($own, $entry), ContentAccess::isTeaserRow($entry));
         $this->render('single', $type, [
             'entry' => $entry,
             'archiveUrl' => $type->hasArchive ? self::absolute($type->archivePath($locale)) : '',
@@ -255,8 +272,9 @@ final class ContentEntryController
      * @param array<string, string> $alternates
      * @param array<string, mixed>|null $schema
      * @param array<string, string> $own Angaben der Sprachfassung aus `ownMeta()`; sie gehen den übrigen vor
+     * @param bool $teaser Der Text ist gesperrt, auf der Seite steht der Hinweis zum Zugang
      */
-    private function meta(string $title, string $description, string $canonical, string $image, string $ogType, array $alternates, bool $noindex = false, ?array $schema = null, array $own = []): void
+    private function meta(string $title, string $description, string $canonical, string $image, string $ogType, array $alternates, bool $noindex = false, ?array $schema = null, array $own = [], bool $teaser = false): void
     {
         try {
             $seo = SEOService::getInstance();
@@ -277,6 +295,7 @@ final class ContentEntryController
                 'og_type' => $ogType,
                 'alternates' => $alternates,
                 'schema_entity' => $schema ?? [],
+                'teaser' => $teaser ? '1' : '',
             ], static fn (mixed $value): bool => $value !== '' && $value !== []) + ($noindex ? ['robots_index' => false, 'robots_follow' => false] : []));
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('content.types')->warning('Kopfdaten konnten nicht gesetzt werden.', ['exception' => $e->getMessage()]);

@@ -195,6 +195,9 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
                                         <td class="fw-medium"><?php echo htmlspecialchars((string) ($category['option_label'] ?? $category['name'] ?? ''), ENT_QUOTES); ?><?php if ($areaOfCategory !== ''): ?>
 
                                             <div class="text-secondary small fw-normal"><?php echo htmlspecialchars($areaText('category_roles', $areaOfCategory), ENT_QUOTES); ?></div>
+                                        <?php endif; ?><?php if (isset($data['accessRules'][(int) $category['id']])): ?>
+
+                                            <div class="text-secondary small fw-normal"><?php echo htmlspecialchars(\CMS\Services\Access\AccessText::get('list.status', ['rule' => $data['accessRules'][(int) $category['id']]]), ENT_QUOTES); ?></div>
                                         <?php endif; ?></td>
                                         <td>
                                             <code><?php echo htmlspecialchars((string) ($category['slug'] ?? ''), ENT_QUOTES); ?></code>
@@ -226,6 +229,9 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
                                         <td class="table-actions content-listing-table__actions-cell">
                                             <div class="table-row-actions">
                                                 <a href="<?php echo htmlspecialchars('/admin/post-categories?edit=' . (int) ($category['id'] ?? 0), ENT_QUOTES); ?>" class="btn btn-outline-secondary btn-sm">Bearbeiten</a>
+                                                <?php if (!empty($data['accessLink'])): ?>
+                                                    <a href="/admin/access-rules?category=<?php echo (int) ($category['id'] ?? 0); ?>" class="btn btn-outline-secondary btn-sm"><?php echo htmlspecialchars(\CMS\Services\Access\AccessText::get('card.title'), ENT_QUOTES); ?><span class="visually-hidden">: <?php echo htmlspecialchars((string) ($category['name'] ?? ''), ENT_QUOTES); ?></span></a>
+                                                <?php endif; ?>
                                                 <form method="post" class="js-delete-category-form"
                                                       data-category-id="<?php echo (int) ($category['id'] ?? 0); ?>"
                                                       data-category-name="<?php echo htmlspecialchars((string) ($category['name'] ?? ''), ENT_QUOTES); ?>"

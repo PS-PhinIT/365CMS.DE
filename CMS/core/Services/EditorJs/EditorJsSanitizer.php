@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\EditorJs;
 
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\LinkRelPolicy;
 use CMS\Services\EditorJsRenderer;
 
@@ -148,8 +149,15 @@ final class EditorJsSanitizer
         // Zwei Blöcke können dieselben Daten haben: Dann zählt der mit den eingereichten Zusatzangaben.
         $kept = array_find($same, static fn (array $other): bool => ($other['tunes'] ?? []) == ($block['tunes'] ?? [])) ?? ($same !== [] ? reset($same) : null);
 
+        if ($kept === null) {
+            return null;
+        }
+        // Die Zugriffsregel setzt der Editor auch an einem Block ohne Plugin; es gilt die eingereichte Angabe (4.6.1).
+        $tunes = array_diff_key(is_array($kept['tunes'] ?? null) ? $kept['tunes'] : [], ['cmsAccess' => 1]) + self::accessTune($block['tunes'] ?? null);
+        $kept = array_diff_key($kept, ['id' => 1, 'tunes' => 1]) + ($tunes !== [] ? ['tunes' => $tunes] : []);
+
         // Die Kennung kommt immer aus der Eingabe (4.5.1).
-        return $kept === null ? null : array_intersect_key($block, ['id' => 1]) + array_diff_key($kept, ['id' => 1]);
+        return array_intersect_key($block, ['id' => 1]) + $kept;
     }
 
     private function sanitizePayload(array $payload): array
@@ -704,6 +712,7 @@ final class EditorJsSanitizer
         if ($textVariant !== '') {
             $cleanTunes['textVariant'] = $textVariant;
         }
+        $cleanTunes += self::accessTune($tunes);
 
         if ($type !== 'image') {
             return $cleanTunes;
@@ -721,6 +730,24 @@ final class EditorJsSanitizer
         }
 
         return $cleanTunes;
+    }
+
+    /**
+     * Zugriffsregel des Blocks (4.6.1). Eine unlesbare Angabe bleibt als Regel 0 stehen: So bleibt der Block verborgen, statt für alle
+     * sichtbar zu werden.
+     *
+     * @return array{}|array{cmsAccess: array{rule: int, mode: string}}
+     */
+    private static function accessTune(mixed $tunes): array
+    {
+        if (!is_array($tunes) || !array_key_exists('cmsAccess', $tunes)) {
+            return [];
+        }
+        $tune = is_array($tunes['cmsAccess']) ? $tunes['cmsAccess'] : [];
+        $mode = $tune['mode'] ?? null;
+        $valid = is_int($tune['rule'] ?? null) && $tune['rule'] > 0 && in_array($mode, [ContentAccess::MODE_ONLY, ContentAccess::MODE_EXCEPT], true);
+
+        return ['cmsAccess' => $valid ? ['rule' => $tune['rule'], 'mode' => $mode] : ['rule' => 0, 'mode' => ContentAccess::MODE_ONLY]];
     }
 
     private function sanitizeAnchorTune(mixed $value): string

@@ -14,6 +14,7 @@ use CMS\CacheManager;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Access\AccessNotice;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Types\ContentEntryController;
 use CMS\Services\Content\Types\ContentEntryRepository;
@@ -67,6 +68,7 @@ final class ContentTypeHooks
             }
         }, 40);
         Hooks::addAction('head', [ContentEntryController::class, 'printStyles'], 10);
+        Hooks::addAction('head', [AccessNotice::class, 'printStyles'], 10);
 
         // Speichern, Freigabe, Import und Wiederherstellen laufen alle über diesen Hook.
         Hooks::addAction(ContentEntryService::SAVE_HOOK, static function (mixed $id = 0): void {

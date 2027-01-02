@@ -82,13 +82,18 @@ final class PublicationClock
         try {
             $db = Database::instance();
             $next = (string) self::next($db);
-            if (OptionStore::getInstance()->get(self::OPTION) !== $next) {
+            $stored = OptionStore::getInstance()->get(self::OPTION);
+            if ($stored !== $next) {
                 $db->execute(
                     "INSERT INTO {$db->getPrefix()}settings (option_name, option_value, autoload) VALUES (?, ?, 1)
                      ON DUPLICATE KEY UPDATE option_value = VALUES(option_value), autoload = 1",
                     [self::OPTION, $next]
                 );
                 OptionStore::getInstance()->flush();
+                if ($stored === null) {
+                    // Erster Aufruf nach dem Update von vor 4.6.1: Die gespeicherte Sitemap nennt noch Seiten, deren Termin aussteht.
+                    self::clearCaches();
+                }
             }
         } catch (\Throwable $e) {
             self::log($e);

@@ -575,7 +575,7 @@ class LegalSitesModule
         }
 
         $label = self::LABELS[$config['setting_key']] ?? $type;
-        $page = $this->pageManager->getPage($pageId);
+        $page = $this->pageManager->storedPage($pageId);
         if ($page === null) {
             return $label . ': zugeordnete Seite #' . $pageId . ' nicht gefunden, nicht aktualisiert';
         }
@@ -687,7 +687,7 @@ class LegalSitesModule
                 : ($fromTemplate ? 'Quelle: Vorlage aus den Standardwerten (Bereich war leer)' : 'Quelle: gespeicherter Text');
 
             if ($pageId > 0) {
-                $page = $this->pageManager->getPage($pageId);
+                $page = $this->pageManager->storedPage($pageId);
                 if ($page !== null) {
                     $this->updatePage($pageId, array_merge([
                         'title'            => $title,
@@ -715,7 +715,7 @@ class LegalSitesModule
                 }
             }
 
-            $existingBySlug = $this->pageManager->getPageBySlug($slug);
+            $existingBySlug = $this->pageManager->storedPageBySlug($slug);
             if ($existingBySlug !== null && !empty($existingBySlug['id'])) {
                 $pageId = (int)$existingBySlug['id'];
                 $this->updatePage($pageId, array_merge([
@@ -963,7 +963,7 @@ class LegalSitesModule
         $service = AccessibilityStatementService::getInstance();
         $fields = $service->getFields();
         $pageId = $service->getPageId();
-        $page = $pageId > 0 ? $this->pageManager->getPage($pageId) : null;
+        $page = $pageId > 0 ? $this->pageManager->storedPage($pageId) : null;
         $published = $service->getPublishedPage($pageId);
         $slug = trim((string) ($published['slug'] ?? ''), '/');
         $slugEn = trim((string) ($published['slug_en'] ?? ''), '/');
@@ -1807,7 +1807,7 @@ class LegalSitesModule
 
     private function buildRelativePageUrl(int $pageId, string $fallback = '/'): string
     {
-        $page = $this->pageManager->getPage($pageId);
+        $page = $this->pageManager->storedPage($pageId);
         if ($page === null) {
             return $fallback;
         }

@@ -114,7 +114,7 @@ class Api
         $pm = PageManager::instance();
         
         if ($slug) {
-            $page = $pm->getPageBySlug($slug);
+            $page = $pm->storedPageBySlug($slug);
             // Entwürfe, private und geplante Seiten nur für Redaktion: jedes registrierte
             // Mitglied konnte sonst unveröffentlichte Inhalte über die API lesen.
             // 4.6.1: Alle Angaben einer Seite bekommt eine Rolle mit Bereichsregeln nur in ihrem Bereich.
@@ -124,7 +124,7 @@ class Api
                 $page = null;
             }
             if ($page) {
-                $this->sendResponse($full ? $page : self::publicPageView($page));
+                $this->sendResponse($full ? $page : self::readablePageView($page));
             } else {
                 $this->sendError('Page not found', 404);
             }
@@ -145,6 +145,20 @@ class Api
     public static function publicPageView(array $page): array
     {
         return array_intersect_key($page, array_flip(self::PUBLIC_PAGE_COLUMNS));
+    }
+
+    /**
+     * Wie publicPageView(), gesperrter Text fehlt (4.6.1). Es gilt der Stand der Gäste wie in der verwalteten API; `access_state` steht
+     * nur auf Websites mit Zugriffsregeln dabei.
+     *
+     * @param array<string, mixed> $page
+     * @return array<string, mixed>
+     */
+    private static function readablePageView(array $page): array
+    {
+        $page = Services\Access\ContentAccess::asGuest(static fn (): array => Services\Access\ContentAccess::redact($page, 'page'));
+
+        return self::publicPageView($page) + array_intersect_key($page, [Services\Access\ContentAccess::KEY_STATE => true]);
     }
 
     /** @param array<string, mixed> $page */

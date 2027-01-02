@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace CMS\Services\SiteTable;
 
 use CMS\Database;
+use CMS\Services\Access\ContentAccess;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\PermalinkService;
 
@@ -452,7 +454,7 @@ final class SiteTableContentSource
 
         $published = \cms_post_publication_where('p');
         $items = $db->get_results(
-            "SELECT p.id, 'page' AS source_type, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at,
+            "SELECT p.id, 'page' AS source_type, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at" . ContentAccess::columnsSql('p', 'page') . ",
                     u.display_name AS author, c.name AS category
              FROM {$prefix}pages p
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
@@ -464,7 +466,7 @@ final class SiteTableContentSource
             $ids
         ) ?: [];
 
-        return array_map(static fn(object $item): array => (array) $item, $items);
+        return self::forGuests($items, 'page', $locale);
     }
 
     /**
@@ -483,7 +485,7 @@ final class SiteTableContentSource
 
         $published = \cms_post_publication_where('p');
         $items = $db->get_results(
-            "SELECT p.id, 'post' AS source_type, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at,
+            "SELECT p.id, 'post' AS source_type, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at" . ContentAccess::columnsSql('p', 'post') . ",
                     u.display_name AS author, c.name AS category
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
@@ -495,7 +497,7 @@ final class SiteTableContentSource
             $ids
         ) ?: [];
 
-        return array_map(static fn(object $item): array => (array) $item, $items);
+        return self::forGuests($items, 'post', $locale);
     }
 
     /** @return list<array<string,mixed>> */
@@ -506,7 +508,7 @@ final class SiteTableContentSource
 
         $published = \cms_post_publication_where('p');
         $items = $db->get_results(
-            "SELECT p.id, 'page' AS source_type, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at,
+            "SELECT p.id, 'page' AS source_type, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at" . ContentAccess::columnsSql('p', 'page') . ",
                     u.display_name AS author, c.name AS category
              FROM {$prefix}pages p
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
@@ -518,7 +520,7 @@ final class SiteTableContentSource
             [$categoryId]
         ) ?: [];
 
-        return array_map(static fn(object $item): array => (array) $item, $items);
+        return self::forGuests($items, 'page', $locale);
     }
 
     /** @return list<array<string,mixed>> */
@@ -529,7 +531,7 @@ final class SiteTableContentSource
 
         $published = \cms_post_publication_where('p');
         $items = $db->get_results(
-            "SELECT DISTINCT p.id, 'post' AS source_type, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at,
+            "SELECT DISTINCT p.id, 'post' AS source_type, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at" . ContentAccess::columnsSql('p', 'post') . ",
                     u.display_name AS author, c.name AS category
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
@@ -542,7 +544,24 @@ final class SiteTableContentSource
             [$categoryId, $categoryId]
         ) ?: [];
 
-        return array_map(static fn(object $item): array => (array) $item, $items);
+        return self::forGuests($items, 'post', $locale);
+    }
+
+    /**
+     * Zeilen in der Sprache der Ausgabe, wie Gäste sie sehen: Die Verwaltung speichert sie in der Tabelle, Seite und Export zeigen sie
+     * allen. Inhalte mit Zugriffsregel bleiben mit Titel, Adresse und Auszug stehen (4.6.1).
+     *
+     * @param array<int, object> $items
+     * @return list<array<string,mixed>>
+     */
+    private static function forGuests(array $items, string $type, string $locale): array
+    {
+        if (!RuleFlags::hasAccessRules()) {
+            return array_map(static fn(object $item): array => (array) $item, $items);
+        }
+        $rows = array_map(static fn(object $item): array => self::localizeItem($type, (array) $item, $locale), array_values($items));
+
+        return array_values(ContentAccess::asGuest(static fn(): array => ContentAccess::redactRows($rows, $type)));
     }
 
     /**
@@ -711,7 +730,7 @@ final class SiteTableContentSource
 
         $published = \cms_post_publication_where('p');
         $items = $db->get_results(
-            "SELECT p.id, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at,
+            "SELECT p.id, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at" . ContentAccess::columnsSql('p', 'page') . ",
                     u.display_name AS author, c.name AS category
              FROM {$prefix}pages p
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
@@ -723,7 +742,7 @@ final class SiteTableContentSource
             [$limit]
         ) ?: [];
 
-        return array_map(static fn(object $item): array => (array) $item, $items);
+        return self::forGuests($items, 'page', $locale);
     }
 
     /** @return list<array<string,mixed>> */
@@ -738,7 +757,7 @@ final class SiteTableContentSource
 
         $published = \cms_post_publication_where('p');
         $items = $db->get_results(
-            "SELECT p.id, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at,
+            "SELECT p.id, p.title, {$localizedSelect}, p.slug, p.status, p.excerpt, p.created_at, p.updated_at, p.published_at" . ContentAccess::columnsSql('p', 'post') . ",
                     u.display_name AS author, c.name AS category
              FROM {$prefix}posts p
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
@@ -750,7 +769,7 @@ final class SiteTableContentSource
             [$limit]
         ) ?: [];
 
-        return array_map(static fn(object $item): array => (array) $item, $items);
+        return self::forGuests($items, 'post', $locale);
     }
 
     /**

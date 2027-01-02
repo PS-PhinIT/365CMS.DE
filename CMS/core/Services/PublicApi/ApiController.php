@@ -14,6 +14,7 @@ use CMS\Logger;
 use CMS\Router;
 use CMS\Routing\ThemeRouter;
 use CMS\Security;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\ContentLocalizationService;
@@ -113,6 +114,16 @@ final class ApiController
         }
         $input = $endpoint->input($path, $_GET);
 
+        // Ein Client ist keine Person mit Leserecht: Zugriffsregeln wirken wie für Gäste (4.6.1).
+        return ContentAccess::asGuest(fn (): array => $this->dispatch($endpoint, $input));
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    private function dispatch(ApiEndpoint $endpoint, array $input): array
+    {
         return match ($endpoint->id) {
             'getClient' => ['data' => $this->client()],
             'listLocales' => ['data' => $this->localeList()],

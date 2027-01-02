@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Sicherheits-Audit
 
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable
 > **Route:** `/admin/security-audit` | **Capability:** `manage_settings` | **Core-Modul:** `security`
 
 ## English (summary)
@@ -60,6 +60,7 @@ Abweichungen erscheinen auch als Alarm `security.files_changed` ([MONITORING.md]
 ### Audit-Log
 
 - Anzeige der letzten **50** Einträge aus dem Sicherheits-Audit-Log (`cms_audit_log`, Kategorie Sicherheit).
+- Nennt ein Eintrag den alten und neuen Stand, zeigt ihn „Vorher und nachher“ (seit 4.6.1), etwa bei Zugriffsregeln.
 - `clear_log` löscht Einträge älter als **30 Tage**.
 - Vollständige Auswertung mit Filtern: `/admin/logs/security-audit`.
 

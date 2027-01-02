@@ -79,7 +79,7 @@ final class ContentNoteBlocks
         }
 
         return $locale === 'en'
-            ? (string) (EnglishTextReader::find($entity, $id, ['content'])['english']['content'] ?? '')
+            ? (string) (EnglishTextReader::stored($entity, $id, ['content'])['english']['content'] ?? '')
             : (string) $db->get_var("SELECT content FROM {$db->getPrefix()}" . self::TABLES[$entity] . ' WHERE id = ?', [$id]);
     }
 

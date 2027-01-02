@@ -89,12 +89,13 @@ final class ApiRegistry
         $content = [
             'type' => $string, 'id' => $integer, 'locale' => $string, 'title' => $string + ['description' => 'Leer, wenn die Sprachfassung keinen eigenen Titel hat'], 'slug' => $string, 'url' => $url, 'excerpt' => $string,
             'featured_image' => $nullable($url), 'published_at' => $nullable($date), 'updated_at' => $nullable($date),
+            'access' => ['type' => 'string', 'enum' => ['full', 'teaser'], 'description' => '„teaser“: Der Text ist durch eine Zugriffsregel gesperrt und fehlt. Nur auf Websites mit Zugriffsregeln, sonst ist alles „full“.'],
             'author' => $string + ['description' => 'Nur bei Beiträgen'],
             'categories' => ['type' => 'array', 'items' => self::ref('TermLink'), 'description' => 'Nur bei Beiträgen, Hauptkategorie zuerst'],
             'tags' => ['type' => 'array', 'items' => self::ref('TermLink'), 'description' => 'Nur bei Beiträgen'],
             'sponsored' => $nullable($string) + ['description' => 'Nur bei Beiträgen: Kennzeichnung bezahlter Inhalte, z. B. „Anzeige“. Bei Übernahme bitte mit anzeigen.'],
         ];
-        $postOnly = ['author', 'categories', 'tags', 'sponsored'];
+        $optional = ['access', 'author', 'categories', 'tags', 'sponsored'];
 
         return [
             'Error' => $object(['error' => $string + ['description' => 'Maschinenlesbarer Code'], 'error_description' => $string]),
@@ -106,12 +107,12 @@ final class ApiRegistry
             'TermLink' => $object($term, ['description']),
             'Term' => $object($term + ['count' => $integer], ['description']),
             'Category' => $object($term + ['parent_id' => $nullable($integer), 'count' => $integer]),
-            'Content' => $object($content, $postOnly),
+            'Content' => $object($content, $optional),
             'ContentDetail' => $object($content + [
-                'content' => $string + ['description' => 'Text als HTML, wie auf der Website, ohne Skripte'],
+                'content' => $string + ['description' => 'Text als HTML, wie auf der Website, ohne Skripte; leer, wenn eine Zugriffsregel ihn sperrt'],
                 'meta_title' => $string, 'meta_description' => $string,
                 'fields' => ['type' => 'array', 'items' => self::ref('Field')], 'available_locales' => $strings,
-            ], $postOnly),
+            ], $optional),
             'Field' => $object(['key' => $string, 'label' => $string, 'type' => $string, 'value' => ['description' => 'Text, Zahl, Ja/Nein oder Liste, je nach Feldtyp'], 'links' => ['type' => 'array', 'items' => $object(['title' => $string, 'url' => $url])]]),
             'Media' => $object(['path' => $string, 'url' => $url, 'mime_type' => $nullable($string), 'size' => $nullable($integer), 'width' => $nullable($integer), 'height' => $nullable($integer), 'title' => $string, 'alt' => $string, 'caption' => $string, 'focus' => $nullable($object(['x' => $integer, 'y' => $integer]))]),
             'Address' => $object(['type' => $string, 'id' => $integer, 'url' => $url, 'updated_at' => $date]),

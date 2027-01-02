@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | DEVLIST
-> **Stand:** 2027-01-02 | **Version:** 4.6.0 | **Status:** Stable | **Update:** 2026-11-23
+> **Stand:** 2027-01-02 | **Version:** 4.6.1 | **Status:** Stable | **Update:** 2026-11-23
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -736,6 +736,7 @@ Versionsquelle: `CMS/core/Version.php` (`Version::CURRENT`). `CMS/update.json`, 
 - **4.5.3** (schema `v34`, 149 tables; released 2027-01-01): images and screenshots for downloads, sync of download categories with public GitHub repositories.
 - **4.5.4** (schema `v35`, 154 tables; released 2027-01-02): saved list views, accessibility check in the editor and as a report, read-only view as user with a log.
 - **4.6.0** (schema `v36`, 154 tables; released 2027-01-02): e-invoices as ZUGFeRD and XRechnung, business details at checkout, cancel and reissue.
+- **4.6.1** (schema `v37`, 158 tables; released 2027-01-02): access rules for content and blocks, editorial areas per role, scheduled pages.
 - **4.3.9** (schema `v29`; released 2026-12-28): Performance → Database counts and prunes revisions of posts and pages, optimises only tables with reclaimable space; server load is shown, not rated; rate-limit counter rows are kept for 2 hours.
 - **4.3.11** (schema `v29`; released 2026-12-29): `/media-file` serves the existing format of a replaced image, `media:repair-references` and an admin action fix the references, identical log warnings are written once per hour.
 - **4.3.10** (schema `v29`; released 2026-12-29): fixes for tables, forms, redirects and asset minifying, faster category and tag archives, limits for public search and confirmation mails, two libraries with security fixes.
@@ -765,6 +766,7 @@ Versionsquelle: `CMS/core/Version.php` (`Version::CURRENT`). `CMS/update.json`, 
 - **4.5.3** (Schema `v34`, 149 Tabellen; veröffentlicht 2027-01-01): eigene Bilder und Screenshots für Downloads, Abgleich von Download-Kategorien mit öffentlichen Repositorys auf GitHub.
 - **4.5.4** (Schema `v35`, 154 Tabellen; veröffentlicht 2027-01-02): gespeicherte Listenansichten, Prüfung auf Barrieren im Editor und als Bericht, „Als Benutzer ansehen“ mit Protokoll.
 - **4.6.0** (Schema `v36`, 154 Tabellen; veröffentlicht 2027-01-02): E-Rechnungen als ZUGFeRD und XRechnung, Angaben für Unternehmen in der Kasse, „Stornieren und neu ausstellen“.
+- **4.6.1** (Schema `v37`, 158 Tabellen; veröffentlicht 2027-01-02): Zugriffsregeln für Inhalte und Blöcke, Bereiche für Rollen in der Redaktion, Termine bei Seiten.
 - **4.3.9** (Schema `v29`; veröffentlicht 2026-12-28): Performance → Datenbank-Wartung zählt und bereinigt Revisionen von Beiträgen und Seiten, optimiert nur Tabellen mit rückgewinnbarem Platz; Serverlast wird angezeigt, nicht bewertet; Zählzeilen des Rate-Limits bleiben 2 Stunden.
 - **4.3.11** (Schema `v29`; veröffentlicht 2026-12-29): `/media-file` liefert die vorhandene Fassung eines ersetzten Bildes, `media:repair-references` und eine Aktion im Admin stellen die Verweise um, gleiche Warnungen stehen nur einmal je Stunde im Protokoll.
 - **4.3.10** (Schema `v29`; veröffentlicht 2026-12-29): Korrekturen an Tabellen, Formularen, Weiterleitungen und Minimierung, schnellere Kategorie- und Schlagwortarchive, Grenzen für öffentliche Suche und Bestätigungsmails, zwei Bibliotheken mit Sicherheitskorrekturen.

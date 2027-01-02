@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace CMS\Services\EditorJs;
 
 use CMS\Services\AdminMenu\DelegatedAdminAccess;
+use CMS\Services\Access\BlockRules;
 use CMS\Services\Content\Access\EditorActions;
 
 if (!defined('ABSPATH')) {
@@ -20,6 +21,9 @@ final class EditorJsAssetService
 {
     private bool $assetsEnqueued = false;
     private int $editorCount = 0;
+
+    /** Editoren, in denen sich Blockregeln setzen lassen; Beiträge und Seiten geben ihren Rahmen selbst aus. */
+    private const ACCESS_RULE_CONTEXTS = ['cms-content-entry', 'cms-translation', 'cms-reusable-block'];
 
     /** @var string[] */
     private const EDITOR_JS_FILES = [
@@ -121,6 +125,9 @@ final class EditorJsAssetService
             }
         }
 
+        // Zugriffsregeln im Blockmenü (4.6.1): dort, wo die Website sie an diesem Text auswertet und das Löschen einer Regel ihn findet.
+        $accessRules = str_starts_with($contextClass, 'member_') ? '' : BlockRules::editorAttributes($content, in_array($contextClass, self::ACCESS_RULE_CONTEXTS, true));
+
         // Startwerte der Schnellleiste (4.5.0).
         $defaults = EditorDefaults::get();
         $headingLevel = (int) $defaults['editor_heading_level'];
@@ -136,7 +143,7 @@ final class EditorJsAssetService
              id="<?php echo htmlspecialchars($holderId, ENT_QUOTES); ?>_wrap"
              data-editorjs-content-width="<?php echo $contentWidth; ?>"
              data-editorjs-content-width-expanded="<?php echo $expandedContentWidth; ?>"
-             data-editorjs-content-padding-x="<?php echo $contentPaddingX; ?>"<?php echo EditorDefaults::clientAttribute() . ($isEditor ? EditorActions::editorAttributes() : ''); ?>>
+             data-editorjs-content-padding-x="<?php echo $contentPaddingX; ?>"<?php echo EditorDefaults::clientAttribute() . ($isEditor ? EditorActions::editorAttributes() : '') . $accessRules; ?>>
             <div class="editorjs-toolbar" id="<?php echo htmlspecialchars($holderId, ENT_QUOTES); ?>_toolbar" role="toolbar" aria-label="EditorJS Schnellwerkzeuge">
                 <button type="button" data-block="header" data-level="<?php echo $headingLevel; ?>" title="Überschrift H<?php echo $headingLevel; ?>" aria-label="Überschrift H<?php echo $headingLevel; ?> einfügen">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 4v16"/><path d="M7 12h10"/><path d="M17 4v16"/></svg>
@@ -597,6 +604,7 @@ final class EditorJsAssetService
 
         // Link-Eigenschaften (Panel für URL, Ziel und rel); createCmsEditor() bindet es in onReady.
         $urls[] = $this->buildAssetUrl('js/editor-link-properties.js');
+        $urls[] = $this->buildAssetUrl('js/editor-access-rules.js');
         $urls[] = $this->buildAssetUrl('js/editor-init.js');
 
         return $urls;

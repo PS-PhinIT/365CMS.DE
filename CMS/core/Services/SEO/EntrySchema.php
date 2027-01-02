@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\SEO;
 
+use CMS\Services\Access\AccessDecision;
+use CMS\Services\Access\ContentAccess;
 use CMS\Services\Content\CustomFields\CustomFieldDefinition;
 use CMS\Services\Content\CustomFields\CustomFieldRenderer;
 use CMS\Services\Content\CustomFields\CustomFieldService;
@@ -219,6 +221,10 @@ final class EntrySchema
         $schema = $type->schema;
         if ($schema === []) {
             return null;
+        }
+        // Eine Stellenanzeige braucht den vollen Text für alle; gesperrt gäbe es keine gültige Angabe (4.6.1).
+        if ($schema['type'] === 'JobPosting' && ($entry[ContentAccess::KEY_STATE] ?? AccessDecision::FULL) !== AccessDecision::FULL) {
+            return ['type' => $schema['type'], 'data' => null, 'missing' => []];
         }
         $public = CustomFieldService::getInstance()->publicValues((string) ($entry['custom_fields_json'] ?? ''), $type->key, $entry, $locale);
         $values = [];

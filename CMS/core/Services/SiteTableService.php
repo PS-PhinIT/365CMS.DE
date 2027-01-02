@@ -11,6 +11,8 @@ namespace CMS\Services;
 
 use CMS\Auth;
 use CMS\Database;
+use CMS\Services\Access\ContentAccess;
+use CMS\Services\Content\Access\RuleFlags;
 use CMS\Services\SiteTable\SiteTableExportGuard;
 use CMS\Services\SiteTable\SiteTableHubRenderer;
 use CMS\Services\SiteTable\SiteTableRepository;
@@ -204,6 +206,9 @@ final class SiteTableService
             if (!headers_sent()) {
                 header('Cache-Control: private, no-store');
             }
+        } elseif ($respectFrontendPermissions && !headers_sent() && RuleFlags::hasAccessRules() && !ContentAccess::isGuest()) {
+            // 4.6.1: Die Tabelle steht vielleicht nur in einem Text, den diese Person lesen darf.
+            header('Cache-Control: private, no-store');
         }
 
         // ACCESS-01: sanitizeSlug ist privat; als Array-Callable auf diese Methode ist sie im Renderer nicht aufrufbar

@@ -545,6 +545,7 @@ class Bootstrap
         }
 
         // Plugin Manager – immer laden (Plugins können CLI-Hooks registrieren)
+        Services\Access\ContentColumnWatch::start($this->mode);
         $this->pluginManager = PluginManager::instance();
         $this->container->bindInstance(PluginManager::class, $this->pluginManager);
         $this->pluginManager->loadPlugins();
